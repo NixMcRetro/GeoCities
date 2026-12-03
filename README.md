@@ -6,9 +6,9 @@ A modern reconstruction pipeline for the Archive Team GeoCities collection, brin
 
 🚧 **Status: Early rebuild.** The modern pipeline is still being developed. A small, reproducible test corpus comes first, before processing the full archive.
 
-[📼 Explore the 2022 implementation](../../tree/2022-archived)
+📼 [Explore the 2022 implementation](../../tree/2022-archived)
 
-## 🛠️ What are we rebuilding?
+## 🛠️ What Are We Rebuilding?
 
 - 💾 Preserve original archive data, filenames, and case distinctions.
 - 🐧 Replace obsolete dependencies such as `gvfs-info` with modern tooling.
@@ -17,7 +17,7 @@ A modern reconstruction pipeline for the Archive Team GeoCities collection, brin
 - 🔁 Add resumable stages and reproducible test fixtures.
 - 🧩 Retain useful algorithms and preservation work from the earlier implementation.
 
-## 💻 Platform targets
+## 💻 Platform Targets
 
 | Platform | Status |
 | --- | --- |
@@ -26,7 +26,7 @@ A modern reconstruction pipeline for the Archive Team GeoCities collection, brin
 
 ⚠️ The GeoCities archive contains paths whose names differ only by case. A normal case-insensitive macOS volume is not suitable for reconstruction.
 
-## 📦 The digital time capsules
+## 📦 The Digital Time Capsules
 
 The rebuild is intended to process these preserved collections:
 
@@ -38,7 +38,7 @@ The rebuild is intended to process these preserved collections:
 
 Exact source manifests, checksums, and acquisition instructions will be documented as the modern pipeline is rebuilt.
 
-## 📼 A little history
+## 📼 A Little History
 
 This repository derives from the GeoCities preservation work originally developed by Dragan Espenschied and other contributors to One Terabyte of Kilobyte Age.
 
@@ -46,7 +46,7 @@ Nix McRetro's 2022 reconstruction pipeline expanded that work to merge and proce
 
 The main branch is a fresh modernisation effort started in 2026.
 
-## ❤️ Preservation and licensing
+## ❤️ Preservation and Licensing
 
 Licensing and attribution from the original project and the 2022 implementation will be preserved as code is brought forward into the modern branch.
 
