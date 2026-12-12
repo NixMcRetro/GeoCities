@@ -1,5 +1,6 @@
 """Test-only Linux x86-64 fs-verity and one-descriptor-window experiment."""
 from dataclasses import dataclass
+import errno
 import fcntl
 import hashlib
 import os
@@ -13,6 +14,10 @@ ENABLE_ARG = struct.pack("<IIIIQIIQ11Q", 1, 1, 4096, 0, 0, 0, 0, 0, *([0]*11))
 MAX_VOLUME = 1024 * 1024
 MAX_VOLUMES = 8
 CHUNK = 65536
+
+
+class VerityUnavailable(OSError):
+    """The enable ioctl specifically is unavailable or not permitted."""
 
 
 def name_for(ordinal):
@@ -86,11 +91,17 @@ def create_fixture(directory, ordinal, payload, expected_sha256):
         os.fsync(writer.fileno())
         s = os.fstat(writer.fileno())
         original = (s.st_dev, s.st_ino, s.st_size)
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     try:
         if identity(fd) != original or original[2] != len(payload):
             raise ValueError("Synthetic fixture replaced before seal")
-        fcntl.ioctl(fd, ENABLE_VERITY, ENABLE_ARG)
+        try:
+            fcntl.ioctl(fd, ENABLE_VERITY, ENABLE_ARG)
+        except OSError as exc:
+            if exc.errno in (errno.ENOTTY, errno.EOPNOTSUPP, errno.ENOSYS,
+                             errno.EPERM, errno.EACCES):
+                raise VerityUnavailable(exc.errno, exc.strerror) from exc
+            raise
         verity = measure(fd)
         if (stream_digest(fd, len(payload)) != expected_sha256
                 or identity(fd) != original or measure(fd) != verity):
@@ -136,7 +147,7 @@ class Window:
                 raise ValueError("Synthetic window budget")
             self.reads += 1
             self.work += size
-            fd = os.open(name_for(ordinal), os.O_RDONLY | os.O_NOFOLLOW,
+            fd = os.open(name_for(ordinal), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                          dir_fd=self.directory)
             try:
                 self.verify(fd, pin)

@@ -1,5 +1,4 @@
 """Synthetic fs-verity trial and explicitly simulated reopen regressions."""
-import errno
 import hashlib
 import json
 import os
@@ -7,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from sevenzip_verity_trial import Pin, Window, create_fixture, measure, name_for
+from sevenzip_verity_trial import (Pin, Window, VerityUnavailable, create_fixture,
+                                   measure, name_for)
 
 
 class VerityTrialTests(unittest.TestCase):
@@ -60,6 +60,16 @@ class VerityTrialTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identity"):
                 w.read(1, 0, 1)
 
+    def test_replaced_fifo_rejected_without_blocking(self):
+        p = self.simulated_pin(1, b"abc")
+        path = os.path.join(self.temp.name, name_for(1))
+        os.rename(path, path+".old")
+        os.mkfifo(path)
+        w = Window(self.directory, [p])
+        with self.assertRaisesRegex(ValueError, "regular descriptor"):
+            w.read(1, 0, 1)
+        self.assertTrue(w.failed)
+
     def test_unsealed_ordinary_file_fails_closed(self):
         p = self.simulated_pin(1, b"abc")
         w = Window(self.directory, [p])
@@ -72,10 +82,7 @@ class VerityTrialTests(unittest.TestCase):
         try:
             p = create_fixture(self.directory, 1, payload,
                                hashlib.sha256(payload).digest())
-        except OSError as exc:
-            if exc.errno not in (errno.ENOTTY, errno.EOPNOTSUPP, errno.ENOSYS,
-                                 errno.EPERM, errno.EACCES):
-                raise
+        except VerityUnavailable as exc:
             print("GEOCITIES_VERITY " + json.dumps(
                 {"status": "unavailable", "errno": exc.errno}, sort_keys=True))
             self.skipTest("fs-verity unavailable or not permitted")
