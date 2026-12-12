@@ -113,6 +113,16 @@ def compare(root,backend,rows):
     sync_dir(root.parent)
     write_ns=time.monotonic_ns()-t
     t=time.monotonic_ns()
+    verify(root,backend,rows)
+    read_ns=time.monotonic_ns()-t
+    return usage(root)|{"occurrences":len(rows),"payload_bytes":sum(len(p) for _,p in rows),
+        "manifest_sha256":sha(canonical([m for m,_ in rows])),
+        "write_ns":write_ns,"verify_ns":read_ns,"verified":True}
+
+
+def verify(root,backend,rows):
+    if backend not in BACKENDS or not root.is_dir():
+        raise ValueError("Unknown synthetic backend")
     observed=[]
     if backend=="sqlite-shards":
         for shard in range(2):
@@ -161,7 +171,4 @@ def compare(root,backend,rows):
                 raise ValueError("Unindexed filesystem object")
     if observed!=rows or any(len(p)!=m["size"] or sha(p)!=m["sha256"] for m,p in observed):
         raise ValueError("Occurrence or fixity mismatch")
-    read_ns=time.monotonic_ns()-t
-    return usage(root)|{"occurrences":len(rows),"payload_bytes":sum(len(p) for _,p in rows),
-        "manifest_sha256":sha(canonical([m for m,_ in rows])),
-        "write_ns":write_ns,"verify_ns":read_ns,"verified":True}
+    return True
