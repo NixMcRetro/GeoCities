@@ -17,6 +17,7 @@ from contextlib import ExitStack
 
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
+from geocities_rebuild.sevenzip_header import read_header_identity
 from test_sevenzip_preflight import claims, envelope
 
 NAMES = ("same", "same", "A\U0001f600")
@@ -64,7 +65,7 @@ def fixture(solid, bad_crc=False):
     return envelope(b"".join(packed), h)
 
 
-def decode(cursor):
+def decode(cursor, metadata):
     """Converted names are observations, never authoritative raw metadata."""
     lib = C.CDLL("libarchive.so.13")
     P, I, S, Q = C.c_void_p, C.c_int, C.c_size_t, C.c_int64
@@ -136,6 +137,12 @@ def decode(cursor):
             if ordinal >= len(NAMES) or filetype(entry) != 0o100000 or encrypted(entry):
                 raise ValueError("unexpected member")
             expected = PAYLOADS[ordinal]
+            observed = metadata["members"][ordinal]
+            if (not observed["valid_utf16"] or observed["kind"]!="stream" or
+                    observed["raw_utf16le_hex"]!=NAMES[ordinal].encode("utf-16le").hex() or
+                    observed["size"]!=len(expected) or observed["crc32"]!=zlib.crc32(expected) or
+                    observed["mtime_filetime"]!=(TIMES[ordinal]+11644473600)*10000000):
+                raise ValueError("Independent header metadata mismatch")
             if (name(entry) != NAMES[ordinal].encode("utf-8") or
                     size(entry) != len(expected) or mtime(entry) != TIMES[ordinal] or ns(entry)):
                 raise ValueError("unexpected converted identity or metadata")
@@ -158,6 +165,7 @@ def decode(cursor):
                 raise ValueError("independent payload mismatch")
             records.append({"ordinal": ordinal, "fixture_raw_utf16le_hex":
                 NAMES[ordinal].encode("utf-16le").hex(),
+                "parsed_raw_utf16le_hex": observed["raw_utf16le_hex"],
                 "converted_utf8_hex": name(entry).hex(), "size": count,
                 "mtime": mtime(entry), "crc32": checksum, "sha256": digest.hexdigest()})
         if len(records) != len(NAMES):
@@ -178,6 +186,9 @@ def worker(mode):
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     locale.setlocale(locale.LC_ALL, "C.UTF-8")
     raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
+    if mode == "encoded":
+        from test_sevenzip_header import encoded
+        raw = encoded(raw)
     parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
     manifest = claims(parts, multipart=len(parts)>1)
     volumes = json.loads(manifest)["archives"][0]["volumes"]
@@ -204,7 +215,8 @@ def worker(mode):
             cursor, report = open_virtual_7z(manifest,mapping,**opts)
         start = time.monotonic()
         with cursor:
-            version, records = decode(cursor)
+            metadata = read_header_identity(cursor,report)
+            version, records = decode(cursor,metadata)
             if mode == "disk-multipart":
                 snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
                 if not snapshot_rechecked:
@@ -267,6 +279,9 @@ class DecoderTrial(unittest.TestCase):
     def test_disk_multipart_solid(self):
         self.run_worker("disk-multipart")
 
+    def test_encoded_header(self):
+        self.run_worker("encoded")
+
     def test_bad_crc(self):
         self.run_worker("bad-crc", False)
 
@@ -275,6 +290,6 @@ class DecoderTrial(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "bad-crc", "read-cap"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "read-cap"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])
