@@ -4,10 +4,11 @@ Modern, preservation-first reconstruction tooling for the Archive Team
 GeoCities collections. This is a work in progress, not yet a production
 restoration pipeline.
 
-> **Restart here (23rd November 2026):** Read the
-> [full handover](docs/HANDOVER-2026-11-23.md) and
-> [agent safety rules](AGENTS.md). The N100 is currently doing other work,
-> so development must not disturb its existing services or the sole 2 TB SSD.
+> **Restart here (13th December 2026):** Read the
+> [architecture and research checkpoint](docs/ARCHITECTURE.md),
+> [roadmap](docs/ROADMAP.md), and [agent safety rules](AGENTS.md).
+> The [November handover](docs/HANDOVER-2026-11-23.md) is historical;
+> confirm current hardware availability before any machine-level work.
 
 This repository descends from
 [Dragan Espenschied's original work](https://github.com/despens/Geocities),
@@ -35,13 +36,16 @@ reconstruction, database migrations, archive serving or resumable batches.
 
 ## Platforms
 
-Primary target: Ubuntu 26.04 LTS on a case-sensitive Linux filesystem.
+Primary target: Ubuntu Server 26.04.1 LTS on a case-sensitive Linux filesystem.
 Secondary CI target: Ubuntu 24.04 LTS. The pilot uses only the Python 3.12+
 standard library and does not require PostgreSQL yet.
 
-For the N100 NUC, keep original GeoCities files on the external 2 TB SSD,
-with small test data and manifests on the internal SSD. Do not attempt a full
-archive run without checking capacity. Avoid exFAT for archive working data.
+The intended deployment is a private local server, with Apache preferred.
+SQLite metadata, content-addressed storage and indexed URL resolution are
+proposals to benchmark, not implemented features. Preserve exact filename
+bytes and case; apply historical URL aliases only in the resolution layer.
+Keep original collections immutable and confirm storage capacity before any
+full archive run.
 
 ## Try the non-destructive pilot
 
