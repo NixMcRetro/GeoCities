@@ -3,6 +3,9 @@ import hashlib
 import json
 
 from .multi_publisher import reconcile_publishers
+from .source_inventory import classify
+
+MAX_AUDIT_BYTES = 64 * 1024 * 1024
 from .source_manifest import parse_manifest, _id, _fields, _list, _path, _digest
 
 
@@ -32,6 +35,11 @@ def convert_reviewed(torrent, *, torrent_sha256, publishers, review):
     _id(review["reviewer"])
     _id(review["collection_id"])
     rows = {r["torrent"]["path_b64"]: r for r in report["rows"]}
+    multipart = {}
+    for path in rows:
+        fmt, stem, _ = classify(_path(path))
+        if stem is not None:
+            multipart.setdefault((fmt, stem), set()).add(path)
     pins = {p["metadata_sha256"] for p in report["publishers"]}
     evidence = [{"id":"torrent", "kind":"publisher-metadata", "sha256":torrent_sha256},
                 {"id":"review", "kind":"local-observation", "sha256":report_pin(review)}]
@@ -60,6 +68,10 @@ def convert_reviewed(torrent, *, torrent_sha256, publishers, review):
             vols.append({"path_b64":path, "ordinal":v["ordinal"], "size":claim["size"],
                          "sha256":claim.get("sha256"), "md5":claim.get("md5"),
                          "evidence_id":"p-"+pin})
+        # A reviewed subset cannot omit a known member of a multipart stem.
+        fmt, stem, _ = classify(_path(vols[0]["path_b64"]))
+        if stem is not None and {v["path_b64"] for v in vols} != multipart[(fmt, stem)]:
+            raise ValueError("Review omits known multipart volumes")
         archives.append({"id":group["id"], "format":group["format"],
                          "expected_count":group["expected_count"], "evidence_id":"review",
                          "volumes":vols})
@@ -67,7 +79,12 @@ def convert_reviewed(torrent, *, torrent_sha256, publishers, review):
                           "collection_id":review["collection_id"], "evidence":evidence,
                           "archives":archives})
     parsed = parse_manifest(manifest)
-    return {"manifest":manifest, "manifest_sha256":parsed["manifest_sha256"],
-            "review":review, "reconciliation":report,
-            "unpromoted_paths":sorted(rows.keys()-selected),
-            "provenance_verified":False, "completeness_verified":False}
+    audit = {"version":1, "manifest_sha256":parsed["manifest_sha256"],
+             "review":review, "reconciliation":report,
+             "unpromoted_paths":sorted(rows.keys()-selected),
+             "provenance_verified":False, "completeness_verified":False}
+    audit_bytes = canonical(audit)
+    if len(audit_bytes) > MAX_AUDIT_BYTES:
+        raise ValueError("Review audit exceeds byte budget")
+    return dict(audit, manifest=manifest, audit_bytes=audit_bytes,
+                audit_sha256=hashlib.sha256(audit_bytes).hexdigest())

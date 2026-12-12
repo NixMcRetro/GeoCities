@@ -46,6 +46,28 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             convert_reviewed(tor,review=review,**opts)
 
+    def test_known_multipart_omission_rejected(self):
+        tor,_ = torrent([{b"path":[b"A",b"x.7z.001"],b"length":3},
+                         {b"path":[b"A",b"x.7z.002"],b"length":4}])
+        xml = (b'<files><file name="a"><size>3</size><md5>'+b'a'*32+
+               b'</md5></file><file name="b"><size>4</size><md5>'+b'b'*32+b'</md5></file></files>')
+        pin = hashlib.sha256(xml).hexdigest()
+        opts = dict(torrent_sha256=hashlib.sha256(tor).hexdigest(),
+                    publishers=[(xml,pin,[(b"a",b"A/x.7z.001"),(b"b",b"A/x.7z.002")])])
+        report = reconcile_publishers(tor,**opts)
+        group = {"id":"x","format":"7z-volume","expected_count":1,
+                 "volumes":[{"path_b64":raw_key(b"A/x.7z.001"),"ordinal":1,"publisher_sha256":pin}]}
+        review = {"version":1,"report_sha256":report_pin(report),"reviewer":"fixture-review",
+                  "collection_id":"fixture","archives":[group]}
+        with self.assertRaises(ValueError):
+            convert_reviewed(tor,review=review,**opts)
+        group["expected_count"]=2
+        group["volumes"].append({"path_b64":raw_key(b"A/x.7z.002"),"ordinal":2,"publisher_sha256":pin})
+        r=convert_reviewed(tor,review=review,**opts)
+        self.assertEqual(r["unpromoted_paths"],[])
+        self.assertEqual(hashlib.sha256(r["audit_bytes"]).hexdigest(),r["audit_sha256"])
+        self.assertEqual(json.loads(r["audit_bytes"])["manifest_sha256"],r["manifest_sha256"])
+
 
 class LedgerTests(unittest.TestCase):
     def setUp(self):
