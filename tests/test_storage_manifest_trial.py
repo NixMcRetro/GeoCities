@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -108,8 +109,9 @@ class TemporalManifestTests(unittest.TestCase):
                     print("TEMPORAL_STAGE",backend,usage(root),flush=True)
                     with self.assertRaises(ValueError):
                         stage(root,backend,t,pin)
-                    with sqlite3.connect(root/"temporal"/"captures.sqlite") as con:
+                    with closing(sqlite3.connect(root/"temporal"/"captures.sqlite")) as con:
                         con.execute("DELETE FROM captures WHERE ordinal=1")
+                        con.commit()
                     with self.assertRaises(ValueError):
                         verify_stage(root,backend,t,pin)
                     fresh=root.with_name(backend+"-fresh")

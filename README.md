@@ -23,7 +23,10 @@ rewrite archive files.
 
 ## Current status
 
-The `develop-ubuntu-2604` branch contains a **read-only pilot**:
+**Phase 5E - synthetic-only:** the development branch now includes bounded source and decoder trials, exact URL/capture chronology, explicit cohort and source provenance, parent-pinned canonical manifest, four candidate storage backends, and a test-only publication/recovery marker. See [Phase 5](docs/PHASE-5.md), [current handover](docs/HANDOVER.md), [decoder gate](docs/7Z-DECODER-GATE.md), and [kernel containment](docs/KERNEL-CONTAINMENT.md) for measured results and unresolved gates. These are not production ingestion, immutable storage, or historical replay; no backend/decoder selected. Live kernel/scratch/snapshot and physical durability remain open.
+
+
+The original `develop-ubuntu-2604` CLI remains a **read-only pilot**:
 - source preflight checks and a deliberately small test fixture;
 - SHA-256 inventory, timestamps and original filename-byte recording;
 - reporting of case-insensitive filename collisions;
