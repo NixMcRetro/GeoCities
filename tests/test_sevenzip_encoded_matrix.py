@@ -18,6 +18,15 @@ from test_sevenzip_decoder_trial import expected_entries
 from test_sevenzip_preflight import claims, envelope
 
 
+PINS={
+    "external-encoded-wide":(253,1,"c0835cde09e133c78f93b9a73050b9e4433074a0692d1a67d4a5472fcb987fab",
+        "32d59b5e50c8b408b19303187bd52e72a43ad243a2d3fbfc826c627fcac9d818",
+        "a60bdce8eafa5ac86b7161e4e48531b3cd00ac2db0f14a226fec852d77212ecb"),
+    "external-encoded-multipart":(226,4,"6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
+        "be8f0c3cf92ba066806a9fc6e0d17c60ebb7ed4f12444365ebbf64153bfe69dc",
+        "0b1016d0781ce9347ce0603131a4fcba8b7e71e39d693aaf4ae9c14e288bed39")}
+
+
 class EncodedMatrixTests(unittest.TestCase):
     def test_fixed_independent_wide_and_multipart(self):
         if not os.environ.get("GEOCITIES_7ZZ"):
@@ -26,7 +35,7 @@ class EncodedMatrixTests(unittest.TestCase):
             self.skipTest("optional pinned 7zz oracle unavailable")
         script=Path(__file__).with_name("test_sevenzip_decoder_trial.py").resolve()
         # Two bounded, independent preparer invocations per mode establish
-        # reproducibility. These are observed pins, not pre-established pins.
+        # reproducibility, then compare to pins verified in CI 49018251066.
         env={"PATH":"","PYTHONPATH":str(script.parent.parent),"LANG":"C.UTF-8",
              "PYTHONDONTWRITEBYTECODE":"1","GEOCITIES_7ZZ":os.environ["GEOCITIES_7ZZ"]}
         library=preload(exact_version=True)
@@ -53,6 +62,8 @@ class EncodedMatrixTests(unittest.TestCase):
                     max_input_bytes=65536,max_read_bytes=262144,max_operations=256)
                 with cursor:
                     native=verify_exact(cursor,report,library)
+                    self.assertEqual((len(raw),len(parts),report["logical_sha256"],
+                        report["manifest_sha256"],native),PINS[mode])
                     offset=report["next_header"]["offset"]
                     h=_Header(raw[offset:])
                     h.expect(23)
@@ -74,7 +85,20 @@ class EncodedMatrixTests(unittest.TestCase):
                     python_state=dict(eof=d.eof,needs_input=d.needs_input,
                         unused_bytes=len(d.unused_data),produced=len(python_plain),
                         output_matches=python_plain==plain)
+                    # A capped Python decode can conceal the extra byte; it
+                    # does not prove consumption. Never use it as acceptance.
+                    capped=lzma.LZMADecompressor(format=lzma.FORMAT_RAW,filters=[
+                        dict(id=lzma.FILTER_LZMA1,dict_size=f["dictionary"],**options)])
+                    prefix=capped.decompress(packed,max_length=f["unpack_size"])
+                    python_state["capped_matches"]=prefix==plain
+                    python_state["capped_needs_input"]=capped.needs_input
                     if mode=="external-encoded-wide":
+                        self.assertEqual(len(python_plain),f["unpack_size"]+1)
+                        self.assertEqual(python_plain[:-1],plain)
+                        self.assertEqual(prefix,plain)
+                        self.assertFalse(d.eof)
+                        self.assertFalse(d.needs_input)
+                        self.assertFalse(capped.needs_input)
                         # Known fail-closed dialect disagreement: never count
                         # this original archive as accepted by the Python gate.
                         with self.assertRaisesRegex(ValueError,"Incomplete or trailing encoded header"):
