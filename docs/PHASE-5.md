@@ -74,3 +74,7 @@ Commit fbd3b8f098bcc2597d387ebcef4b52936d349b34: [CI 48992791336](https://github
 ## Verified virtual input baseline
 
 Commit 56caaba0a9573e0fc6dff9e455342d05b06e41dd: [CI 48993690744](https://github.com/NixMcRetro/GeoCities/actions/runs/48993690744), actual Ubuntu 26.04 job log inspected, 121 tests in 97.767 s, OK. Synthetic immutable virtual input only; actual 7z decoding and resource containment remain next.
+
+## Phase 5E - first actual-format decoder trial
+
+Test-only synthetic LZMA2 7z fixtures and libarchive constrained worker added; see [decoder gate](7Z-DECODER-GATE.md) for dependency review, preliminary Debian probe, limits and unresolved identity/sandbox gates. New Ubuntu CI pending; no production decoder or disk-backed adapter selected.
