@@ -21,7 +21,7 @@ class Occurrence:
 
 
 def payload(seed, object_id):
-    size = (128, 512, 2048, 8192, 32768)[object_id % 5]
+    size = (128, 512, 2048, 8192, 16384)[object_id % 5]
     return hashlib.shake_256(f"synthetic-v1:{seed}:{object_id}".encode()).digest(size)
 
 
