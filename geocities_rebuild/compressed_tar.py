@@ -80,6 +80,16 @@ def inventory_compressed_ustar(manifest, stream, *, manifest_sha256, archive_id,
                                max_compressed_bytes=MAX_STREAM, max_expanded_bytes=MAX_STREAM,
                                max_members=MAX_MEMBERS, max_member_bytes=8*1024*1024,
                                max_payload_bytes=32*1024*1024):
+    return _inventory_compressed_ustar(manifest, stream, manifest_sha256=manifest_sha256,
+            archive_id=archive_id, max_compressed_bytes=max_compressed_bytes,
+            max_expanded_bytes=max_expanded_bytes, max_members=max_members,
+            max_member_bytes=max_member_bytes, max_payload_bytes=max_payload_bytes)
+
+
+def _inventory_compressed_ustar(manifest, stream, *, manifest_sha256, archive_id,
+                               max_compressed_bytes=MAX_STREAM, max_expanded_bytes=MAX_STREAM,
+                               max_members=MAX_MEMBERS, max_member_bytes=8*1024*1024,
+                               max_payload_bytes=32*1024*1024, capture=None):
     """Inventory a single pinned compressed TAR, with no intermediate TAR file.
 
     Compressed bytes must match exact manifest size and SHA-256 (and MD5
@@ -105,7 +115,7 @@ def inventory_compressed_ustar(manifest, stream, *, manifest_sha256, archive_id,
     expanded = _Expanded(stream, v, archive["format"])
     reader = _Reader(expanded, max_expanded_bytes, False)
     records, payload = _members(reader, max_members, max_member_bytes, max_payload_bytes,
-                                exact_size=False)
+                                exact_size=False, capture=capture)
     if not expanded.done:
         raise ValueError("Compressed EOF not verified")
     return {"version":1, "format":"ustar", "compression":archive["format"],

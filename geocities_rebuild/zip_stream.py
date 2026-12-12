@@ -27,7 +27,7 @@ def _name(raw, flags):
     return directory
 
 
-def _payload(reader, method, compressed, size, expected_crc):
+def _payload(reader, method, compressed, size, expected_crc, target=None):
     sha = hashlib.sha256()
     crc, total = 0, 0
 
@@ -37,6 +37,8 @@ def _payload(reader, method, compressed, size, expected_crc):
         if total > size:
             raise ValueError("Expanded ZIP member exceeds declared length")
         sha.update(data)
+        if target is not None:
+            target.extend(data)
         crc = zlib.crc32(data, crc)
 
     remaining = compressed
@@ -81,6 +83,16 @@ def inventory_zip(manifest, stream, *, manifest_sha256, archive_id,
                   max_archive_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
                   max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024,
                   max_metadata_bytes=MAX_METADATA):
+    return _inventory_zip(manifest, stream, manifest_sha256=manifest_sha256,
+            archive_id=archive_id, max_archive_bytes=max_archive_bytes,
+            max_members=max_members, max_member_bytes=max_member_bytes,
+            max_payload_bytes=max_payload_bytes, max_metadata_bytes=max_metadata_bytes)
+
+
+def _inventory_zip(manifest, stream, *, manifest_sha256, archive_id,
+                  max_archive_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
+                  max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024,
+                  max_metadata_bytes=MAX_METADATA, capture=None):
     """Inventory a strict ZIP32 subset in physical local-header order.
 
     Stored/DEFLATE members, no descriptors, extras, encryption, split disks,
@@ -131,7 +143,8 @@ def inventory_zip(manifest, stream, *, manifest_sha256, archive_id,
                 cs > reader.size-reader.offset-22):
             raise ValueError("ZIP payload or extent exceeds budget")
         data_offset = reader.offset
-        digest = _payload(reader, method, cs, us, crc)
+        target = capture.begin(len(rows), us, is_dir) if capture is not None else None
+        digest = _payload(reader, method, cs, us, crc, target)
         payload += us
         row = {"ordinal":len(rows), "header_offset":offset, "data_offset":data_offset,
                "path_b64":raw_key(name), "local_header_b64":raw_key(fixed+name),

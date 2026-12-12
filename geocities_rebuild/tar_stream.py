@@ -89,6 +89,15 @@ class _Reader:
 def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
                     max_stream_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
                     max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024):
+    return _inventory_ustar(manifest, stream, manifest_sha256=manifest_sha256,
+                            archive_id=archive_id, max_stream_bytes=max_stream_bytes,
+                            max_members=max_members, max_member_bytes=max_member_bytes,
+                            max_payload_bytes=max_payload_bytes)
+
+
+def _inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
+                    max_stream_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
+                    max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024, capture=None):
     """Inventory one pinned single-file TAR claim from a caller-supplied stream.
 
     Stream must be positioned at its beginning. No seek or filesystem lookup.
@@ -115,7 +124,7 @@ def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
         raise ValueError("Expected SHA-256 and bounded block-aligned TAR size")
     reader = _Reader(stream, size, v["md5"] is not None)
     records, payload = _members(reader, max_members, max_member_bytes, max_payload_bytes,
-                                exact_size=True)
+                                exact_size=True, capture=capture)
     reader.finish(v["sha256"], v["md5"])
     return {"version":1, "format":"ustar", "manifest_sha256":manifest_sha256,
             "archive_id":archive_id, "collection_id":parsed["claims"]["collection_id"],
@@ -127,7 +136,7 @@ def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
             "extracted":False}
 
 
-def _members(reader, max_members, max_member_bytes, max_payload_bytes, *, exact_size):
+def _members(reader, max_members, max_member_bytes, max_payload_bytes, *, exact_size, capture=None):
     records, payload = [], 0
     while True:
         offset = reader.offset
@@ -167,11 +176,15 @@ def _members(reader, max_members, max_member_bytes, max_payload_bytes, *, exact_
         pad = (-n) % BLOCK
         if n+pad+2*BLOCK > reader.size-reader.offset:
             raise ValueError("Truncated USTAR member")
+        target = capture.begin(len(records), n, is_dir) if capture is not None else None
         digest = hashlib.sha256()
         remaining = n
         while remaining:
             k = min(CHUNK, remaining)
-            digest.update(reader.exact(k))
+            data = reader.exact(k)
+            digest.update(data)
+            if target is not None:
+                target.extend(data)
             remaining -= k
         reader.zeroes(pad)
         payload += n

@@ -67,3 +67,7 @@ Phase 5A final 80 tests / 97.331 s verified on 0dc54708f02b0c86973f92b9881216edb
 ## Phase 5C implementation - 13th December 2026
 
 Phase 5B initial 87 tests / 88.807 s and final 88 tests / 47.790 s verified in actual Ubuntu 26.04 logs, [final CI 48988872873](https://github.com/NixMcRetro/GeoCities/actions/runs/48988872873) on 496c5634007f55c4275ea90efc33a366288f3b60. Phase 5C adds strict sequential ZIP32 stored/DEFLATE inventory with raw names, CRC, local/central checks and exact source fixity; see [Phase 5](PHASE-5.md) for scope and limits. New CI not yet verified. Next nested lineage/budgets and multipart/solid 7z, then durable publication and backend comparisons. No real data, host, backend selection or merge authorised.
+
+## Phase 5D implementation - 13th December 2026
+
+Phase 5C initial 97 tests / 100.610 s and final 98 tests / 81.099 s verified in actual Ubuntu 26.04 logs, [final CI 48989303023](https://github.com/NixMcRetro/GeoCities/actions/runs/48989303023) on 45a5a19b467500991f8d4201f5a4b28f23173386. Phase 5D adds explicit nested ordinal selection, bounded in-memory capture, cumulative work limits and parent-member lineage. Read [Phase 5](PHASE-5.md). New CI pending. Next verify actual logs, then multipart/solid 7z dependency/resource evaluation and derived publication. No real-data access, host access, backend selection or merge authorised.
