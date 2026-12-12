@@ -75,3 +75,7 @@ Phase 5C initial 97 tests / 100.610 s and final 98 tests / 81.099 s verified in 
 ## Phase 5E first gate - 13th December 2026
 
 Phase 5D initial 105 tests / 47.399 s and final 107 tests / 96.885 s verified in actual Ubuntu 26.04 logs, [final CI 48990665761](https://github.com/NixMcRetro/GeoCities/actions/runs/48990665761) on 659b6cf573e5bed227243a7647c04a231332020b. Phase 5E first preflight adds pinned multipart ordering, per-volume fixity and strict 7z outer envelope CRC validation without concatenation or decode. Read [Phase 5](PHASE-5.md) and [7z decoder gate](7Z-DECODER-GATE.md). New CI pending. Next virtual seek stream and bounded real-format synthetic decoder trials; no member-level 7z support yet, no selected dependency/backend, no real-data/host access or merge authorised.
+
+## Phase 5E virtual input checkpoint - 13th December 2026
+
+First 7z preflight verified at fbd3b8f098bcc2597d387ebcef4b52936d349b34, [CI 48992791336](https://github.com/NixMcRetro/GeoCities/actions/runs/48992791336), 114 tests in 84.805 s, actual Ubuntu 26.04 log OK. Immutable synthetic virtual seek reader implemented with bounded rereads and operations; new CI pending. Next inspect CI, review exact decoder dependency and run actual-format synthetic solid/non-solid trials in a constrained worker. No disk-backed source adapter or actual 7z decoding yet; no real data, hardware, backend selection or merge authorised.

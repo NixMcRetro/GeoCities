@@ -17,3 +17,7 @@
 3. Decode sequentially by occurrence, not filename; preserve raw name code units before any text conversion. Require independent CRC/member/size observations and explicit unsupported-feature failures. No filesystem extraction or arbitrary archive-driven paths. Never execute archived payloads.
 4. Use a separate constrained worker with no network, private scratch, read-only inputs, capped address space/CPU/wall time/process count, bounded IPC and derived output, process termination and cleanup tests. Measure peak RSS, actual disk allocation, replay and throughput; do not equate logical limits with OS enforcement. Fail closed on child crash or any ambiguity. Restart at independently verified safe archive/solid-block boundary only.
 5. Compare decoder results to known fixture payloads and independent oracle; retain dependency version, build provenance and resource evidence. Require native N100 resource validation and explicit original-source approval before production. No backend selected.
+
+## Virtual input pilot
+
+An immutable bytes-only virtual cursor now provides the verified synthetic input boundary. Full per-volume preflight is performed before exposing reads; cursor uses the exact same immutable byte objects, no concatenated disk file. Rereads and read/seek calls are bounded, budget exhaustion is terminal. This does not implement disk file identity checks, OS sandbox, or real-format decoder compatibility. Use the pilot only for small synthetic fixtures; a disk-backed immutable snapshot adapter is a separate production prerequisite. New CI pending.
