@@ -20,7 +20,7 @@ from contextlib import ExitStack
 
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
-from geocities_rebuild.sevenzip_header import read_header_identity
+from geocities_rebuild.sevenzip_header import read_header_identity, _Header, _streams
 from test_sevenzip_preflight import claims, envelope
 from sevenzip_worker_limits import install_filter, preload_decoder
 from sevenzip_parent_validation import validate_result
@@ -233,6 +233,37 @@ def input_pins(parts):
             hashlib.sha256(manifest).hexdigest(),sum(map(len,parts)),len(parts))
 
 
+
+def mutate_fixed_encoded(parts, mutation):
+    # Trusted parent only; no arbitrary archive or mutation interface.
+    if (input_pins(parts)!=("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
+        "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1)
+            or mutation not in ("appended","truncated")):
+        raise ValueError("Fixed synthetic mutation required")
+    raw=parts[0]
+    offset,size,_=struct.unpack("<QQI",raw[12:32])
+    end=32+offset
+    h=_Header(raw[end:end+size])
+    h.expect(23)
+    folders,streams=_streams(h,65536,encoded_header=True)
+    h.done()
+    if len(folders)!=1 or len(streams)!=1:
+        raise ValueError("Fixed encoded stream count")
+    f=folders[0]
+    start=f["packed_offset"]
+    if f["method"]!="lzma1" or start+f["packed_size"]!=end:
+        raise ValueError("Fixed encoded extent")
+    packed=raw[start:end]
+    changed=packed+b"x" if mutation=="appended" else packed[:-1]
+    props=bytes([(f["pb"]*5+f["lp"])*9+f["lc"]])+struct.pack("<I",f["dictionary"])
+    outer=b"\x17\x06"+number(start-32)+b"\x01\x09"+number(len(changed))
+    outer+=b"\x0a\x01"+crc(changed)+b"\x00"
+    outer+=b"\x07\x0b\x01\x00\x01\x23\x03\x01\x01\x05"+props
+    outer+=b"\x0c"+number(f["unpack_size"])+b"\x0a\x01"
+    outer+=struct.pack("<I",streams[0]["crc32"])+b"\x00\x00"
+    return [envelope(raw[32:start]+changed,outer)]
+
+
 def prepare_external(mode):
     # Dedicated trusted fixture generator, no decoder library loading.
     limit_worker()
@@ -420,7 +451,9 @@ class DecoderTrial(unittest.TestCase):
         self.assertLessEqual(len(diagnostic),IPC_LIMIT)
         return p.returncode,data,diagnostic,timed_out
 
-    def launch_worker(self, mode, timeout=10, budget=None):
+    def launch_worker(self, mode, timeout=10, budget=None, mutation=None):
+        if mutation is not None and (mode!="external-encoded" or mutation not in ("appended","truncated")):
+            raise ValueError("Fixed synthetic mutation mode required")
         # Distinct preparation and decoder processes share a single ledger.
         self.job_budget = JobBudget() if budget is None else budget
         env={"PATH":"","PYTHONPATH":os.getcwd(),
@@ -435,6 +468,8 @@ class DecoderTrial(unittest.TestCase):
                 self.assertEqual(err,b"")
                 parts=unpack_parts(data)
             self.assertFalse(os.path.exists(prep))
+            if mutation is not None:
+                parts=mutate_fixed_encoded(parts,mutation)
         elif not mode.startswith("probe-"):
             parts=hand_parts(mode)
         with tempfile.TemporaryDirectory() as root, ExitStack() as stack:
@@ -650,6 +685,28 @@ class DecoderTrial(unittest.TestCase):
 
     def test_external_encoded_header(self):
         self.run_external("external-encoded", encoded=True)
+
+
+    def test_external_encoded_repinned_mutations_rejected_and_recovery(self):
+        if not os.environ.get("GEOCITIES_7ZZ"):
+            if os.environ.get("GEOCITIES_REQUIRE_7ZZ")=="1":
+                self.fail("Required independent generator absent")
+            self.skipTest("optional pinned 7zz oracle unavailable")
+        for mutation in ("appended","truncated"):
+            with self.subTest(mutation=mutation):
+                code,data,err,timeout=self.launch_worker("external-encoded",
+                    timeout=15,mutation=mutation)
+                self.assertFalse(timeout)
+                self.assertNotEqual(code,0)
+                self.assertEqual(data,b"")
+                self.assertIn(b"Native exact compressed consumption",err)
+                with self.assertRaises(ValueError):
+                    self.accept_result("external-encoded",code,data,err,timeout)
+                print("GEOCITIES_ISOLATED_MUTATION "+json.dumps({
+                    "mutation":mutation,"archive_sha256":self.prepared_pins[0],
+                    "manifest_sha256":self.prepared_pins[1],
+                    "exit":code,"stdout_bytes":len(data),"rejected":True}),flush=True)
+        self.run_external("external-encoded",encoded=True)
 
     def test_external_empty_entries(self):
         self.run_external("external-empty")
