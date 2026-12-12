@@ -57,7 +57,13 @@ def validate_result(mode, code, data, diagnostic, timed_out, expected, pins):
     require(result.get("header_kind")==("encoded_header" if encoded else "plain_header"))
     if mode in REJECTED:
         require(set(result)=={"mode","compatibility_rejected","header_kind","archive_sha256",
-                              "oracle_payload_sha256","volume_count","seccomp_filter_loaded"})
+                              "manifest_sha256","input_bytes","oracle_payload_sha256","volume_count",
+                              "seccomp_filter_loaded"})
+        require(pins is not None)
+        archive,manifest,size,volumes=pins
+        require(result["archive_sha256"]==archive and result["manifest_sha256"]==manifest and
+                type(result["input_bytes"]) is int and result["input_bytes"]==size and
+                type(result["volume_count"]) is int and result["volume_count"]==volumes)
         reasons={"Unsupported coder"} if mode=="external-unsupported" else {
             "One coder per folder required","Encrypted 7z coder unsupported"}
         require(result["compatibility_rejected"] in reasons and

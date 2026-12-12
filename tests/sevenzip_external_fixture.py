@@ -8,7 +8,7 @@ import zlib
 
 
 def _run(tool, *args):
-    # Called in the resource-capped trusted setup phase of the worker. Child
+    # Dedicated resource-capped trusted preparer, separate from decoder. Child
     # inherits file/CPU/AS limits; parent supervisor also bounds wall time.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         proc = subprocess.run([tool, *args], stdin=subprocess.DEVNULL,

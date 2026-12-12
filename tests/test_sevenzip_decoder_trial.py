@@ -24,6 +24,7 @@ from geocities_rebuild.sevenzip_header import read_header_identity
 from test_sevenzip_preflight import claims, envelope
 from sevenzip_worker_limits import install_filter, preload_decoder
 from sevenzip_parent_validation import validate_result
+from sevenzip_input_packet import seal_packet, read_packet, pack_parts, unpack_parts
 
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
@@ -192,14 +193,59 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES, k
     return version().decode("ascii"), records
 
 
-def worker(mode):
-    # No user archive path, no extraction, no decoder output files.
+def limit_worker():
     resource.setrlimit(resource.RLIMIT_AS, (AS_LIMIT, AS_LIMIT))
     resource.setrlimit(resource.RLIMIT_CPU, (2, 2))
     resource.setrlimit(resource.RLIMIT_FSIZE, (IPC_LIMIT, IPC_LIMIT))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     locale.setlocale(locale.LC_ALL, "C.UTF-8")
+
+
+def expected_entries(mode):
+    names = NAMES
+    if mode.startswith("external-"):
+        names = ("a.txt","b.txt","unicode-\U0001f600.txt")
+        if mode=="external-encoded":
+            names = tuple("common-"*16+n for n in names)
+    entries = [(n,b,t,"stream") for n,b,t in zip(names,PAYLOADS,TIMES)]
+    if mode=="external-empty":
+        entries = [("empty-dir",b"",1600000004,"directory"),
+                   ("empty.txt",b"",1600000003,"empty_file")]+entries
+    return entries
+
+
+def hand_parts(mode):
+    raw = fixture(mode!="non-solid",bad_crc=mode=="bad-crc")
+    if mode=="bad-packed":
+        raw = raw[:32]+b"\x03"+raw[33:]
+    if mode=="encoded":
+        from test_sevenzip_header import encoded
+        raw = encoded(raw)
+    return [raw[:9],raw[9:32],raw[32:40],raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
+
+
+def input_pins(parts):
+    manifest = claims(parts,multipart=len(parts)>1)
+    return (hashlib.sha256(b"".join(parts)).hexdigest(),
+            hashlib.sha256(manifest).hexdigest(),sum(map(len,parts)),len(parts))
+
+
+def prepare_external(mode):
+    # Dedicated trusted fixture generator, no decoder library loading.
+    limit_worker()
+    from sevenzip_external_fixture import generate
+    parts,oracle = generate(mode)
+    if [(r["name"],r["payload"],r["time"],r["kind"]) for r in oracle] != expected_entries(mode):
+        raise ValueError("Independent oracle occurrence mismatch")
+    sys.stdout.buffer.write(pack_parts(parts))
+
+
+def worker(mode):
+    # No user archive path, generator executable or extraction.
+    limit_worker()
+    if "GEOCITIES_7ZZ" in os.environ:
+        raise ValueError("Generator must not enter decoder environment")
     lib = preload_decoder()
     if mode.startswith("probe-"):
         # Parent owns and removes the scratch root even after a hard exit.
@@ -249,26 +295,11 @@ def worker(mode):
             os.write(1, b'{"partial":')
             os._exit(71)
         raise ValueError("Unknown probe")
-    oracle = None
-    names, payloads, times = NAMES, PAYLOADS, TIMES
-    kinds = None
-    if mode.startswith("external-"):
-        from sevenzip_external_fixture import generate
-        parts, oracle = generate(mode)
-        raw = b"".join(parts)  # Only the independently generated tiny fixture.
-        names = tuple(r["name"] for r in oracle)
-        payloads = tuple(r["payload"] for r in oracle)
-        times = tuple(r["time"] for r in oracle)
-        kinds = tuple(r["kind"] for r in oracle)
-    else:
-        raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
-        if mode == "bad-packed":
-            # Repin corrupt data: intact outer header is not member fixity.
-            raw = raw[:32] + b"\x03" + raw[33:]
-        if mode == "encoded":
-            from test_sevenzip_header import encoded
-            raw = encoded(raw)
-        parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
+    parts = read_packet(0)
+    raw = b"".join(parts)
+    external = mode.startswith("external-")
+    entries = expected_entries(mode)
+    names,payloads,times,kinds = map(tuple,zip(*entries))
     manifest = claims(parts, multipart=len(parts)>1)
     volumes = json.loads(manifest)["archives"][0]["volumes"]
     mapping = {v["path_b64"]: b for v,b in zip(volumes, parts)}
@@ -279,15 +310,14 @@ def worker(mode):
     snapshot_rechecked = None
     with ExitStack() as stack:
         if mode == "disk-multipart":
-            root = os.getcwd()
-            fds = {}
-            for i,(key,data) in enumerate(mapping.items()):
-                path = os.path.join(root,str(i))
-                with open(path,"wb") as f:
-                    f.write(data)
-                fd = os.open(path,os.O_RDONLY)
+            inherited = tuple(map(int,os.environ["GEOCITIES_VOLUME_FDS"].split(",")))
+            if len(inherited)!=len(mapping) or len(set(inherited))!=len(inherited):
+                raise ValueError("Invalid inherited volume descriptors")
+            fds = dict(zip(mapping,inherited))
+            for fd,data in zip(inherited,parts):
                 stack.callback(os.close,fd)
-                fds[key] = fd
+                if os.pread(fd,len(data)+1,0)!=data:
+                    raise ValueError("Inherited volume bytes mismatch")
                 scratch_allocated += os.fstat(fd).st_blocks*512
             cursor, report = open_disk_virtual_7z(manifest,fds,**opts)
         else:
@@ -311,15 +341,13 @@ def worker(mode):
                 print(json.dumps({"mode":mode, "compatibility_rejected":str(exc),
                     "header_kind":report["next_header"]["kind_hint"],
                     "archive_sha256":report["logical_sha256"],
-                    "oracle_payload_sha256":[r["sha256"] for r in oracle],
+                    "manifest_sha256":report["manifest_sha256"],"input_bytes":len(raw),
+                    "oracle_payload_sha256":[hashlib.sha256(b).hexdigest() for b in payloads],
                     "volume_count":len(parts), "seccomp_filter_loaded":True}))
                 return
             if mode in ("external-encrypted", "external-unsupported"):
                 raise ValueError("Unsupported fixture unexpectedly accepted")
             version, records = decode(cursor,metadata,lib,names,payloads,times,kinds)
-            if oracle is not None:
-                if [r["sha256"] for r in records] != [r["sha256"] for r in oracle]:
-                    raise ValueError("Independent 7zz/libarchive comparison mismatch")
             if mode == "disk-multipart":
                 snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
                 if not snapshot_rechecked:
@@ -333,7 +361,7 @@ def worker(mode):
         "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked,
         "seccomp_filter_loaded": True, "solid": metadata["solid"],
         "header_kind": report["next_header"]["kind_hint"], "volume_count": len(parts),
-        "external_oracle_matched": oracle is not None,
+        "external_oracle_matched": external,
         "encoded_header_method":metadata["encoded_header_method"],
         "encoded_header_eof":metadata["encoded_header_eof"]}))
 
@@ -351,51 +379,75 @@ class DecoderTrial(unittest.TestCase):
                 raise
             raise unittest.SkipTest("optional Linux libarchive/seccomp trial unavailable")
 
-    def launch_worker(self, mode, timeout=10):
-        # Parent owns scratch and IPC; no reliance on child cleanup.
-        env = {"PATH": "", "PYTHONPATH": os.getcwd(),
-               "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
-        if "GEOCITIES_7ZZ" in os.environ:
-            env["GEOCITIES_7ZZ"] = os.environ["GEOCITIES_7ZZ"]
+    def run_process(self, args, env, root, timeout, stdin=subprocess.DEVNULL, fds=()):
         timed_out = False
-        with tempfile.TemporaryDirectory() as root:
-            env["TMPDIR"] = root
-            with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
-                p = subprocess.Popen([sys.executable, os.path.abspath(__file__), mode],
-                    env=env, cwd=root, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                    close_fds=True, start_new_session=True)
+        with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
+            p = subprocess.Popen([sys.executable, os.path.abspath(__file__), *args],
+                env=env,cwd=root,stdin=stdin,stdout=out,stderr=err,pass_fds=fds,
+                close_fds=True,start_new_session=True)
+            try:
+                p.wait(timeout=timeout)
+            except BaseException as exc:
                 try:
-                    p.wait(timeout=timeout)
-                except BaseException as exc:
-                    try:
-                        os.killpg(p.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    p.wait()
-                    if not isinstance(exc, subprocess.TimeoutExpired):
-                        raise
-                    timed_out = True
-                out.seek(0)
-                data = out.read(IPC_LIMIT+1)
-                err.seek(0)
-                diagnostic = err.read(IPC_LIMIT+1)
-        self.assertFalse(os.path.exists(root), "Parent-owned scratch leaked")
-        self.assertLessEqual(len(data), IPC_LIMIT)
-        self.assertLessEqual(len(diagnostic), IPC_LIMIT)
-        return p.returncode, data, diagnostic, timed_out
+                    os.killpg(p.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+                if not isinstance(exc,subprocess.TimeoutExpired):
+                    raise
+                timed_out=True
+            out.seek(0)
+            data=out.read(IPC_LIMIT+1)
+            err.seek(0)
+            diagnostic=err.read(IPC_LIMIT+1)
+        self.assertLessEqual(len(data),IPC_LIMIT)
+        self.assertLessEqual(len(diagnostic),IPC_LIMIT)
+        return p.returncode,data,diagnostic,timed_out
+
+    def launch_worker(self, mode, timeout=10):
+        # Distinct preparation and decoder processes, separate scratch roots.
+        env={"PATH":"","PYTHONPATH":os.getcwd(),
+             "PYTHONDONTWRITEBYTECODE":"1","LANG":"C.UTF-8"}
+        self.prepared_pins=None
+        if mode.startswith("external-"):
+            with tempfile.TemporaryDirectory() as prep:
+                prep_env=env | {"TMPDIR":prep,"GEOCITIES_7ZZ":os.environ["GEOCITIES_7ZZ"]}
+                code,data,err,timed_out=self.run_process(["prepare",mode],prep_env,prep,15)
+                self.assertFalse(timed_out)
+                self.assertEqual(code,0,err)
+                self.assertEqual(err,b"")
+                parts=unpack_parts(data)
+            self.assertFalse(os.path.exists(prep))
+        elif not mode.startswith("probe-"):
+            parts=hand_parts(mode)
+        with tempfile.TemporaryDirectory() as root, ExitStack() as stack:
+            env["TMPDIR"]=root
+            stdin=subprocess.DEVNULL
+            fds=[]
+            if not mode.startswith("probe-"):
+                self.prepared_pins=input_pins(parts)
+                stdin=seal_packet(pack_parts(parts))
+                stack.callback(os.close,stdin)
+                if mode=="disk-multipart":
+                    for i,part in enumerate(parts):
+                        path=os.path.join(root,"volume-"+str(i))
+                        with open(path,"xb") as stream:
+                            stream.write(part)
+                        fd=os.open(path,os.O_RDONLY | os.O_NOFOLLOW)
+                        stack.callback(os.close,fd)
+                        fds.append(fd)
+                    env["GEOCITIES_VOLUME_FDS"]=",".join(map(str,fds))
+            result=self.run_process([mode],env,root,timeout,stdin=stdin,fds=tuple(fds))
+            for fd,part in zip(fds,parts if fds else ()):
+                self.assertEqual(os.pread(fd,len(part)+1,0),part)
+        self.assertFalse(os.path.exists(root),"Parent-owned scratch leaked")
+        return result
 
     def accept_result(self, mode, code, data, diagnostic, timed_out):
         # Parent derives fixed expectations without trusting worker claims.
-        expected = [(n,b,t,"stream") for n,b,t in zip(NAMES,PAYLOADS,TIMES)]
-        pins = None
+        expected = expected_entries(mode)
+        pins = self.prepared_pins
         if mode.startswith("external-"):
-            names = ("a.txt","b.txt","unicode-\U0001f600.txt")
-            if mode=="external-encoded":
-                names = tuple("common-"*16+n for n in names)
-            expected = [(n,b,t,"stream") for n,b,t in zip(names,PAYLOADS,TIMES)]
-            if mode=="external-empty":
-                expected = [("empty-dir",b"",1600000004,"directory"),
-                            ("empty.txt",b"",1600000003,"empty_file")]+expected
             # Fixed independently produced positive fixture pins from CI
             # 49001849608; encrypted fixture uses random salt, never accepted.
             positive = {
@@ -404,15 +456,10 @@ class DecoderTrial(unittest.TestCase):
                 "external-multipart":("9ab905a0dfced83999ebe2a6f69cd034634c3df77255e032d94558498f87b140","cf259e692651d3cfeb61b57b47ab35e9e36ff7abe58f13ae28fa571178369ee1",206,4),
                 "external-encoded":("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a","a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1),
                 "external-empty":("3d2e4fd2fdb6f4b6e03509e55fcf855328938ce156792a5a5b72b545f9e06b4a","497009cc2489c77be5d7e0489e9dad7f8fadb368d7e3f5261ea7923baf237034",286,1)}
-            pins = positive.get(mode)
-        else:
-            raw = fixture(mode!="non-solid")
-            if mode=="encoded":
-                from test_sevenzip_header import encoded
-                raw=encoded(raw)
-            parts = [raw[:9],raw[9:32],raw[32:40],raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
-            manifest=claims(parts,multipart=len(parts)>1)
-            pins=(hashlib.sha256(raw).hexdigest(),hashlib.sha256(manifest).hexdigest(),len(raw),len(parts))
+            if mode in positive and pins!=positive[mode]:
+                raise ValueError("Independent fixture pin changed")
+        elif pins!=input_pins(hand_parts(mode)):
+            raise ValueError("Hand-authored fixture pin changed")
         return validate_result(mode,code,data,diagnostic,timed_out,expected,pins)
 
     def run_worker(self, mode, expect=True):
@@ -535,6 +582,33 @@ class DecoderTrial(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.accept_result("solid",0,json.dumps(altered).encode(),b"",False)
 
+    def test_sealed_input_packet_and_mutation_denial(self):
+        parts=hand_parts("multipart")
+        fd=seal_packet(pack_parts(parts))
+        try:
+            self.assertEqual(read_packet(fd),parts)
+            with self.assertRaises(OSError) as exc:
+                os.pwrite(fd,b"x",0)
+            self.assertEqual(exc.exception.errno,errno.EPERM)
+            with self.assertRaises(OSError):
+                os.ftruncate(fd,0)
+            self.assertEqual(read_packet(fd),parts)
+        finally:
+            os.close(fd)
+
+    def test_unsealed_and_invalid_packets_rejected(self):
+        fd=os.memfd_create("unsealed-test",os.MFD_CLOEXEC)
+        try:
+            os.write(fd,pack_parts(hand_parts("solid")))
+            with self.assertRaises(ValueError):
+                read_packet(fd)
+        finally:
+            os.close(fd)
+        valid=pack_parts(hand_parts("solid"))
+        for bad in (b"",valid[:-1],valid+b"x",b"\0"*8,b"x"*65537):
+            with self.subTest(size=len(bad)),self.assertRaises(ValueError):
+                unpack_parts(bad)
+
     def test_external_solid(self):
         self.run_external("external-solid")
 
@@ -582,6 +656,11 @@ class DecoderTrial(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if len(sys.argv)==3 and sys.argv[1]=="prepare" and sys.argv[2] in (
+            "external-solid","external-non-solid","external-multipart","external-encoded",
+            "external-encrypted","external-unsupported","external-empty"):
+        prepare_external(sys.argv[2])
+        raise SystemExit(0)
     if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
             "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash",
             "external-solid", "external-non-solid", "external-multipart", "external-encoded",
