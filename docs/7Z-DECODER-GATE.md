@@ -21,3 +21,5 @@
 ## Virtual input pilot
 
 An immutable bytes-only virtual cursor now provides the verified synthetic input boundary. Full per-volume preflight is performed before exposing reads; cursor uses the exact same immutable byte objects, no concatenated disk file. Rereads and read/seek calls are bounded, budget exhaustion is terminal. This does not implement disk file identity checks, OS sandbox, or real-format decoder compatibility. Use the pilot only for small synthetic fixtures; a disk-backed immutable snapshot adapter is a separate production prerequisite. New CI pending.
+
+Virtual input CI verified: 121 tests in 97.767 s, [CI 48993690744](https://github.com/NixMcRetro/GeoCities/actions/runs/48993690744). This does not verify any decoder or real source. Next: review exact dependency and implement constrained actual-format synthetic trials per gates above.
