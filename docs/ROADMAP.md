@@ -49,3 +49,7 @@ All subsequent milestones are open.
 - Destructive operations require a separately reviewed implementation,
   a dry-run report and explicit approval before use.
 - Do not commit torrent contents, reconstructed sites, databases or secrets.
+
+## Phase 2 checkpoint – 13th December 2026
+
+[Legacy script-level migration audit](LEGACY-AUDIT.md) and [benchmark plan](BENCHMARK-PLAN.md) recorded. Next: extract and adjudicate individual curated historical rules, implement deterministic synthetic benchmark corpus, and validate the first two storage candidates. No real archive data or machine changes. PR #1 diverged from main (README changed independently); reconcile on a review branch before any approved merge.
