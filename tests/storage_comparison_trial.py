@@ -73,7 +73,7 @@ def warc_frame(meta,payload):
     return headers+payload+b"\r\n\r\n",len(headers)
 
 
-def compare(root,backend,rows):
+def compare(root,backend,rows,*,interrupt_partial=False):
     if backend not in BACKENDS or root.exists():
         raise ValueError("Fresh synthetic backend required")
     root.mkdir()
@@ -92,6 +92,8 @@ def compare(root,backend,rows):
                 con.commit()
             finally:
                 con.close()
+            if interrupt_partial and shard==0:
+                os._exit(71)
     elif backend in ("packed","warc"):
         with (root/"objects").open("xb") as f:
             for m,p in rows:
@@ -100,6 +102,10 @@ def compare(root,backend,rows):
                 f.write(frame)
                 index.append({"meta":m,"offset":start+header,"frame_offset":start,
                               "frame_size":len(frame)})
+                if interrupt_partial and m["ordinal"]==1:
+                    f.flush()
+                    os.fsync(f.fileno())
+                    os._exit(71)
             f.flush()
             os.fsync(f.fileno())
         put(root/"index.json",canonical(index))
@@ -108,6 +114,8 @@ def compare(root,backend,rows):
             name="object-%06d"%m["ordinal"]
             put(root/name,p)
             index.append({"meta":m,"name":name})
+            if interrupt_partial and m["ordinal"]==1:
+                os._exit(71)
         put(root/"index.json",canonical(index))
     sync_dir(root)
     sync_dir(root.parent)

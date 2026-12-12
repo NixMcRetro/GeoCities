@@ -6,12 +6,13 @@ live quota or immutable storage claim. Stage names and job are fixed.
 import json
 import os
 import stat
+import sqlite3
 from pathlib import Path
 
 from storage_comparison_trial import BACKENDS, canonical, compare, fixture, put, sha, sync_dir, verify
 
 STAGES=("stage-a","stage-b")
-PHASES=("staged","prepared","linked","synced")
+PHASES=("partial","staged","prepared","linked","synced")
 CAP=4*1024*1024
 JOB="synthetic-storage-publication-v1"
 
@@ -40,7 +41,10 @@ def marker(root,backend,stage):
         raise ValueError("Fixed synthetic job required")
     rows=fixture()
     files=inventory(root/stage)
-    verify(root/stage,backend,rows)
+    try:
+        verify(root/stage,backend,rows)
+    except (OSError,sqlite3.Error,KeyError,TypeError,ValueError) as exc:
+        raise ValueError("Incomplete or invalid stage") from exc
     return {"job":JOB,"backend":backend,"stage":stage,
         "manifest_sha256":sha(canonical([m for m,_ in rows])),
         "occurrences":len(rows),"files":files}
@@ -53,7 +57,7 @@ def publish(root,backend,stage,stop=None):
         if stop==phase:
             # Simulate process death, not power loss; no Python cleanup.
             os._exit(71)
-    compare(root/stage,backend,fixture())
+    compare(root/stage,backend,fixture(),interrupt_partial=stop=="partial")
     checkpoint("staged")
     record=marker(root,backend,stage)
     candidate=root/(stage+".prepared")

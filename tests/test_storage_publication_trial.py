@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from storage_comparison_trial import BACKENDS, canonical
-from storage_publication_trial import PHASES, inspect, publish
+from storage_publication_trial import PHASES, inspect, publish, marker
 
 
 class PublicationTests(unittest.TestCase):
@@ -41,6 +41,9 @@ class PublicationTests(unittest.TestCase):
                         committed=inspect(root,backend)
                         self.assertEqual(committed is not None,phase in ("linked","synced"))
                         self.assertTrue((root/"stage-a").is_dir())
+                        if phase=="partial":
+                            with self.assertRaises((ValueError,OSError)):
+                                marker(root,backend,"stage-a")
                         code,err=self.finish(self.child(root,backend,"stage-b"))
                         self.assertEqual((code,err),(0 if committed is None else 73,b""))
                         winner=inspect(root,backend)
