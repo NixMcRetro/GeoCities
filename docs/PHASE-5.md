@@ -337,3 +337,15 @@ Normalisation implementation 0b465216ce6772d8faeb3c4c89d31037775e78d2, CI 490311
 ## Geo10 Normalised Cohort Publication Integration - 13th December 2026 AEDT
 
 New optional, explicitly versioned synthetic publication format combines normalised canonical reconstruction, compact per-occurrence payload records and persistent cohort/response index. Existing full format remains the default unchanged schema; a reader must explicitly select the expected format, never infer it from stage contents. Reuses fixed generated inventory, external parent manifest pin, semantic verification, exclusive marker and fsync ordering. Two new tests cover all 24 process-exit boundaries, competing publishers for four backends, read-only cohort lookup, wrong format/pin and repinned persistent response corruption, retained losing stage and non-overwrite. CI pending; no physical durability, hostile filesystem or production decoder-to-stage integration claim. Phase 5E active; no originals, hardware, privileges, selection or merge.
+
+## Geo10 Verified Lossless Normalisation and Persistent Cohort Queries - 13th December 2026 AEDT
+
+Normalisation implementation 0b465216ce6772d8faeb3c4c89d31037775e78d2, actual Ubuntu 26.04 [CI 49031162740](https://github.com/NixMcRetro/GeoCities/actions/runs/49031162740), job 150815237676: 233 run / 75.143 s, 231 passed, two explicit skips, zero failures. All four new tests passed. Canonical original/normalised manifest bytes: tiny 171959/20469, boundary 172215/22197, mixed 172639/33256 (88.1%, 87.1%, 80.7% reductions). Matched stage allocation excluding publication marker, with unchanged temporal index:
+
+| Profile | Packed original/normalised B | SQLite B | WARC B | Files B |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 577536/266240 | 655360/282624 | 638976/327680 | 1175552/868352 |
+| block-boundary | 1441792/1130496 | 1511424/1187840 | 1507328/1196032 | 1572864/1265664 |
+| mixed | 2019328/1720320 | 2072576/1757184 | 2080768/1781760 | 2297856/2002944 |
+
+Persistent cohort index implementation 4bc237f64168de5f634730beb9b64f4792fafacb, actual [CI 49031290543](https://github.com/NixMcRetro/GeoCities/actions/runs/49031290543), job 150815650648: 235 run / 72.954 s, 233 passed, two explicit skips, zero failures. Both persistent query tests passed including response conflict, exclusions, wrong pin and semantic tamper. Integrated publication 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, CI 49031418003 pending at authoring. New matched published-layout trial compares full and normalised cohort format across same 12 profile/backend combinations, unique-inode total allocation including markers, compact index and manifest costs, 384 warm cohort and as-of comparisons and 384 compact ordinal retrievals per combination. No cold cache, physical durability or production throughput inference. CI pending. ResourceWarnings persist elsewhere; no production selection, real data, hardware, privilege, Phase 5F or merge. Next decoder-to-stage integration and retained quarantine after verified results.
