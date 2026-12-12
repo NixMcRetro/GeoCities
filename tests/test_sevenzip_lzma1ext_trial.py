@@ -13,8 +13,9 @@ import zlib
 
 from geocities_rebuild.sevenzip_header import _Header, _streams
 from sevenzip_input_packet import unpack_parts
-from sevenzip_lzma1ext_trial import decode
-from test_sevenzip_preflight import claims
+from sevenzip_lzma1ext_trial import decode, verify_exact
+from test_sevenzip_preflight import claims, envelope
+from test_sevenzip_decoder_trial import number
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from geocities_rebuild.sevenzip_header import read_header_identity
 
@@ -90,3 +91,34 @@ class Lzma1ExtTrialTests(unittest.TestCase):
         self.assertTrue(cases["independent"]["accepted"],cases)
         for name in ("appended","truncated","wrong_size"):
             self.assertFalse(cases[name]["accepted"],cases)
+
+        # Reconstruct entire archives with new outer CRC, start CRC, packed
+        # CRC and exact manifest pins. Preserve original main packed stream.
+        self.assertEqual(verify_exact(cursor,report),metadata["header_sha256"])
+        def mutate(data):
+            props=bytes([(f["pb"]*5+f["lp"])*9+f["lc"]])+struct.pack("<I",f["dictionary"])
+            outer=b"\x17\x06"+number(start-32)+b"\x01\x09"+number(len(data))
+            outer+=b"\x0a\x01"+struct.pack("<I",zlib.crc32(data))+b"\x00"
+            outer+=b"\x07\x0b\x01\x00\x01\x23\x03\x01\x01\x05"+props
+            outer+=b"\x0c"+number(f["unpack_size"])+b"\x0a\x01"
+            outer+=struct.pack("<I",expected_crc)+b"\x00\x00"
+            return envelope(raw[32:start]+data,outer)
+        evidence={}
+        for name,data in (("repacked_control",packed),("appended",packed+b"x"),
+                          ("truncated",packed[:-1])):
+            changed=mutate(data)
+            m=claims([changed],multipart=False)
+            k=json.loads(m)["archives"][0]["volumes"][0]["path_b64"]
+            c,r=open_virtual_7z(m,{k:changed},manifest_sha256=hashlib.sha256(m).hexdigest(),
+                                archive_id="a")
+            with c:
+                self.assertEqual(r["logical_sha256"],hashlib.sha256(changed).hexdigest())
+                if name=="repacked_control":
+                    self.assertEqual(verify_exact(c,r),metadata["header_sha256"])
+                else:
+                    with self.assertRaisesRegex(ValueError,"Native exact compressed consumption"):
+                        verify_exact(c,r)
+                evidence[name]={"archive_sha256":r["logical_sha256"],
+                    "manifest_sha256":r["manifest_sha256"],"packed_size":len(data),
+                    "outer_preflight":True,"native_accepted":name=="repacked_control"}
+        print("GEOCITIES_REPINNED_LZMA1EXT "+json.dumps(evidence,sort_keys=True),flush=True)
