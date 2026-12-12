@@ -13,8 +13,10 @@ import tempfile
 import time
 import unittest
 import zlib
+from contextlib import ExitStack
 
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
+from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
 from test_sevenzip_preflight import claims, envelope
 
 NAMES = ("same", "same", "A\U0001f600")
@@ -176,23 +178,44 @@ def worker(mode):
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     locale.setlocale(locale.LC_ALL, "C.UTF-8")
     raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
-    parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode == "multipart" else [raw]
+    parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
     manifest = claims(parts, multipart=len(parts)>1)
     volumes = json.loads(manifest)["archives"][0]["volumes"]
     mapping = {v["path_b64"]: b for v,b in zip(volumes, parts)}
-    cursor, report = open_virtual_7z(manifest, mapping,
-        manifest_sha256=hashlib.sha256(manifest).hexdigest(), archive_id="a",
-        max_input_bytes=65536, max_read_bytes=1 if mode == "read-cap" else 262144,
-        max_operations=256)
-    start = time.monotonic()
-    with cursor:
-        version, records = decode(cursor)
+    opts = dict(manifest_sha256=hashlib.sha256(manifest).hexdigest(),
+        archive_id="a", max_input_bytes=65536,
+        max_read_bytes=1 if mode == "read-cap" else 262144,max_operations=256)
+    scratch_allocated = 0
+    snapshot_rechecked = None
+    with ExitStack() as stack:
+        if mode == "disk-multipart":
+            root = stack.enter_context(tempfile.TemporaryDirectory())
+            fds = {}
+            for i,(key,data) in enumerate(mapping.items()):
+                path = os.path.join(root,str(i))
+                with open(path,"wb") as f:
+                    f.write(data)
+                fd = os.open(path,os.O_RDONLY)
+                stack.callback(os.close,fd)
+                fds[key] = fd
+                scratch_allocated += os.fstat(fd).st_blocks*512
+            cursor, report = open_disk_virtual_7z(manifest,fds,**opts)
+        else:
+            cursor, report = open_virtual_7z(manifest,mapping,**opts)
+        start = time.monotonic()
+        with cursor:
+            version, records = decode(cursor)
+            if mode == "disk-multipart":
+                snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
+                if not snapshot_rechecked:
+                    raise ValueError("snapshot identity mismatch")
     usage = resource.getrusage(resource.RUSAGE_SELF)
     print(json.dumps({"version": version, "mode": mode, "records": records,
         "archive_sha256": report["logical_sha256"], "manifest_sha256": hashlib.sha256(manifest).hexdigest(),
         "input_bytes": len(raw), "cursor": cursor.usage(), "peak_rss_kib": usage.ru_maxrss,
         "cpu_seconds": usage.ru_utime+usage.ru_stime, "decode_seconds": time.monotonic()-start,
-        "output_payload_bytes": sum(r["size"] for r in records)}))
+        "output_payload_bytes": sum(r["size"] for r in records),
+        "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked}))
 
 
 class DecoderTrial(unittest.TestCase):
@@ -227,6 +250,9 @@ class DecoderTrial(unittest.TestCase):
             result = json.loads(data)
             self.assertEqual(len(result["records"]), 3)
             self.assertEqual(result["output_payload_bytes"], 131)
+            if mode == "disk-multipart":
+                self.assertTrue(result["snapshot_rechecked"])
+                self.assertGreater(result["cursor"]["physical_block_bytes"],result["input_bytes"])
             print("7Z_TRIAL "+json.dumps(result, sort_keys=True), flush=True)
 
     def test_solid(self):
@@ -238,6 +264,9 @@ class DecoderTrial(unittest.TestCase):
     def test_multipart_solid(self):
         self.run_worker("multipart")
 
+    def test_disk_multipart_solid(self):
+        self.run_worker("disk-multipart")
+
     def test_bad_crc(self):
         self.run_worker("bad-crc", False)
 
@@ -246,6 +275,6 @@ class DecoderTrial(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "bad-crc", "read-cap"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "bad-crc", "read-cap"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])
