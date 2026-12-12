@@ -20,3 +20,5 @@ Hard cap 64 MiB stream bytes, 10,000 members; defaults 8 MiB/member and 32 MiB a
 - Derived publication: atomic and resumable content/object plus occurrence records, fail closed on partial archive failure. Compare SQLite shards, packed, WARC and ext4 before choosing storage.
 
 No real archive, hardware, SSD or service access without explicit approval. Do not run legacy scripts or archived web code. Rebuild v5 is independent comparison only; no final backend selected.
+
+Follow-up interoperability fixture uses Python's standard-library USTAR writer with a split name/prefix, non-UTF-8 byte, duplicate members, directory and block padding. Another test proves invalid manifest pin, absent archive SHA-256, missing archive ID and excessive claimed size are rejected before a source read. Two additional tests; CI pending.

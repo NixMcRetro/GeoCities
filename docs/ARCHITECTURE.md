@@ -93,3 +93,7 @@ Hardware availability, source checksums, archive formats, expanded size and
 backup capacity remain unverified. No machine changes or real-corpus trial
 without explicit approval. The November handover is historical; its hardware
 allocation snapshot must be rechecked, not assumed current.
+
+## Phase 5 streaming boundary - 13th December 2026
+
+The first strict USTAR adapter inventories caller-supplied sequential bytes against a pinned expected single-file TAR claim, preserving raw headers and duplicate occurrences. It returns only after complete stream fixity and EOF validation. No payload publication or replay backend. See [Phase 5](PHASE-5.md) for strict format subset, byte/member limits and later compressed, multipart, nested and durable publication gates. No real data authorised.

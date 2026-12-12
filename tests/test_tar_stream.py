@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import tarfile
 import unittest
 
 from geocities_rebuild.source_inventory import raw_key
@@ -154,3 +155,39 @@ class TarStreamTests(unittest.TestCase):
         r=self.scan(END)
         self.assertEqual(r["members"],[])
         self.assertEqual(r["stream_bytes"],1024)
+
+    def test_stdlib_ustar_interoperability(self):
+        stream=io.BytesIO()
+        name="A"*120+"/"+"Case"+"/"+"B"*80
+        with tarfile.open(fileobj=stream,mode="w",format=tarfile.USTAR_FORMAT,
+                          encoding="utf-8",errors="surrogateescape") as tar:
+            for path,payload in ((name,b"first"),("raw/\udcff\n",b"second"),(name,b"third")):
+                info=tarfile.TarInfo(path)
+                info.size=len(payload)
+                info.mtime=123456789
+                tar.addfile(info,io.BytesIO(payload))
+            directory=tarfile.TarInfo("empty")
+            directory.type=tarfile.DIRTYPE
+            tar.addfile(directory)
+        raw=stream.getvalue()
+        r=self.scan(raw)
+        self.assertEqual(r["member_count"],4)
+        self.assertEqual([x["path_b64"] for x in r["members"]],
+                         [raw_key(name.encode()),raw_key(b"raw/\xff\n"),
+                          raw_key(name.encode()),raw_key(b"empty/")])
+        self.assertEqual(r["payload_bytes"],16)
+        self.assertEqual(r["members"][2]["sha256"],hashlib.sha256(b"third").hexdigest())
+
+    def test_read_budget_rejected_before_reading(self):
+        class NoRead:
+            def read(self,n):
+                raise AssertionError("Invalid claims must not consume source")
+        raw=member(b"a",b"x")+END
+        for opts in ({"manifest_sha256":"0"*64},{"max_stream_bytes":1024},
+                     {"archive_id":"missing"}):
+            with self.subTest(opts=opts),self.assertRaises(ValueError):
+                self.scan(raw,stream=NoRead(),**opts)
+        manifest=json.loads(claim(raw))
+        manifest["archives"][0]["volumes"][0]["sha256"]=None
+        with self.assertRaises(ValueError):
+            self.scan(raw,stream=NoRead(),manifest=json.dumps(manifest).encode())
