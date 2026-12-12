@@ -45,3 +45,31 @@ durable resume remain next. Never import a private real manifest into Git.
 
 Eight additional synthetic tests cover the claim model. CI must be inspected
 before reporting their results. No real data or hardware access.
+
+## Verified expected-volume claim baseline
+
+Commit 536ff29745e49900bef41efb6e85f2ec63d1e91f: [Ubuntu 26.04 CI](https://github.com/NixMcRetro/GeoCities/actions/runs/48984379451) passed all 40 tests in 119.914 seconds, including all eight new claim tests. Actual job log inspected.
+
+## Phase 4B - offline publisher metadata reader pilot
+
+`publisher_metadata.py` adds a bounded Archive.org-style XML files/file reader
+and strict canonical BitTorrent v1 metainfo reader. Both accept supplied bytes
+only, retain a SHA-256 metadata identity, and explicitly make no authenticity,
+completeness or payload fixity assertion. XML rejects DTD/entities, malformed
+or duplicate paths/checksums and invalid sizes; its decoded UTF-8 names are
+publisher identifiers, not proven raw local filename bytes. Torrent preserves
+original byte components, file order, lengths, concatenated stream offsets,
+piece length and piece digest claims, and hashes the exact original info
+dictionary bytes. No torrent client, network, extraction or automatic alias.
+Reject noncanonical bencode, duplicate keys, truncation, unsafe paths,
+file/directory conflicts, incompatible piece counts and v2/hybrid metadata.
+Limits: 16 MiB metadata, 20,000 file claims, 4,096 path bytes, 32 nesting levels,
+300,000 structural nodes; strict v1 subset, not universal format support.
+
+Seven synthetic tests are added; CI results not yet verified. Real publisher
+XML dialects and patched torrent identity remain unverified. The legacy
+000c script reconstructed omitted directory prefixes using filename heuristics
+and emitted destructive repair commands; none are inherited. Explicit
+publisher-to-torrent mapping, missing/contradictory checksum reporting,
+conversion into expected-volume claims, and durable per-volume verification
+checkpoints remain open. Never run historical scripts or put real metadata in Git.

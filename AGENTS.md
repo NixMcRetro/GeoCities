@@ -21,7 +21,7 @@ These instructions apply to all contributors and coding agents. Consult
 4. Keep `main`, `2022-archived` and all other historical branches intact. Work on reviewable branches, keep PRs in draft until ready, and do not merge or push to `main` without explicit approval.
 5. Do not download source collections or large datasets as a convenience. Request approval for all original archive downloads and downloads **over 100 MB**. Explain expected bandwidth/disk impact before installing packages or starting a substantial operation.
 6. Before privileged commands, deletions, system changes or writing outside the working tree, explain the specific commands, effects, risks and rollback, and ask permission.
-7. Never commit secrets, API keys, personal credentials, actual archive dumps, databases or generated large manifests.
+7. Never commit secrets, API keys, personal credentials, actual archive dumps, databases, private evidence or real archive inventories/manifests. GitHub is the primary public technical record; private evidence stays separate.
 8. Never report a test or deployment as complete without actual results.
 
 ## Engineering expectations
@@ -37,5 +37,5 @@ These instructions apply to all contributors and coding agents. Consult
 
 ## When starting a session
 
-Read `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
+Read `docs/HANDOVER.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
 Inspect the current repository and draft PR #1. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.

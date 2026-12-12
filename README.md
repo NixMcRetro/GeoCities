@@ -4,7 +4,7 @@ Modern, preservation-first reconstruction tooling for the Archive Team
 GeoCities collections. This is a work in progress, not yet a production
 restoration pipeline.
 
-> **Restart here (13th December 2026):** Read the
+> **Restart here (13th December 2026):** Read the [current technical handover](docs/HANDOVER.md), then the
 > [architecture and research checkpoint](docs/ARCHITECTURE.md),
 > [roadmap](docs/ROADMAP.md), and [agent safety rules](AGENTS.md).
 > The [November handover](docs/HANDOVER-2026-11-23.md) is historical;

@@ -1,0 +1,49 @@
+# Current development handover
+
+13th December 2026. This is the primary public technical restart point; GitHub
+contains the code, decisions, documentation and CI history. Private historical
+evidence, inventories, machine-specific details and any real archive data stay
+outside Git. Do not copy private Drive documents or archive listings into Git.
+
+## Controlling decisions
+
+- Ubuntu Server 26.04.1 LTS x86-64 only; Ubuntu 26.04 container CI.
+- Original compressed captures are authoritative subject to provenance/fixity.
+  Rebuild v5 is independent historical comparison only, never a production base.
+- Preserve raw bytes, case, membership, distinct captures and original metadata.
+- Private LAN replay, Apache preferred; no final storage backend selected.
+- Synthetic fixtures only until explicit approval for any original-data or
+  hardware access. No legacy script execution, downloads of source collections
+  or downloads over 100 MB without approval. Never modify original material.
+- Work on develop-ubuntu-2604, keep PR #1 draft, do not modify main or historical
+  branches. Verify GitHub identity and current head, CI, and PR state first.
+
+## Start here
+
+Read AGENTS.md, README.md, ARCHITECTURE.md, ROADMAP.md, PHASE-3.md, PHASE-4.md,
+LEGACY-AUDIT.md and HISTORICAL-RULES.md. The November handover is historical.
+Private evidence may be consulted only through authorised access; it is not a
+dependency of synthetic development.
+
+## Verified baseline
+
+Commit 536ff29745e49900bef41efb6e85f2ec63d1e91f: [CI run 48984379451](https://github.com/NixMcRetro/GeoCities/actions/runs/48984379451)
+passed 40 tests in 119.914 seconds (Ubuntu 26.04). Earlier run 48983642585
+passed 32 tests. Phase 3 compared 12 backend/profile combinations successfully;
+packed had least allocation, SQLite BLOB fastest in those synthetic trials.
+Neither is a native N100 measurement or a production choice.
+
+## Next gates
+
+Phase 4B starts with bounded offline XML and canonical v1 torrent metadata
+readers. Check CI results and inspect actual metadata dialects before claiming
+real compatibility. Explicit crosswalk between publisher and torrent paths,
+independently pinned evidence and persistent per-volume resume with stable
+source identity remain essential. Then synthetic bounded stream adapters,
+additional storage comparisons and independent Rebuild v5 regression testing.
+Never infer complete archives from observed numbering or treat metadata hashes
+as proof of publisher authenticity. No approved real-data or host trial.
+
+See [Phase 4](PHASE-4.md) for exact implementation state and limitations. Update
+this file and relevant technical docs at meaningful checkpoints rather than
+duplicating private handovers.
