@@ -1,6 +1,6 @@
 # Storage and resolver benchmark plan
 
-Status: proposed experiments, not results. Use synthetic deterministic data only until separately approved. No external archives or hardware changes. Target Ubuntu Server 26.04.1; CI containers 24.04/26.04 are compatibility checks, not native N100 performance evidence.
+Status: proposed experiments, not results. Use synthetic deterministic data only until separately approved. No external archives or hardware changes. Sole target Ubuntu Server 26.04.1; future CI uses Ubuntu 26.04 containers only, not native N100 performance evidence. Earlier 24.04 results remain historical observations.
 
 ## Experiment design
 

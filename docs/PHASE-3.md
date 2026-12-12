@@ -82,3 +82,10 @@ Next: broaden corpus profiles and key distributions, repeat trials, capture
 transient journal/temporary high-water, test missing/corrupt objects and
 interruption boundaries, then compare packed objects, WARC, and conventional
 ext4. No architecture selection or real-corpus trial yet.
+
+## Platform scope decision - 13th December 2026
+
+The user selected Ubuntu Server 26.04.1 LTS as the sole target. Future CI
+and benchmark work target Ubuntu 26.04 only. Earlier Ubuntu 24.04 metrics
+above are historical evidence, not an ongoing compatibility requirement.
+The hosted runner OS is separate from the test container.

@@ -6,7 +6,7 @@ These instructions apply to all contributors and coding agents. Consult
 
 ## Scope and environment
 
-- Primary target: **Ubuntu Server 26.04.1 LTS** (x86-64); secondary: **Ubuntu 24.04 LTS**.
+- Sole target: **Ubuntu Server 26.04.1 LTS** (x86-64), with Ubuntu 26.04 container CI. No Ubuntu 24.04 compatibility requirement.
 - Project phase: early, **non-destructive, synthetic-fixture-only modernisation**.
 - A dedicated N100 is intended for this project; actual host allocation, OS, capacity and availability remain unverified. Do not access or modify it without approval.
 - Treat all external/archive disks as protected; never assume free capacity or backup availability.
@@ -32,7 +32,7 @@ These instructions apply to all contributors and coding agents. Consult
 - Make processing resumable and provenance-preserving; explicit checksums, immutable source manifests, dry-run plans and conflict quarantine precede any mutation.
 - No automatic deduplication that discards conflicting file variants.
 - Prefer safe, isolated static presentation of historic sites over exposing the old Python 2/Twisted proxy.
-- Ensure workflows pass on Ubuntu 24.04 and Ubuntu 26.04 before recommending a PR for merge.
+- Ensure workflows pass on Ubuntu 26.04 before recommending a PR for merge.
 - Document changes, limitations, verified test results, storage requirements and proposed next actions in GitHub.
 
 ## When starting a session

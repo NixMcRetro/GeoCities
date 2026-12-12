@@ -14,7 +14,7 @@ Archive Team restoration tools. The historical implementation stays on
 - Capped, non-destructive SHA-256 inventory, including original path bytes.
 - Collision reporting without deleting or renaming files.
 - A new-file-only manifest writer refusing output inside the source.
-- CI on Ubuntu 24.04 and 26.04 using disposable fixture data.
+- CI on Ubuntu 26.04 using disposable fixture data (24.04 was tested historically).
 
 The inventory has a default 10,000-entry cap and holds its records in memory.
 It must not be used against the full collection.
@@ -66,3 +66,10 @@ loose SHA-256 files and SQLite BLOB prototypes, and process interruption tests.
 Both Ubuntu jobs passed on the first corrected benchmark commit. Historical
 rule adjudication, full URL mapping, alternate backends, native N100
 measurements, and all source/host access gates remain open.
+
+## Platform scope decision - 13th December 2026
+
+Ubuntu Server 26.04.1 LTS is the sole deployment target. Future CI uses an
+Ubuntu 26.04 container only; Ubuntu 24.04 support is no longer required.
+Preserve earlier benchmark results as historical observations. The hosted
+runner OS is infrastructure, not a compatibility target.

@@ -1,4 +1,4 @@
-name: Ubuntu compatibility (foundation)
+name: Ubuntu 26.04 compatibility
 
 on:
   push:
@@ -14,14 +14,11 @@ permissions:
 
 jobs:
   unit-tests:
-    name: Ubuntu ${{ matrix.ubuntu }} standard-library tests
+    name: Ubuntu 26.04 standard-library tests
+    # Hosted runner is infrastructure only; tests execute in the 26.04 container.
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        ubuntu: ["24.04", "26.04"]
     container:
-      image: ubuntu:${{ matrix.ubuntu }}
+      image: ubuntu:26.04
     steps:
       - name: Install runtime and checkout prerequisites
         run: |

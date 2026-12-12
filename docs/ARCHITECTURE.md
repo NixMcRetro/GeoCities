@@ -1,7 +1,7 @@
 # Reconstruction architecture and research
 
 Checkpoint: 13th December 2026. Design proposals, not implemented features.
-Target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 24.04 compatibility tests.
+Sole target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 26.04 container CI.
 Deployment is private/local-only; Apache is preferred, not mandatory. The
 repository is software only, not a public archive mirror.
 

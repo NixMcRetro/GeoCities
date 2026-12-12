@@ -29,15 +29,15 @@ The `develop-ubuntu-2604` branch contains a **read-only pilot**:
 - reporting of case-insensitive filename collisions;
 - symlink recording without following directory symlinks;
 - refusal to overwrite manifests or write them inside the source;
-- compatibility tests for Ubuntu 24.04 and 26.04.
+- compatibility tests for Ubuntu 26.04.
 
 **Not implemented:** extracting real 7z/tar collections, full-scale
 reconstruction, database migrations, archive serving or resumable batches.
 
 ## Platforms
 
-Primary target: Ubuntu Server 26.04.1 LTS on a case-sensitive Linux filesystem.
-Secondary CI target: Ubuntu 24.04 LTS. The pilot uses only the Python 3.12+
+Sole target: Ubuntu Server 26.04.1 LTS on a case-sensitive Linux filesystem.
+CI targets Ubuntu 26.04 only. The pilot uses only the Python 3.12+
 standard library and does not require PostgreSQL yet.
 
 The intended deployment is a private local server, with Apache preferred.
