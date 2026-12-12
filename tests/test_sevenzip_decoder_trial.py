@@ -25,6 +25,7 @@ from test_sevenzip_preflight import claims, envelope
 from sevenzip_worker_limits import install_filter, preload_decoder
 from sevenzip_parent_validation import validate_result
 from sevenzip_input_packet import seal_packet, read_packet, pack_parts, unpack_parts
+from sevenzip_job_budget import JobBudget, child_cpu, scratch_usage
 
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
@@ -381,6 +382,8 @@ class DecoderTrial(unittest.TestCase):
 
     def run_process(self, args, env, root, timeout, stdin=subprocess.DEVNULL, fds=()):
         timed_out = False
+        timeout = self.job_budget.remaining(timeout)
+        before = child_cpu()
         with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
             p = subprocess.Popen([sys.executable, os.path.abspath(__file__), *args],
                 env=env,cwd=root,stdin=stdin,stdout=out,stderr=err,pass_fds=fds,
@@ -400,12 +403,20 @@ class DecoderTrial(unittest.TestCase):
             data=out.read(IPC_LIMIT+1)
             err.seek(0)
             diagnostic=err.read(IPC_LIMIT+1)
+            # Include unlinked IPC files explicitly, separately from the
+            # named scratch inventory. Account even failed/timed-out stages.
+            ipc_allocated=(os.fstat(out.fileno()).st_blocks+
+                           os.fstat(err.fileno()).st_blocks)*512
+            self.job_budget.charge("prepare" if args[0]=="prepare" else "decode",
+                cpu=child_cpu()-before,ipc=len(data)+len(diagnostic),
+                ipc_allocated=ipc_allocated,scratch=scratch_usage(root))
         self.assertLessEqual(len(data),IPC_LIMIT)
         self.assertLessEqual(len(diagnostic),IPC_LIMIT)
         return p.returncode,data,diagnostic,timed_out
 
-    def launch_worker(self, mode, timeout=10):
-        # Distinct preparation and decoder processes, separate scratch roots.
+    def launch_worker(self, mode, timeout=10, budget=None):
+        # Distinct preparation and decoder processes share a single ledger.
+        self.job_budget = JobBudget() if budget is None else budget
         env={"PATH":"","PYTHONPATH":os.getcwd(),
              "PYTHONDONTWRITEBYTECODE":"1","LANG":"C.UTF-8"}
         self.prepared_pins=None
@@ -426,7 +437,9 @@ class DecoderTrial(unittest.TestCase):
             fds=[]
             if not mode.startswith("probe-"):
                 self.prepared_pins=input_pins(parts)
-                stdin=seal_packet(pack_parts(parts))
+                packet=pack_parts(parts)
+                self.job_budget.reserve_packet(len(packet))
+                stdin=seal_packet(packet)
                 stack.callback(os.close,stdin)
                 if mode=="disk-multipart":
                     for i,part in enumerate(parts):
@@ -460,7 +473,9 @@ class DecoderTrial(unittest.TestCase):
                 raise ValueError("Independent fixture pin changed")
         elif pins!=input_pins(hand_parts(mode)):
             raise ValueError("Hand-authored fixture pin changed")
-        return validate_result(mode,code,data,diagnostic,timed_out,expected,pins)
+        result=validate_result(mode,code,data,diagnostic,timed_out,expected,pins)
+        self.job_budget.finish(external=mode.startswith("external-"))
+        return result
 
     def run_worker(self, mode, expect=True):
         code, data, diagnostic, timed_out = self.launch_worker(mode)
@@ -477,6 +492,7 @@ class DecoderTrial(unittest.TestCase):
         if mode == "disk-multipart":
             self.assertTrue(result["snapshot_rechecked"])
             self.assertGreater(result["cursor"]["physical_block_bytes"],result["input_bytes"])
+        print("7Z_JOB "+json.dumps(self.job_budget.report(),sort_keys=True),flush=True)
         print("7Z_TRIAL "+json.dumps(result, sort_keys=True), flush=True)
 
     def test_syscall_denials(self):
@@ -542,6 +558,7 @@ class DecoderTrial(unittest.TestCase):
                                  ["directory","empty_file","stream","stream","stream"])
         if mode == "external-multipart":
             self.assertGreater(result["volume_count"], 1)
+        print("7Z_JOB "+json.dumps(self.job_budget.report(),sort_keys=True),flush=True)
         print("7Z_EXTERNAL "+json.dumps(result, sort_keys=True), flush=True)
 
     def test_parent_accepts_only_bound_complete_results(self):
@@ -608,6 +625,12 @@ class DecoderTrial(unittest.TestCase):
         for bad in (b"",valid[:-1],valid+b"x",b"\0"*8,b"x"*65537):
             with self.subTest(size=len(bad)),self.assertRaises(ValueError):
                 unpack_parts(bad)
+
+    def test_job_budget_rejection_and_recovery(self):
+        # A valid decoder result cannot escape the aggregate parent cap.
+        with self.assertRaisesRegex(ValueError,"Job IPC budget"):
+            self.launch_worker("solid",budget=JobBudget(max_ipc=1))
+        self.run_worker("solid")
 
     def test_external_solid(self):
         self.run_external("external-solid")
