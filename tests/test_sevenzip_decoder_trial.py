@@ -26,6 +26,7 @@ from sevenzip_worker_limits import install_filter, preload_decoder
 from sevenzip_parent_validation import validate_result
 from sevenzip_input_packet import seal_packet, read_packet, pack_parts, unpack_parts
 from sevenzip_job_budget import JobBudget, child_cpu, scratch_usage
+from sevenzip_lzma1ext_trial import preload as preload_lzma1ext, verify_exact
 
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
@@ -248,6 +249,7 @@ def worker(mode):
     if "GEOCITIES_7ZZ" in os.environ:
         raise ValueError("Generator must not enter decoder environment")
     lib = preload_decoder()
+    native = preload_lzma1ext(exact_version=True) if mode == "external-encoded" else None
     if mode.startswith("probe-"):
         # Parent owns and removes the scratch root even after a hard exit.
         with open("interruption-marker", "wb") as marker:
@@ -330,6 +332,7 @@ def worker(mode):
             "fixture".encode("utf-16le").decode("utf-16le")
             install_filter()
             start = time.monotonic()
+            exact_header = verify_exact(cursor,report,native) if native is not None else None
             try:
                 metadata = read_header_identity(cursor,report)
             except ValueError as exc:
@@ -348,6 +351,8 @@ def worker(mode):
                 return
             if mode in ("external-encrypted", "external-unsupported"):
                 raise ValueError("Unsupported fixture unexpectedly accepted")
+            if native is not None and exact_header != metadata["header_sha256"]:
+                raise ValueError("Native/Python header identity mismatch")
             version, records = decode(cursor,metadata,lib,names,payloads,times,kinds)
             if mode == "disk-multipart":
                 snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
@@ -364,7 +369,8 @@ def worker(mode):
         "header_kind": report["next_header"]["kind_hint"], "volume_count": len(parts),
         "external_oracle_matched": external,
         "encoded_header_method":metadata["encoded_header_method"],
-        "encoded_header_eof":metadata["encoded_header_eof"]}))
+        "encoded_header_eof":metadata["encoded_header_eof"],
+        "native_exact_header":native is not None}))
 
 
 class DecoderTrial(unittest.TestCase):
@@ -580,6 +586,7 @@ class DecoderTrial(unittest.TestCase):
         for path,value in [
                 (("mode",),"non-solid"),(("archive_sha256",),"0"*64),
                 (("manifest_sha256",),"0"*64),(("volume_count",),2),
+                (("native_exact_header",),True),
                 (("output_payload_bytes",),130),(("records",),[]),
                 (("records",0,"ordinal"),True),(("records",0,"payload_hex"),"42"*41),
                 (("records",0,"sha256"),"0"*64),(("records",0,"crc32"),0),

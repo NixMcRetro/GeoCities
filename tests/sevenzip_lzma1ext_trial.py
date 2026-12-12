@@ -6,6 +6,9 @@ the full options structure. No production decoder integration.
 import ctypes as C
 import platform
 import struct
+import hashlib
+import zlib
+from geocities_rebuild.sevenzip_header import _Header, _streams, _read
 
 LZMA1 = 0x4000000000000001
 LZMA1EXT = 0x4000000000000002
@@ -25,7 +28,14 @@ class OptionsPrefix(C.Structure):
                 ("ext_size_high", C.c_uint32)]
 
 
+def _check_abi():
+    if (platform.system() != "Linux" or platform.machine() != "x86_64"
+            or C.sizeof(C.c_void_p) != 8 or OptionsPrefix.ext_flags.offset != 48):
+        raise ValueError("Unsupported native trial ABI")
+
+
 def preload(*, exact_version=False):
+    _check_abi()
     lib = C.CDLL("liblzma.so.5")
     lib.lzma_version_number.restype = C.c_uint32
     lib.lzma_version_string.restype = C.c_char_p
@@ -45,9 +55,6 @@ def preload(*, exact_version=False):
 
 
 def decode(packed, *, dictionary, lc, lp, pb, size, allow_eos=False, _library=None):
-    if (platform.system() != "Linux" or platform.machine() != "x86_64"
-            or C.sizeof(C.c_void_p) != 8 or OptionsPrefix.ext_flags.offset != 48):
-        raise ValueError("Unsupported native trial ABI")
     if (type(packed) is not bytes or not 0 < len(packed) <= 65536
             or any(type(n) is not int for n in (dictionary, lc, lp, pb, size))
             or not 4096 <= dictionary <= 8*1024*1024
@@ -85,9 +92,6 @@ def decode(packed, *, dictionary, lc, lp, pb, size, allow_eos=False, _library=No
 
 def verify_exact(cursor, report, library=None):
     """Verify a whole pinned archive's encoded LZMA1 header, not member data."""
-    from geocities_rebuild.sevenzip_header import _Header, _streams, _read
-    import hashlib
-    import zlib
     report = cursor._bound_report(report)
     nxt = report["next_header"]
     if not 0 < nxt["size"] <= 65536:

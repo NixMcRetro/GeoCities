@@ -75,7 +75,7 @@ def validate_result(mode, code, data, diagnostic, timed_out, expected, pins):
         "input_bytes","cursor","peak_rss_kib","cpu_seconds","decode_seconds",
         "output_payload_bytes","scratch_allocated_bytes","snapshot_rechecked",
         "seccomp_filter_loaded","solid","header_kind","volume_count",
-        "external_oracle_matched","encoded_header_method","encoded_header_eof"})
+        "external_oracle_matched","encoded_header_method","encoded_header_eof","native_exact_header"})
     archive,manifest,size,volumes=pins
     require(result["archive_sha256"]==archive and result["manifest_sha256"]==manifest and
             type(result["input_bytes"]) is int and result["input_bytes"]==size and
@@ -83,6 +83,7 @@ def validate_result(mode, code, data, diagnostic, timed_out, expected, pins):
     require(result["version"]=="libarchive 3.8.5" and
             result["solid"] is (mode not in ("non-solid","external-non-solid")) and
             result["external_oracle_matched"] is mode.startswith("external-"))
+    require(result["native_exact_header"] is (mode=="external-encoded"))
     if mode=="external-encoded":
         require(result["encoded_header_method"]=="lzma1" and result["encoded_header_eof"] is False)
     elif mode=="encoded":
