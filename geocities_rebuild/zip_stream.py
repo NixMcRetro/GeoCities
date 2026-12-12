@@ -83,6 +83,7 @@ def inventory_zip(manifest, stream, *, manifest_sha256, archive_id,
                   max_archive_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
                   max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024,
                   max_metadata_bytes=MAX_METADATA):
+    """Validate and inventory a pinned strict ZIP32 stream without extraction."""
     return _inventory_zip(manifest, stream, manifest_sha256=manifest_sha256,
             archive_id=archive_id, max_archive_bytes=max_archive_bytes,
             max_members=max_members, max_member_bytes=max_member_bytes,

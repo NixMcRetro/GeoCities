@@ -89,6 +89,7 @@ class _Reader:
 def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
                     max_stream_bytes=MAX_STREAM, max_members=MAX_MEMBERS,
                     max_member_bytes=8*1024*1024, max_payload_bytes=32*1024*1024):
+    """Validate and inventory a pinned USTAR stream without extraction."""
     return _inventory_ustar(manifest, stream, manifest_sha256=manifest_sha256,
                             archive_id=archive_id, max_stream_bytes=max_stream_bytes,
                             max_members=max_members, max_member_bytes=max_member_bytes,

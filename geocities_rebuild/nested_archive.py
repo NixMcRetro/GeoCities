@@ -124,6 +124,10 @@ def inventory_nested(manifest, stream, *, manifest_sha256, archive_id, selection
         if set(capture.buffers) != set(selected):
             raise ValueError("Selected nested occurrence absent")
         result["fixity_basis"] = "parent_member_observation" if key else "root_expected_manifest"
+        if key:
+            result["derived_manifest_sha256"] = result.pop("manifest_sha256")
+            result["derived_parser_archive_id"] = result.pop("archive_id")
+            result["derived_parser_placeholder_path_b64"] = result.pop("volume_path_b64")
         nodes.append({"ordinal_path":list(key), "lineage":lineage, "inventory":result})
         for ordinal, child_fmt in sorted(selected.items()):
             row = result["members"][ordinal]

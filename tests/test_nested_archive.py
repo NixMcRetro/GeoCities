@@ -7,6 +7,7 @@ from unittest.mock import patch
 from geocities_rebuild.nested_archive import inventory_nested
 from geocities_rebuild.source_inventory import raw_key
 from test_tar_stream import claim, member, END
+from test_compressed_tar import compressed_claim, CODECS
 from test_zip_stream import fixture
 
 
@@ -86,3 +87,29 @@ class NestedTests(unittest.TestCase):
         r=self.scan(raw,{(0,):"tar"},manifest=claim(raw,role="historical-comparison"))
         self.assertTrue(all(n["inventory"]["dataset_role"]=="historical-comparison" for n in r["nodes"]))
         self.assertFalse(r["provenance_verified"])
+
+    def test_compressed_root_capture_and_explicit_derived_identity(self):
+        inner=fixture([("file",b"payload")])
+        expanded=member(b"raw",inner)+END
+        for fmt,encode in CODECS.items():
+            with self.subTest(fmt=fmt):
+                root=encode(expanded)
+                r=self.scan(root,{(0,):"zip"},manifest=compressed_claim(root,fmt))
+                child=r["nodes"][1]["inventory"]
+                self.assertNotIn("volume_path_b64",child)
+                self.assertNotIn("manifest_sha256",child)
+                self.assertEqual(child["derived_parser_archive_id"],"nested")
+                self.assertEqual(r["nodes"][1]["lineage"][0]["path_b64"],raw_key(b"raw"))
+                self.assertEqual(r["usage"]["expanded_bytes"],len(expanded)+7)
+                self.assertEqual(child["members"][0]["sha256"],hashlib.sha256(b"payload").hexdigest())
+
+    def test_root_input_limit_and_plan_preflight_no_read(self):
+        class NoRead:
+            def read(self,n):
+                raise AssertionError("Invalid plan or budget must not read source")
+        raw=member(b"a",b"x")+END
+        data=claim(raw)
+        for plan,opts in (({(0,1):"tar"},{}),({},{"max_input_bytes":len(raw)-1})):
+            with self.assertRaises(ValueError):
+                inventory_nested(data,NoRead(),selections=plan,
+                    manifest_sha256=hashlib.sha256(data).hexdigest(),archive_id="a",**opts)
