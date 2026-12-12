@@ -143,3 +143,17 @@ class ZipTests(unittest.TestCase):
         m["archives"][0]["volumes"][0]["sha256"]=None
         with self.assertRaises(ValueError):
             self.scan(raw,stream=NoRead(),manifest=json.dumps(m).encode())
+
+    def test_reordered_central_records_and_duplicate_offsets(self):
+        raw=fixture([("a",b"first"),("b",b"second")])
+        start=raw.index(CENTRAL)
+        second=raw.index(CENTRAL,start+4)
+        end=raw.index(END,second)
+        reordered=raw[:start]+raw[second:end]+raw[start:second]+raw[end:]
+        r=self.scan(reordered)
+        self.assertEqual([x["path_b64"] for x in r["members"]],[raw_key(b"a"),raw_key(b"b")])
+        self.assertEqual([x["central_ordinal"] for x in r["members"]],[1,0])
+        bad=bytearray(raw)
+        struct.pack_into("<I",bad,second+42,0)
+        with self.assertRaises(ValueError):
+            self.scan(bytes(bad))
