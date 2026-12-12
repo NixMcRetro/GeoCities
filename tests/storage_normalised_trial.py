@@ -1,6 +1,8 @@
 """Lossless dictionary-normalised synthetic provenance; no production format."""
 import json
 import stat
+import os
+import storage_cohort_index_trial as cohort_index
 from storage_capture_time_trial import MAX_ROWS, MAX_EVIDENCE
 from storage_comparison_trial import BACKENDS, canonical, sha, put, sync_dir, compare, verify
 from storage_capture_index_trial import create, verified_open
@@ -135,21 +137,28 @@ def compact_rows(trial):
             for m in trial.records()]
 
 
-def stage(root,backend,trial,pin):
+def stage(root,backend,trial,pin,*,compact_index=False,stop=None):
+    if stop not in (None,'partial','payload'):
+        raise ValueError('Unknown synthetic interruption')
     data=encode(trial)
     verified_expand(data,trial,pin)
     if backend not in BACKENDS or root.exists():
         raise ValueError("Fresh synthetic normalised stage required")
     root.mkdir()
-    compare(root/"payload",backend,compact_rows(trial))
-    create(root/"temporal",list(trial.index.rows.values()))
+    compare(root/"payload",backend,compact_rows(trial),interrupt_partial=stop=="partial")
+    if stop=="payload":
+        os._exit(71)
+    if compact_index:
+        cohort_index.create(root/"temporal",trial,pin)
+    else:
+        create(root/"temporal",list(trial.index.rows.values()))
     put(root/"normalised.json",data)
     sync_dir(root)
     sync_dir(root.parent)
-    verify_stage(root,backend,trial,pin)
+    verify_stage(root,backend,trial,pin,compact_index=compact_index)
 
 
-def verify_stage(root,backend,trial,pin):
+def verify_stage(root,backend,trial,pin,*,compact_index=False):
     if {p.name for p in root.iterdir()}!={"payload","temporal","normalised.json"}:
         raise ValueError("Unexpected normalised artifacts")
     p=root/"normalised.json"
@@ -158,8 +167,17 @@ def verify_stage(root,backend,trial,pin):
         raise ValueError("Invalid normalised manifest file")
     verified_expand(p.read_bytes(),trial,pin)
     verify(root/"payload",backend,compact_rows(trial))
-    with verified_open(root/"temporal",list(trial.index.rows.values())) as reader:
+    opener=(cohort_index.verified_open(root/"temporal",trial,pin) if compact_index else
+            verified_open(root/"temporal",list(trial.index.rows.values())))
+    with opener as reader:
         for r in trial.index.rows.values():
             if reader.timeline(r.url)!=trial.index.timeline(r.url):
                 raise ValueError("Temporal query disagreement")
+            if compact_index:
+                response=trial.resource.responses[r.ordinal]
+                if reader.response(r.ordinal)!=(response.status,response.location):
+                    raise ValueError("Captured response disagreement")
+                if r.chronology()[0]=="instant":
+                    if reader.cohort(r.ordinal,r.url).ordinals!=trial.cohort_candidates(r.ordinal,r.url):
+                        raise ValueError("Cohort candidate disagreement")
     return True
