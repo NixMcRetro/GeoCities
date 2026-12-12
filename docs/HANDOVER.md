@@ -63,3 +63,7 @@ Phase 4E initial 69 tests / 85.860 s and final 70 tests / 95.429 s verified in a
 ## Phase 5B implementation - 13th December 2026
 
 Phase 5A final 80 tests / 97.331 s verified on 0dc54708f02b0c86973f92b9881216edb0152618 ([CI 48987337763](https://github.com/NixMcRetro/GeoCities/actions/runs/48987337763)); initial 78 tests / 151.398 s also verified. Phase 5B adds bounded single-stream gzip/bzip2/XZ USTAR inventory with independent compressed/expanded caps and full compressed fixity. See [Phase 5](PHASE-5.md). New tests require actual CI verification. Next ZIP and nested/multipart adapters; no real source, host, backend selection or merge authorised.
+
+## Phase 5C implementation - 13th December 2026
+
+Phase 5B initial 87 tests / 88.807 s and final 88 tests / 47.790 s verified in actual Ubuntu 26.04 logs, [final CI 48988872873](https://github.com/NixMcRetro/GeoCities/actions/runs/48988872873) on 496c5634007f55c4275ea90efc33a366288f3b60. Phase 5C adds strict sequential ZIP32 stored/DEFLATE inventory with raw names, CRC, local/central checks and exact source fixity; see [Phase 5](PHASE-5.md) for scope and limits. New CI not yet verified. Next nested lineage/budgets and multipart/solid 7z, then durable publication and backend comparisons. No real data, host, backend selection or merge authorised.
