@@ -1,6 +1,7 @@
 """Fixed independent encoded-header compatibility matrix (preparer only)."""
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import subprocess
@@ -12,9 +13,9 @@ import zlib
 from geocities_rebuild.sevenzip_header import _Header, _streams, read_header_identity
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from sevenzip_input_packet import unpack_parts
-from sevenzip_lzma1ext_trial import verify_exact, preload
+from sevenzip_lzma1ext_trial import verify_exact, preload, decode
 from test_sevenzip_decoder_trial import expected_entries
-from test_sevenzip_preflight import claims
+from test_sevenzip_preflight import claims, envelope
 
 
 class EncodedMatrixTests(unittest.TestCase):
@@ -52,9 +53,48 @@ class EncodedMatrixTests(unittest.TestCase):
                     max_input_bytes=65536,max_read_bytes=262144,max_operations=256)
                 with cursor:
                     native=verify_exact(cursor,report,library)
-                    meta=read_header_identity(cursor,report)
-                    self.assertEqual(meta["encoded_header_method"],"lzma1")
-                    self.assertFalse(meta["encoded_header_eof"])
+                    offset=report["next_header"]["offset"]
+                    h=_Header(raw[offset:])
+                    h.expect(23)
+                    folders,streams=_streams(h,65536,encoded_header=True)
+                    h.done()
+                    f=folders[0]
+                    self.assertEqual(f["method"],"lzma1")
+                    packed=raw[f["packed_offset"]:offset]
+                    options={k:f[k] for k in ("lc","lp","pb")}
+                    result=decode(packed,dictionary=f["dictionary"],size=f["unpack_size"],
+                        allow_eos=True,_library=library,**options)
+                    self.assertTrue(result["exact"])
+                    plain=result["plain"]
+                    self.assertEqual(zlib.crc32(plain),streams[0]["crc32"])
+                    self.assertEqual(hashlib.sha256(plain).hexdigest(),native)
+                    d=lzma.LZMADecompressor(format=lzma.FORMAT_RAW,filters=[
+                        dict(id=lzma.FILTER_LZMA1,dict_size=f["dictionary"],**options)])
+                    python_plain=d.decompress(packed,max_length=f["unpack_size"]+1)
+                    python_state=dict(eof=d.eof,needs_input=d.needs_input,
+                        unused_bytes=len(d.unused_data),produced=len(python_plain),
+                        output_matches=python_plain==plain)
+                    if mode=="external-encoded-wide":
+                        # Known fail-closed dialect disagreement: never count
+                        # this original archive as accepted by the Python gate.
+                        with self.assertRaisesRegex(ValueError,"Incomplete or trailing encoded header"):
+                            read_header_identity(cursor,report)
+                        # Diagnostic only: construct a NEW plain-header archive
+                        # to independently validate native decoded metadata.
+                        rebuilt=envelope(raw[32:f["packed_offset"]],plain)
+                        rm=claims([rebuilt],multipart=False)
+                        rk=json.loads(rm)["archives"][0]["volumes"][0]["path_b64"]
+                        rc,rr=open_virtual_7z(rm,{rk:rebuilt},
+                            manifest_sha256=hashlib.sha256(rm).hexdigest(),archive_id="a")
+                        with rc:
+                            meta=read_header_identity(rc,rr)
+                        self.assertFalse(meta["encoded"])
+                        python_gate="rejected"
+                    else:
+                        meta=read_header_identity(cursor,report)
+                        self.assertEqual(meta["encoded_header_method"],"lzma1")
+                        self.assertFalse(meta["encoded_header_eof"])
+                        python_gate="accepted"
                     self.assertEqual(meta["header_sha256"],native)
                     self.assertEqual(meta["solid"],mode.endswith("multipart"))
                     self.assertEqual(len(meta["members"]),3)
@@ -66,16 +106,11 @@ class EncodedMatrixTests(unittest.TestCase):
                         self.assertEqual(member["size"],len(payload))
                         self.assertEqual(member["crc32"],zlib.crc32(payload))
                         self.assertEqual(member["mtime_filetime"],(timestamp+11644473600)*10000000)
-                    offset=report["next_header"]["offset"]
-                    h=_Header(raw[offset:])
-                    h.expect(23)
-                    folders,_=_streams(h,65536,encoded_header=True)
-                    h.done()
-                    f=folders[0]
                     evidence[mode]=dict(archive_sha256=report["logical_sha256"],
                         manifest_sha256=report["manifest_sha256"],header_sha256=native,
                         archive_bytes=len(raw),volumes=len(parts),packed=f["packed_size"],
                         expanded=f["unpack_size"],dictionary=f["dictionary"],
                         lc=f["lc"],lp=f["lp"],pb=f["pb"],solid=meta["solid"],
-                        reproducible=True,cursor=cursor.usage())
+                        reproducible=True,python_gate=python_gate,python_state=python_state,
+                        native_exact=True,cursor=cursor.usage())
         print("GEOCITIES_ENCODED_MATRIX "+json.dumps(evidence,sort_keys=True),flush=True)
