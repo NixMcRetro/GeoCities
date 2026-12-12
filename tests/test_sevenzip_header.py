@@ -65,6 +65,31 @@ class HeaderTests(unittest.TestCase):
             self.assertEqual(r["members"],plain["members"])
             self.assertEqual(r["header_sha256"],plain["header_sha256"])
 
+    def test_lzma1_encoded_header_only_and_bounds(self):
+        data,header=split(fixture(True))
+        filters=[{"id":lzma.FILTER_LZMA1,"dict_size":4096,"lc":3,"lp":0,"pb":2}]
+        packed=lzma.compress(header,format=lzma.FORMAT_RAW,filters=filters)
+        def make(props, payload=packed):
+            outer=b"\x17\x06"+number(len(data))+b"\x01\x09"+number(len(payload))+b"\x00"
+            outer+=b"\x07\x0b\x01\x00\x01\x23\x03\x01\x01\x05"+props
+            outer+=b"\x0c"+number(len(header))+b"\x0a\x01"+struct.pack("<I",zlib.crc32(header))+b"\x00\x00"
+            return envelope(data+payload,outer)
+        props=b"\x5d"+struct.pack("<I",4096)
+        result=inspect(make(props))
+        self.assertEqual(result["encoded_header_method"],"lzma1")
+        self.assertTrue(result["encoded_header_eof"])
+        self.assertEqual(result["members"],inspect(fixture(True))["members"])
+        for raw in (make(b"\xff"+props[1:]),make(b"\x5d"+struct.pack("<I",1<<30)),
+                    make(props,packed+b"junk"),make(props,b"\xff"*len(packed))):
+            with self.assertRaises(ValueError):
+                inspect(raw)
+
+    def test_explicit_aes_coder_rejection(self):
+        data,header=split(fixture(True))
+        altered=header.replace(b"\x21\x21\x01\x00",b"\x24\x06\xf1\x07\x01\x01\x00",1)
+        with self.assertRaisesRegex(ValueError,"Encrypted 7z coder"):
+            inspect(envelope(data,altered))
+
     def test_invalid_utf16_retained(self):
         p,h=split(fixture(True))
         h=h.replace(NAMES[2].encode("utf-16le"),b"A\0\x00\xd8B\0")

@@ -69,7 +69,7 @@ def fixture(solid, bad_crc=False):
     return envelope(b"".join(packed), h)
 
 
-def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES):
+def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES, kinds=None):
     """Converted names are observations, never authoritative raw metadata."""
     P, I, S, Q = C.c_void_p, C.c_int, C.c_size_t, C.c_int64
     READ = C.CFUNCTYPE(C.c_ssize_t, P, P, C.POINTER(P))
@@ -125,7 +125,10 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES):
         if status != 0 or failure:
             raise ValueError("decoder failure: "+str(err(a))+" "+str(failure))
     records = []
+    kinds = kinds if kinds is not None else ("stream",)*len(names)
     try:
+        if len(metadata["members"])!=len(names):
+            raise ValueError("Unexpected independent metadata count")
         check(support(a))
         check(setseek(a, seek_cb))
         check(op(a, None, None, read_cb, None, None))
@@ -137,16 +140,21 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES):
                 break
             check(status)
             ordinal = len(records)
-            if ordinal >= len(names) or filetype(entry) != 0o100000 or encrypted(entry):
+            if ordinal >= len(names) or encrypted(entry):
                 raise ValueError("unexpected member")
+            kind = kinds[ordinal]
             expected = payloads[ordinal]
             observed = metadata["members"][ordinal]
-            if (not observed["valid_utf16"] or observed["kind"]!="stream" or
+            expected_crc = zlib.crc32(expected) if kind=="stream" else None
+            if (not observed["valid_utf16"] or observed["kind"]!=kind or
                     observed["raw_utf16le_hex"]!=names[ordinal].encode("utf-16le").hex() or
-                    observed["size"]!=len(expected) or observed["crc32"]!=zlib.crc32(expected) or
+                    observed["size"]!=len(expected) or observed["crc32"]!=expected_crc or
                     observed["mtime_filetime"]!=(times[ordinal]+11644473600)*10000000):
                 raise ValueError("Independent header metadata mismatch")
-            if (name(entry) != names[ordinal].encode("utf-8") or
+            expected_name = names[ordinal].encode("utf-8")
+            permitted_names = (expected_name,expected_name+b"/") if kind=="directory" else (expected_name,)
+            if (name(entry) not in permitted_names or
+                    filetype(entry)!=(0o040000 if kind=="directory" else 0o100000) or
                     size(entry) != len(expected) or mtime(entry) != times[ordinal] or ns(entry)):
                 raise ValueError("unexpected converted identity or metadata")
             digest, checksum, count = hashlib.sha256(), 0, 0
@@ -166,7 +174,7 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES):
             if (count != len(expected) or digest.digest() != hashlib.sha256(expected).digest()
                     or checksum != zlib.crc32(expected)):
                 raise ValueError("independent payload mismatch")
-            records.append({"ordinal": ordinal, "fixture_raw_utf16le_hex":
+            records.append({"ordinal": ordinal, "kind":kind,"fixture_raw_utf16le_hex":
                 names[ordinal].encode("utf-16le").hex(),
                 "parsed_raw_utf16le_hex": observed["raw_utf16le_hex"],
                 "converted_utf8_hex": name(entry).hex(), "size": count,
@@ -239,6 +247,7 @@ def worker(mode):
         raise ValueError("Unknown probe")
     oracle = None
     names, payloads, times = NAMES, PAYLOADS, TIMES
+    kinds = None
     if mode.startswith("external-"):
         from sevenzip_external_fixture import generate
         parts, oracle = generate(mode)
@@ -246,6 +255,7 @@ def worker(mode):
         names = tuple(r["name"] for r in oracle)
         payloads = tuple(r["payload"] for r in oracle)
         times = tuple(r["time"] for r in oracle)
+        kinds = tuple(r["kind"] for r in oracle)
     else:
         raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
         if mode == "bad-packed":
@@ -289,10 +299,10 @@ def worker(mode):
                 metadata = read_header_identity(cursor,report)
             except ValueError as exc:
                 # Known strict-subset exclusions, not silently accepted data.
-                if mode not in ("external-encoded", "external-encrypted", "external-unsupported"):
+                if mode not in ("external-encrypted", "external-unsupported"):
                     raise
                 if str(exc) not in ("Unsupported coder", "One coder per folder required",
-                                     "Unexpected or unsupported 7z property", "7z number exceeds budget"):
+                                     "Encrypted 7z coder unsupported"):
                     raise
                 print(json.dumps({"mode":mode, "compatibility_rejected":str(exc),
                     "header_kind":report["next_header"]["kind_hint"],
@@ -302,7 +312,7 @@ def worker(mode):
                 return
             if mode in ("external-encrypted", "external-unsupported"):
                 raise ValueError("Unsupported fixture unexpectedly accepted")
-            version, records = decode(cursor,metadata,lib,names,payloads,times)
+            version, records = decode(cursor,metadata,lib,names,payloads,times,kinds)
             if oracle is not None:
                 if [r["sha256"] for r in records] != [r["sha256"] for r in oracle]:
                     raise ValueError("Independent 7zz/libarchive comparison mismatch")
@@ -319,7 +329,9 @@ def worker(mode):
         "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked,
         "seccomp_filter_loaded": True, "solid": metadata["solid"],
         "header_kind": report["next_header"]["kind_hint"], "volume_count": len(parts),
-        "external_oracle_matched": oracle is not None}))
+        "external_oracle_matched": oracle is not None,
+        "encoded_header_method":metadata["encoded_header_method"],
+        "encoded_header_eof":metadata["encoded_header_eof"]}))
 
 
 class DecoderTrial(unittest.TestCase):
@@ -438,13 +450,16 @@ class DecoderTrial(unittest.TestCase):
         self.assertTrue(result["seccomp_filter_loaded"])
         if encoded:
             self.assertEqual(result["header_kind"], "encoded_header")
-        if rejected or "compatibility_rejected" in result:
+        if rejected:
             self.assertIn("compatibility_rejected", result)
             self.assertEqual(len(result["oracle_payload_sha256"]), 3)
         else:
             self.assertTrue(result["external_oracle_matched"])
             self.assertEqual(result["output_payload_bytes"], 131)
             self.assertEqual(result["solid"], mode != "external-non-solid")
+            if mode=="external-empty":
+                self.assertEqual(sorted(r["kind"] for r in result["records"]),
+                                 ["directory","empty_file","stream","stream","stream"])
         if mode == "external-multipart":
             self.assertGreater(result["volume_count"], 1)
         print("7Z_EXTERNAL "+json.dumps(result, sort_keys=True), flush=True)
@@ -460,6 +475,9 @@ class DecoderTrial(unittest.TestCase):
 
     def test_external_encoded_header(self):
         self.run_external("external-encoded", encoded=True)
+
+    def test_external_empty_entries(self):
+        self.run_external("external-empty")
 
     def test_external_encrypted_rejected(self):
         self.run_external("external-encrypted", rejected=True, encoded=True)
@@ -496,6 +514,6 @@ if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
             "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash",
             "external-solid", "external-non-solid", "external-multipart", "external-encoded",
-            "external-encrypted", "external-unsupported"):
+            "external-encrypted", "external-unsupported", "external-empty"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])

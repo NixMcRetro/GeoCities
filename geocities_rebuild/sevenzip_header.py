@@ -1,7 +1,7 @@
 """Strict synthetic 7z header identity reader; no member extraction.
 
 Supports only single-coder, single-input/output Copy/LZMA2 folders and
-inline file properties. Encoded header: one bounded Copy/LZMA2 stream.
+inline file properties. Encoded header: one bounded Copy/LZMA2/LZMA1 stream.
 Raw names are bytes, not filesystem paths. Never use for real archives.
 """
 import hashlib
@@ -80,7 +80,7 @@ def _values(h,n,width,external=False):
     return [int.from_bytes(h.take(width),"little") if flag else None for flag in flags]
 
 
-def _streams(h,limit):
+def _streams(h,limit,*,encoded_header=False):
     h.expect(6)
     pos = h.number()
     n = h.number(MAX_MEMBERS)
@@ -104,12 +104,18 @@ def _streams(h,limit):
     h.expect(0)
     folders = []
     for _ in range(n):
-        if h.number(1)!=1:
+        if h.number(MAX_MEMBERS)!=1:
             raise ValueError("One coder per folder required")
         flags = h.byte()
-        if flags==1 and h.byte()==0:
+        if flags & 0xd0 or not flags & 0x0f:
+            raise ValueError("Unsupported coder flags")
+        method_id = h.take(flags & 0x0f)
+        options = {}
+        if method_id==b"\x06\xf1\x07\x01":
+            raise ValueError("Encrypted 7z coder unsupported")
+        if flags==1 and method_id==b"\0":
             method, dictionary = "copy", None
-        elif flags==0x21 and h.byte()==0x21:
+        elif flags==0x21 and method_id==b"\x21":
             if h.number(1)!=1:
                 raise ValueError("Invalid LZMA2 properties")
             prop = h.byte()
@@ -119,9 +125,22 @@ def _streams(h,limit):
             if dictionary>MAX_DICTIONARY:
                 raise ValueError("LZMA2 dictionary exceeds budget")
             method = "lzma2"
+        elif encoded_header and flags==0x23 and method_id==b"\x03\x01\x01":
+            if h.number(5)!=5:
+                raise ValueError("Invalid LZMA1 properties")
+            props = h.take(5)
+            prop = props[0]
+            if prop>=225:
+                raise ValueError("Invalid LZMA1 properties")
+            lc, lp, pb = prop%9, (prop//9)%5, prop//45
+            dictionary = int.from_bytes(props[1:],"little")
+            if not 4096<=dictionary<=MAX_DICTIONARY or lc+lp>4:
+                raise ValueError("LZMA1 dictionary or properties exceed budget")
+            method = "lzma1"
+            options = {"lc":lc,"lp":lp,"pb":pb}
         else:
             raise ValueError("Unsupported coder")
-        folders.append({"method":method,"dictionary":dictionary})
+        folders.append({"method":method,"dictionary":dictionary,**options})
     h.expect(12)
     sizes = [h.number(limit) for _ in range(n)]
     if sum(sizes)>limit:
@@ -296,7 +315,7 @@ def read_header_identity(cursor,report,*,max_header_bytes=MAX_HEADER,
     encoded = tag==23
     data_end = offset
     if encoded:
-        folders,streams = _streams(h,max_header_bytes)
+        folders,streams = _streams(h,max_header_bytes,encoded_header=True)
         h.done()
         if len(folders)!=1 or len(streams)!=1:
             raise ValueError("One encoded header stream required")
@@ -311,13 +330,21 @@ def read_header_identity(cursor,report,*,max_header_bytes=MAX_HEADER,
         if f["method"]=="copy":
             plain = packed
         else:
+            filters = [{"id":lzma.FILTER_LZMA2,"dict_size":f["dictionary"]}]
+            if f["method"]=="lzma1":
+                filters = [{"id":lzma.FILTER_LZMA1,"dict_size":f["dictionary"],
+                            **{k:f[k] for k in ("lc","lp","pb")}}]
             try:
-                d = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
-                    filters=[{"id":lzma.FILTER_LZMA2,"dict_size":f["dictionary"]}])
+                d = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,filters=filters)
                 plain = d.decompress(packed,max_length=f["unpack_size"]+1)
             except lzma.LZMAError as exc:
                 raise ValueError("Invalid encoded header") from exc
-            if not d.eof or d.unused_data:
+            # 7z LZMA1 encoded headers may omit EOS. In that dialect the
+            # pinned packed extent, exact declared length and mandatory
+            # decoded CRC are checked; Python cannot attest full compressed
+            # consumption without EOS. Never permit this for member streams.
+            if d.unused_data or (not d.eof and
+                    (f["method"]!="lzma1" or not d.needs_input)):
                 raise ValueError("Incomplete or trailing encoded header")
         checksum = streams[0]["crc32"]
         if len(plain)!=f["unpack_size"] or checksum is None or zlib.crc32(plain)!=checksum:
@@ -352,6 +379,8 @@ def read_header_identity(cursor,report,*,max_header_bytes=MAX_HEADER,
             "preflight_report_sha256":cursor.report_sha256,
             "snapshot_identity":report.get("snapshot_identity"),
             "header_sha256":hashlib.sha256(plain).hexdigest(),
+            "encoded_header_method":f["method"] if encoded else None,
+            "encoded_header_eof":(d.eof if f["method"]!="copy" else None) if encoded else None,
             "solid":any(f["substream_count"]>1 for f in folders),
             "folders":folders,"members":records,
             "member_payload_verified":False}

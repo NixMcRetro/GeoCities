@@ -32,10 +32,17 @@ def generate(mode):
         names = tuple("common-"*16+n for n in names)
     payloads = (b"A"*41, b"B"*43, b"C"*47)
     times = (1600000000, 1600000001, 1600000002)
-    expected = dict(zip(names, zip(payloads, times)))
-    for name, (payload, timestamp) in expected.items():
-        with open(name, "xb") as stream:
-            stream.write(payload)
+    expected = {n:(b,t,"stream") for n,b,t in zip(names,payloads,times)}
+    if mode == "external-empty":
+        names += ("empty.txt","empty-dir")
+        expected["empty.txt"] = (b"",1600000003,"empty_file")
+        expected["empty-dir"] = (b"",1600000004,"directory")
+    for name, (payload, timestamp, kind) in expected.items():
+        if kind=="directory":
+            os.mkdir(name)
+        else:
+            with open(name, "xb") as stream:
+                stream.write(payload)
         os.utime(name, (timestamp, timestamp))
     archive = "oracle.7z"
     codec = "LZMA" if mode == "external-unsupported" else "LZMA2"
@@ -69,13 +76,20 @@ def generate(mode):
         name = fields["Path"]
         if name not in expected or name in [r["name"] for r in records]:
             raise ValueError("Unexpected independent oracle member")
-        payload, timestamp = expected[name]
-        if int(fields["Size"]) != len(payload) or int(fields["CRC"],16) != zlib.crc32(payload):
-            raise ValueError("Independent oracle size/CRC mismatch")
-        data = _run(tool, "x", "-so", "-spd", "-bd", "-sccUTF-8", *password, target, name)
+        payload, timestamp, kind = expected[name]
+        if int(fields["Size"]) != len(payload):
+            raise ValueError("Independent oracle size mismatch")
+        attributes = fields.get("Attributes","")
+        if (attributes.startswith("D")) != (kind=="directory"):
+            raise ValueError("Independent oracle directory mismatch")
+        if kind=="stream" and int(fields["CRC"],16) != zlib.crc32(payload):
+            raise ValueError("Independent oracle CRC mismatch")
+        if kind!="stream" and fields.get("CRC") not in ("",None,"00000000"):
+            raise ValueError("Unexpected empty-entry CRC")
+        data = b"" if kind=="directory" else _run(tool, "x", "-so", "-spd", "-bd", "-sccUTF-8", *password, target, name)
         if data != payload:
             raise ValueError("Independent oracle payload mismatch")
-        records.append({"name":name, "payload":data, "time":timestamp,
+        records.append({"name":name, "payload":data, "time":timestamp,"kind":kind,
                         "sha256":hashlib.sha256(data).hexdigest()})
     if len(records)!=len(names):
         raise ValueError("Missing independent oracle occurrence")
