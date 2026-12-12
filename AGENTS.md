@@ -1,14 +1,16 @@
 # Agent instructions for NixMcRetro/GeoCities
 
 These instructions apply to all contributors and coding agents. Consult
-`docs/HANDOVER-2026-11-23.md` and `docs/ROADMAP.md` before proposing changes.
+`docs/ARCHITECTURE.md`, `docs/ROADMAP.md` and the historical
+`docs/HANDOVER-2026-11-23.md` before proposing changes.
 
 ## Scope and environment
 
-- Primary target: **Ubuntu Server 26.04 LTS** (x86-64); secondary: **Ubuntu 24.04 LTS**.
+- Primary target: **Ubuntu Server 26.04.1 LTS** (x86-64); secondary: **Ubuntu 24.04 LTS**.
 - Project phase: early, **non-destructive, synthetic-fixture-only modernisation**.
-- The N100 (16 GB RAM, 1 TB internal SSD) currently has **other important workloads**. It is not available for GeoCities deployment until the user explicitly approves it.
-- There is **only one 2 TB external SSD**. Do not assume a second one or free internal capacity. Consider all external/archive disks protected.
+- A dedicated N100 is intended for this project; actual host allocation, OS, capacity and availability remain unverified. Do not access or modify it without approval.
+- Treat all external/archive disks as protected; never assume free capacity or backup availability.
+- Deployment is private/local-only; Apache preferred. Storage backend and resolver design remain benchmark-dependent.
 - Prefer working in this repo and GitHub Actions on disposable fixtures; optionally use a Mac-local checkout.
 
 ## Hard safety requirements
@@ -35,7 +37,5 @@ These instructions apply to all contributors and coding agents. Consult
 
 ## When starting a session
 
-Read `docs/HANDOVER-2026-11-23.md`, this file, the README and `docs/ROADMAP.md`.
-Inspect the current repository and draft PR #1. Ask whether the N100 remains
-occupied **before proposing machine-level work**. If it is, stay within GitHub
-and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
+Read `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
+Inspect the current repository and draft PR #1. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
