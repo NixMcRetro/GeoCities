@@ -71,3 +71,7 @@ Phase 5B initial 87 tests / 88.807 s and final 88 tests / 47.790 s verified in a
 ## Phase 5D implementation - 13th December 2026
 
 Phase 5C initial 97 tests / 100.610 s and final 98 tests / 81.099 s verified in actual Ubuntu 26.04 logs, [final CI 48989303023](https://github.com/NixMcRetro/GeoCities/actions/runs/48989303023) on 45a5a19b467500991f8d4201f5a4b28f23173386. Phase 5D adds explicit nested ordinal selection, bounded in-memory capture, cumulative work limits and parent-member lineage. Read [Phase 5](PHASE-5.md). New CI pending. Next verify actual logs, then multipart/solid 7z dependency/resource evaluation and derived publication. No real-data access, host access, backend selection or merge authorised.
+
+## Phase 5E first gate - 13th December 2026
+
+Phase 5D initial 105 tests / 47.399 s and final 107 tests / 96.885 s verified in actual Ubuntu 26.04 logs, [final CI 48990665761](https://github.com/NixMcRetro/GeoCities/actions/runs/48990665761) on 659b6cf573e5bed227243a7647c04a231332020b. Phase 5E first preflight adds pinned multipart ordering, per-volume fixity and strict 7z outer envelope CRC validation without concatenation or decode. Read [Phase 5](PHASE-5.md) and [7z decoder gate](7Z-DECODER-GATE.md). New CI pending. Next virtual seek stream and bounded real-format synthetic decoder trials; no member-level 7z support yet, no selected dependency/backend, no real-data/host access or merge authorised.
