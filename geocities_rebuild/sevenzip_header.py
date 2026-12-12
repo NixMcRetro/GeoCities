@@ -185,8 +185,13 @@ def _files(h,members):
         tag = h.byte()
         if tag==0:
             break
-        if tag in props or tag not in (14,15,17,18,19,20,21,25):
-            raise ValueError("Duplicate or unsupported file property")
+        if tag==25:
+            # 7-Zip may insert multiple zero-filled alignment properties.
+            if any(h.take(h.number(MAX_HEADER))):
+                raise ValueError("Nonzero dummy property")
+            continue
+        if tag in props or tag not in (14,15,17,18,19,20,21):
+            raise ValueError(f"Duplicate or unsupported file property: {tag:#04x}")
         props[tag] = h.take(h.number(MAX_HEADER))
     if 17 not in props:
         raise ValueError("Missing raw filenames")
@@ -229,8 +234,6 @@ def _files(h,members):
             p.done()
         else:
             fields[key] = [None]*count
-    if any(props.get(25,b"")):
-        raise ValueError("Nonzero dummy property")
     result = []
     streams, empties = iter(members), iter(empty_file)
     for ordinal,raw in enumerate(raw_names):

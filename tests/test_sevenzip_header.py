@@ -101,6 +101,14 @@ class HeaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(envelope(header=b"\x01\x05\x01\x11\x02"+names+b"\0\0"))
 
+    def test_repeated_zero_alignment_properties(self):
+        packed,header=split(fixture(True))
+        padded=header[:-2]+b"\x19\x02\0\0\x19\x01\0"+header[-2:]
+        self.assertEqual(inspect(envelope(packed,padded))["members"],
+                         inspect(envelope(packed,header))["members"])
+        with self.assertRaisesRegex(ValueError,"Nonzero dummy property"):
+            inspect(envelope(packed,padded.replace(b"\x19\x01\0",b"\x19\x01\x01")))
+
     def test_reject_unsupported_codec_and_anti(self):
         p,h=split(fixture(True))
         with self.assertRaises(ValueError):

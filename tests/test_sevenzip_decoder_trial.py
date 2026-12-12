@@ -281,6 +281,8 @@ def worker(mode):
         # All paths, imports, and verified source descriptors are prepared.
         # From this point, only the allowlisted descriptor/memory syscalls run.
         with cursor:
+            # Independent generator does not necessarily warm this codec.
+            "fixture".encode("utf-16le").decode("utf-16le")
             install_filter()
             start = time.monotonic()
             try:
