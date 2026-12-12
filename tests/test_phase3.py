@@ -1,0 +1,98 @@
+import dataclasses
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from geocities_rebuild.policy import validate_catalogue, request_key, exact_candidates
+from geocities_rebuild.synthetic import corpus, validate, manifest_digest, Occurrence
+from geocities_rebuild.storage_benchmark import run, Store
+
+
+class PolicyTests(unittest.TestCase):
+    def test_catalogue(self):
+        self.assertEqual(validate_catalogue(), 5)
+
+    def test_encoding(self):
+        self.assertEqual(request_key("EXAMPLE", b"/caf%E9")[1], b"/caf\xe9")
+        self.assertNotEqual(request_key("example", b"/caf%E9"), request_key("example", b"/caf%C3%A9"))
+        self.assertEqual(b"\xe1".decode("koi8-r").encode("koi8-r"), b"\xe1")
+
+    def test_query_index(self):
+        self.assertNotEqual(request_key("example", b"/index.html%3FN=D"),
+                            request_key("example", b"/index.html?N=D"))
+        self.assertNotEqual(request_key("example", b"/index.html?"),
+                            request_key("example", b"/index.html"))
+        self.assertNotEqual(request_key("example", b"/a/"), request_key("example", b"/a/index.htm"))
+        self.assertEqual(request_key("example", b"/a%252Fb")[1], b"/a%2Fb")
+        for target in (b"/a%2Fb", b"/%2e%2e/x", b"/a%00", b"/a%GG", b"/a%5cb"):
+            with self.assertRaises(ValueError):
+                request_key("example", target)
+
+    def test_hosts(self):
+        self.assertEqual(request_key("WWW.GEOCITIES.COM", b"/User"), request_key("www.geocities.com", b"/User"))
+        self.assertNotEqual(request_key("au.geocities.com", b"/User"), request_key("www.geocities.com", b"/User"))
+        self.assertNotEqual(request_key("example", b"/YahooID/User"), request_key("example", b"/YahooID/user"))
+
+    def test_subtree(self):
+        self.assertNotEqual(request_key("example", b"/links/links/a"), request_key("example", b"/links/a"))
+        rows, objects = corpus(100)
+        self.assertEqual(len({r.id for r in rows}), 100)
+        self.assertTrue(any(b"links/links" in r.path for r in rows))
+
+    def test_case_variants(self):
+        rows, objects = corpus(100)
+        r = rows[0]
+        self.assertEqual(exact_candidates(rows, r.host, r.path),
+                         tuple(x for x in rows if x.host == r.host and x.path == r.path and x.query is None))
+        self.assertFalse(exact_candidates(rows, r.host, b"/Athens/Olympus/photo.GIF"))
+        self.assertNotEqual(request_key(r.host, b"/Photo.gif"), request_key(r.host, b"/PHOTO.GIF"))
+
+
+class SyntheticTests(unittest.TestCase):
+    def test_determinism(self):
+        rows, objects = corpus(100)
+        self.assertEqual((rows, objects), corpus(100))
+        self.assertEqual(manifest_digest(rows), manifest_digest(corpus(100)[0]))
+        self.assertNotEqual(manifest_digest(rows), manifest_digest(corpus(100, 43)[0]))
+        self.assertLess(len(objects), len(rows))
+        with self.assertRaises(ValueError):
+            validate(rows + [rows[0]], objects)
+        with self.assertRaises(ValueError):
+            corpus(10001)
+        with self.assertRaises(ValueError):
+            corpus(100, budget=5)
+        corrupt = dict(objects)
+        corrupt[next(iter(corrupt))] = b"corrupt"
+        with self.assertRaises(ValueError):
+            validate(rows, corrupt)
+
+    def test_corruption_detected(self):
+        rows, objects = corpus(30)
+        for backend in ("loose", "blob"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as tmp:
+                store = Store(Path(tmp)/"store", backend)
+                try:
+                    store.ingest(rows, objects)
+                    store.ingest(rows, objects)
+                    store.verify(rows, objects)
+                    digest = rows[0].sha256
+                    if backend == "loose":
+                        store.path(digest).write_bytes(b"bad")
+                    else:
+                        with store.db:
+                            store.db.execute("UPDATE object SET payload=? WHERE sha=?", (b"bad",digest))
+                    with self.assertRaises(ValueError):
+                        store.verify(rows, objects)
+                finally:
+                    store.close()
+
+    def test_bounded_benchmark(self):
+        # CI records diagnostic timings, never uses them as pass/fail thresholds.
+        results = run()
+        self.assertEqual(len(results), 2)
+        for result in results:
+            self.assertEqual(result["occurrences"], 10000)
+            self.assertEqual(result["integrity"], "pass")
+            self.assertEqual(result["recovery"], "pass")
+            print("PHASE3_BENCHMARK " + json.dumps(result, sort_keys=True), flush=True)
