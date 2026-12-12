@@ -208,8 +208,9 @@ def expected_entries(mode):
     names = NAMES
     if mode.startswith("external-"):
         names = ("a.txt","b.txt","unicode-\U0001f600.txt")
-        if mode=="external-encoded":
-            names = tuple("common-"*16+n for n in names)
+        if mode in ("external-encoded","external-encoded-wide","external-encoded-multipart"):
+            prefix = "common-"*(24 if mode=="external-encoded-wide" else 16)
+            names = tuple(prefix+n for n in names)
     entries = [(n,b,t,"stream") for n,b,t in zip(names,PAYLOADS,TIMES)]
     if mode=="external-empty":
         entries = [("empty-dir",b"",1600000004,"directory"),
@@ -744,7 +745,7 @@ class DecoderTrial(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv)==3 and sys.argv[1]=="prepare" and sys.argv[2] in (
-            "external-solid","external-non-solid","external-multipart","external-encoded",
+            "external-encoded-wide","external-encoded-multipart","external-solid","external-non-solid","external-multipart","external-encoded",
             "external-encrypted","external-unsupported","external-empty"):
         prepare_external(sys.argv[2])
         raise SystemExit(0)

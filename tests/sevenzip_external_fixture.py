@@ -28,8 +28,9 @@ def generate(mode):
     if b"26.06" not in _run(tool, "i"):
         raise ValueError("Unexpected oracle version")
     names = ("a.txt", "b.txt", "unicode-\U0001f600.txt")
-    if mode == "external-encoded":
-        names = tuple("common-"*16+n for n in names)
+    if mode in ("external-encoded","external-encoded-wide","external-encoded-multipart"):
+        prefix = "common-"*(24 if mode=="external-encoded-wide" else 16)
+        names = tuple(prefix+n for n in names)
     payloads = (b"A"*41, b"B"*43, b"C"*47)
     times = (1600000000, 1600000001, 1600000002)
     expected = {n:(b,t,"stream") for n,b,t in zip(names,payloads,times)}
@@ -46,8 +47,8 @@ def generate(mode):
         os.utime(name, (timestamp, timestamp))
     archive = "oracle.7z"
     codec = "LZMA" if mode == "external-unsupported" else "LZMA2"
-    solid = "off" if mode == "external-non-solid" else "on"
-    compressed = "on" if mode in ("external-encoded", "external-encrypted") else "off"
+    solid = "off" if mode in ("external-non-solid","external-encoded-wide") else "on"
+    compressed = "on" if mode in ("external-encoded", "external-encrypted", "external-encoded-wide", "external-encoded-multipart") else "off"
     switches = ["-t7z", "-mx=1", "-m0="+codec, "-md=4k", "-mmt=1",
                 "-ms="+solid, "-mhc="+compressed, "-mtm=on", "-mtc=off",
                 "-mta=off", "-bd", "-sccUTF-8", "-y"]
@@ -55,11 +56,11 @@ def generate(mode):
     if mode == "external-encrypted":
         password = ["-pfixture-only"]
         switches += password + ["-mhe=on"]
-    if mode == "external-multipart":
+    if mode in ("external-multipart","external-encoded-multipart"):
         switches.append("-v64b")
     _run(tool, "a", *switches, archive, *names)
-    paths = sorted(Path(".").glob("oracle.7z.*")) if mode == "external-multipart" else [Path(archive)]
-    if mode == "external-multipart":
+    paths = sorted(Path(".").glob("oracle.7z.*")) if mode in ("external-multipart","external-encoded-multipart") else [Path(archive)]
+    if mode in ("external-multipart","external-encoded-multipart"):
         if len(paths)<2 or [p.name for p in paths] != [
                 "oracle.7z.%03d" % i for i in range(1,len(paths)+1)]:
             raise ValueError("Independent multipart generation failed")
