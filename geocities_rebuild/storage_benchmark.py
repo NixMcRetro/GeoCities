@@ -145,13 +145,21 @@ def percentiles(samples):
 def worker(root, backend, count, seed, crash=False, resume=False):
     rows, objects = corpus(count, seed)
     store = Store(root, backend)
+    if resume:
+        # The synthetic crash occurs before its batch commits; validate the
+        # entire committed prefix before attempting to resume. Loose objects
+        # from the rolled-back batch may exist but must not be published rows.
+        prefix_count = (min(count-1, 260) // 250) * 250
+        prefix = rows[:prefix_count]
+        prefix_objects = {r.sha256: objects[r.sha256] for r in prefix}
+        store.verify(prefix, prefix_objects)
     start = time.perf_counter()
     store.ingest(rows, objects, min(count-1, 260) if crash else None)
     elapsed = time.perf_counter() - start
     store.verify(rows, objects)
     if resume:
         store.close()
-        return {"recovery": "pass"}
+        return {"recovery": "pass", "verified_committed_prefix": prefix_count}
     rng = random.Random(seed)
     samples, reads = [], []
     for r in rng.sample(rows, min(1000, count)):

@@ -57,3 +57,12 @@ All subsequent milestones are open.
 ### Historical rule registry checkpoint
 
 [Evidence registry](HISTORICAL-RULES.md) implemented and source readback verified: 1,993 physical lines from ten pinned scripts. All review-only. Next: typed non-destructive candidate policy with per-rule evidence and synthetic acceptance tests; implement deterministic corpus and benchmark loose objects vs SQLite BLOBs. Semantic adjudication remains open. No real-data or host access.
+
+## Phase 3 initial benchmark checkpoint - 13th December 2026
+
+[Phase 3 implementation and measured results](PHASE-3.md): five review-only
+candidate policies, bounded deterministic corpus, shared manifest validation,
+loose SHA-256 files and SQLite BLOB prototypes, and process interruption tests.
+Both Ubuntu jobs passed on the first corrected benchmark commit. Historical
+rule adjudication, full URL mapping, alternate backends, native N100
+measurements, and all source/host access gates remain open.

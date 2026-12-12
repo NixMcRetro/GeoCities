@@ -96,3 +96,83 @@ class SyntheticTests(unittest.TestCase):
             self.assertEqual(result["integrity"], "pass")
             self.assertEqual(result["recovery"], "pass")
             print("PHASE3_BENCHMARK " + json.dumps(result, sort_keys=True), flush=True)
+
+    def test_explicit_acceptance_matrix(self):
+        # Explicit same-host variants avoid relying on the benchmark's
+        # intentionally repetitive path distribution.
+        import hashlib
+        from geocities_rebuild.policy import exact_candidates
+        base = "www.geocities.com"
+        specs = [
+            (base, b"/Athens/Olympus/Photo.gif", None, b"A"),
+            (base, b"/Athens/Olympus/PHOTO.GIF", None, b"B"),
+            (base, b"/Athens/Olympus/Photo.gif", None, b"C"),
+            ("au.geocities.com", b"/Athens/Olympus/Photo.gif", None, b"D"),
+            ("geocities.com", b"/Athens/Olympus/Photo.gif", None, b"E"),
+            (base, b"/YAHOOIDS/a/b/MixedUser/index.html", None, b"A"),
+            (base, b"/MixedUser/index.html", None, b"B"),
+            (base, b"/mixeduser/index.html", None, b"C"),
+            (base, b"/a/index.html?N=D", None, b"D"),
+            (base, b"/a/index.html", b"N=D", b"E"),
+            (base, b"/a/index.html%3FN=D", None, b"F"),
+            (base, b"/a/index.html", None, b"G"),
+            (base, b"/a/index.html", b"", b"H"),
+            (base, b"/a/", None, b"I"),
+            (base, b"/a/index.htm", None, b"J"),
+            (base, b"/a/links/links/index.html", None, b"K"),
+            (base, b"/a/links/index.html", None, b"L"),
+            (base, b"/Eureka/Mine/2901/\xe1.htm", None, b"M"),
+            (base, b"/cafe\xe9.html", None, b"N"),
+            (base, b"/cafe\xc3\xa9.html", None, b"O"),
+            (base, b"/cafe\xcc\x81.html", None, b"P"),
+            (base, b"/line\nbreak|'.html", None, b"A"),
+        ]
+        rows, objects = [], {}
+        for i, (host, path, query, data) in enumerate(specs):
+            digest = hashlib.sha256(data).hexdigest()
+            objects[digest] = data
+            rows.append(Occurrence(i, ("main", "supplement")[i%2], i,
+                                   host, path, query, 946684800000000000+i,
+                                   digest, len(data)))
+        validate(rows, objects)
+        requests = [
+            (base, b"/Athens/Olympus/Photo.gif", (0, 2)),
+            (base, b"/Athens/Olympus/PHOTO.GIF", (1,)),
+            (base, b"/Athens/Olympus/photo.gif", ()),
+            ("au.geocities.com", b"/Athens/Olympus/Photo.gif", (3,)),
+            ("geocities.com", b"/Athens/Olympus/Photo.gif", (4,)),
+            (base, b"/YAHOOIDS/a/b/MixedUser/index.html", (5,)),
+            (base, b"/MixedUser/index.html", (6,)),
+            (base, b"/mixeduser/index.html", (7,)),
+            (base, b"/a/index.html%3FN=D", (8,)),
+            (base, b"/a/index.html?N=D", (9,)),
+            (base, b"/a/index.html%253FN=D", (10,)),
+            (base, b"/a/index.html", (11,)),
+            (base, b"/a/index.html?", (12,)),
+            (base, b"/a/", (13,)),
+            (base, b"/a/index.htm", (14,)),
+            (base, b"/a/links/links/index.html", (15,)),
+            (base, b"/a/links/index.html", (16,)),
+            (base, b"/Eureka/Mine/2901/%E1.htm", (17,)),
+            (base, b"/cafe%E9.html", (18,)),
+            (base, b"/cafe%C3%A9.html", (19,)),
+            (base, b"/cafe%CC%81.html", (20,)),
+            (base, b"/line%0Abreak%7C%27.html", (21,)),
+        ]
+        for host, target, expected in requests:
+            self.assertEqual(tuple(r.id for r in exact_candidates(rows, host, target)), expected)
+        for backend in ("loose", "blob"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as temp:
+                store = Store(Path(temp)/"store", backend)
+                try:
+                    store.ingest(rows, objects)
+                    store.verify(rows, objects)
+                    for host, target, expected in requests:
+                        normal_host, path, query = request_key(host, target)
+                        probe = dataclasses.replace(rows[0], host=normal_host, path=path, query=query)
+                        self.assertEqual(tuple(i for i, _ in store.lookup(probe)), expected)
+                    # Shared payload does not erase different occurrence/timestamp.
+                    self.assertEqual(rows[0].sha256, rows[21].sha256)
+                    self.assertNotEqual(rows[0].mtime_ns, rows[21].mtime_ns)
+                finally:
+                    store.close()

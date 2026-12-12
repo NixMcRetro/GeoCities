@@ -41,8 +41,8 @@ Secondary CI target: Ubuntu 24.04 LTS. The pilot uses only the Python 3.12+
 standard library and does not require PostgreSQL yet.
 
 The intended deployment is a private local server, with Apache preferred.
-SQLite metadata, content-addressed storage and indexed URL resolution are
-proposals to benchmark, not implemented features. Preserve exact filename
+SQLite metadata and content-addressed storage now have synthetic-only
+prototypes; production URL resolution and final backend selection remain open. Preserve exact filename
 bytes and case; apply historical URL aliases only in the resolution layer.
 Keep original collections immutable and confirm storage capacity before any
 full archive run.
@@ -74,6 +74,19 @@ python3 -m geocities_rebuild --config config.local.toml scan --output /tmp/my-te
 The default scan limit is 10,000 entries and is deliberately unsuitable for
 the full GeoCities collection. The preflight does not yet establish the disk
 capacity needed for complete reconstruction.
+
+## Synthetic Phase 3 comparison
+
+See [Phase 3 policy and benchmark results](docs/PHASE-3.md). The two prototype
+stores compare identical deterministic data, never an original archive:
+
+```sh
+python3 -m geocities_rebuild.storage_benchmark
+```
+
+The generator is capped at 10,000 occurrences and 64 MiB aggregate payloads.
+It uses disposable temporary workspaces only. Do not extrapolate CI timings
+or storage ratios to the real collection or N100.
 
 ## Roadmap and review
 

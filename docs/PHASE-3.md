@@ -37,3 +37,48 @@ Single run per backend; no cold-cache controls, transient disk high-water,
 fallback resolver timing, full filesystem/hardware metadata or sharding yet.
 No performance claims until logs are read. CI is not an N100 measurement.
 Packed storage, WARC, and conventional ext4 remain comparison candidates.
+
+## First verified results - 13th December 2026
+
+Tested commit: 75beba9d8627ac71913922ef66d0865fd1927b33.
+[CI run 48980575837](https://github.com/NixMcRetro/GeoCities/actions/runs/48980575837):
+both Ubuntu jobs completed successfully, 22 tests each. The two job logs
+recorded the following single-run measurements (not N100 results).
+Manifest SHA-256: b6f9359e71f79da04bccef3b324c2fa5105ed973fb6ba4b4735011fded9aa891.
+Seed 42; 10,000 occurrences; 3,333 unique objects; 54,481,664 occurrence
+payload bytes; 18,160,512 unique payload bytes.
+
+| Metric | 24.04 loose | 24.04 BLOB | 26.04 loose | 26.04 BLOB |
+|---|---:|---:|---:|---:|
+| Allocated bytes | 28,237,824 | 21,475,328 | 28,241,920 | 21,475,328 |
+| Logical file bytes | 20,777,856 | 21,467,136 | 20,777,856 | 21,467,136 |
+| Inodes (incl. root/directories) | 3,592 | 2 | 3,592 | 2 |
+| Ingest seconds | 4.513774 | 0.532993 | 1.704195 | 0.197944 |
+| Occurrences/s | 2215.44 | 18761.99 | 5867.87 | 50519.33 |
+| Warm exact lookup p50 (us) | 152.984 | 151.366 | 111.692 | 116.828 |
+| Warm exact lookup p95 (us) | 169.533 | 169.503 | 131.810 | 135.819 |
+| Random payload read p50 (us) | 33.205 | 16.855 | 13.340 | 8.266 |
+| Random payload read p95 (us) | 41.111 | 22.764 | 18.157 | 11.939 |
+| Sequential read seconds | 0.271737 | 0.141200 | 0.121885 | 0.063008 |
+| Peak RSS (KiB) | 56,428 | 55,424 | 58,952 | 57,684 |
+| Integrity | pass | pass | pass | pass |
+| Process interruption / resume | pass | pass | pass | pass |
+
+24.04: Python 3.12.3, SQLite 3.45.1, Linux 7.0.0-1020-azure.
+26.04: Python 3.14.4, SQLite 3.46.1, Linux 7.0.0-1018-aws.
+Do not compare absolute performance across runners as a controlled OS experiment.
+The BLOB backend used approximately 24% less allocated space and ingested
+approximately 8.5x as quickly within each runner; logical file bytes were
+slightly higher for BLOB. Both retain identical occurrences and payloads.
+These results are specific to this skewed, synthetic small-file workload
+(14 repeated path templates, controlled duplicates, full durability settings).
+No inference about actual collection deduplication, native ext4, SSD wear,
+power loss, or full-scale capacity is justified. The catalogue is not a
+production URL resolver: source member path and replay key need separate
+fields, original host spelling needs separate retention, and alias,
+index classification, and symlink/subtree adjudication remain unresolved.
+
+Next: broaden corpus profiles and key distributions, repeat trials, capture
+transient journal/temporary high-water, test missing/corrupt objects and
+interruption boundaries, then compare packed objects, WARC, and conventional
+ext4. No architecture selection or real-corpus trial yet.
