@@ -23,7 +23,7 @@ jobs:
       - name: Install runtime and checkout prerequisites
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates tar unzip libarchive13t64=3.8.5-1ubuntu2.3
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates tar unzip libarchive13t64=3.8.5-1ubuntu2.3 libseccomp2=2.6.0-2ubuntu5
       - uses: actions/checkout@v4
       - name: Compile Python modules
         run: python3 -m compileall -q geocities_rebuild scripts tests
@@ -31,5 +31,5 @@ jobs:
         env:
           GEOCITIES_REQUIRE_LIBARCHIVE: '1'
         run: |
-          dpkg-query -W libarchive13t64
+          dpkg-query -W libarchive13t64 libseccomp2
           python3 -m unittest discover -s tests -v

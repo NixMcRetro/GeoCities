@@ -6,6 +6,9 @@ import locale
 import lzma
 import os
 import resource
+import errno
+import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -19,6 +22,7 @@ from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
 from geocities_rebuild.sevenzip_header import read_header_identity
 from test_sevenzip_preflight import claims, envelope
+from sevenzip_worker_limits import install_filter, preload_decoder
 
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
@@ -65,9 +69,8 @@ def fixture(solid, bad_crc=False):
     return envelope(b"".join(packed), h)
 
 
-def decode(cursor, metadata):
+def decode(cursor, metadata, lib):
     """Converted names are observations, never authoritative raw metadata."""
-    lib = C.CDLL("libarchive.so.13")
     P, I, S, Q = C.c_void_p, C.c_int, C.c_size_t, C.c_int64
     READ = C.CFUNCTYPE(C.c_ssize_t, P, P, C.POINTER(P))
     SEEK = C.CFUNCTYPE(Q, P, P, Q, I)
@@ -185,6 +188,55 @@ def worker(mode):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     locale.setlocale(locale.LC_ALL, "C.UTF-8")
+    lib = preload_decoder()
+    if mode.startswith("probe-"):
+        # Parent owns and removes the scratch root even after a hard exit.
+        with open("interruption-marker", "wb") as marker:
+            marker.write(b"synthetic")
+        install_filter()
+        if mode == "probe-denials":
+            def denied(operation):
+                try:
+                    operation()
+                except OSError as exc:
+                    if exc.errno != errno.EPERM:
+                        raise
+                    return
+                raise ValueError("Forbidden syscall succeeded")
+            def fork_probe():
+                child = os.fork()
+                if child == 0:
+                    os._exit(99)
+                os.waitpid(child, 0)
+            denied(lambda: socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            denied(fork_probe)
+            denied(lambda: os.open("forbidden", os.O_WRONLY | os.O_CREAT, 0o600))
+            denied(os.pipe)
+            denied(lambda: os.execve("/nonexistent-synthetic-executable", ["synthetic"], {}))
+            print(json.dumps({"network": "denied", "fork": "denied",
+                "path_write": "denied", "pipe": "denied", "exec": "denied"}))
+            return
+        if mode == "probe-memory":
+            try:
+                bytearray(AS_LIMIT)
+            except MemoryError:
+                print("MEMORY_LIMIT")
+                return
+            raise ValueError("Memory limit not enforced")
+        if mode == "probe-cpu":
+            while True:
+                pass
+        if mode == "probe-wall":
+            time.sleep(60)
+            raise ValueError("Wall timeout not enforced")
+        if mode == "probe-ipc":
+            os.write(1, b"x"*IPC_LIMIT)
+            os.write(1, b"x")
+            raise ValueError("File limit not enforced")
+        if mode == "probe-crash":
+            os.write(1, b'{"partial":')
+            os._exit(71)
+        raise ValueError("Unknown probe")
     raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
     if mode == "bad-packed":
         # Independently repin the corrupted archive; valid outer metadata
@@ -204,7 +256,7 @@ def worker(mode):
     snapshot_rechecked = None
     with ExitStack() as stack:
         if mode == "disk-multipart":
-            root = stack.enter_context(tempfile.TemporaryDirectory())
+            root = os.getcwd()
             fds = {}
             for i,(key,data) in enumerate(mapping.items()):
                 path = os.path.join(root,str(i))
@@ -217,10 +269,13 @@ def worker(mode):
             cursor, report = open_disk_virtual_7z(manifest,fds,**opts)
         else:
             cursor, report = open_virtual_7z(manifest,mapping,**opts)
-        start = time.monotonic()
+        # All paths, imports, and verified source descriptors are prepared.
+        # From this point, only the allowlisted descriptor/memory syscalls run.
         with cursor:
+            install_filter()
+            start = time.monotonic()
             metadata = read_header_identity(cursor,report)
-            version, records = decode(cursor,metadata)
+            version, records = decode(cursor,metadata,lib)
             if mode == "disk-multipart":
                 snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
                 if not snapshot_rechecked:
@@ -231,7 +286,8 @@ def worker(mode):
         "input_bytes": len(raw), "cursor": cursor.usage(), "peak_rss_kib": usage.ru_maxrss,
         "cpu_seconds": usage.ru_utime+usage.ru_stime, "decode_seconds": time.monotonic()-start,
         "output_payload_bytes": sum(r["size"] for r in records),
-        "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked}))
+        "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked,
+        "seccomp_filter_loaded": True}))
 
 
 class DecoderTrial(unittest.TestCase):
@@ -239,37 +295,102 @@ class DecoderTrial(unittest.TestCase):
     def setUpClass(cls):
         try:
             C.CDLL("libarchive.so.13")
+            C.CDLL("libseccomp.so.2")
+            if sys.platform != "linux" or os.uname().machine != "x86_64":
+                raise OSError("Linux x86-64 worker required")
         except OSError:
             if os.environ.get("GEOCITIES_REQUIRE_LIBARCHIVE") == "1":
                 raise
-            raise unittest.SkipTest("optional libarchive synthetic trial unavailable")
+            raise unittest.SkipTest("optional Linux libarchive/seccomp trial unavailable")
+
+    def launch_worker(self, mode, timeout=10):
+        # Parent owns scratch and IPC; no reliance on child cleanup.
+        env = {"PATH": "", "PYTHONPATH": os.getcwd(),
+               "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
+        timed_out = False
+        with tempfile.TemporaryDirectory() as root:
+            env["TMPDIR"] = root
+            with tempfile.TemporaryFile(dir=root) as out, tempfile.TemporaryFile(dir=root) as err:
+                p = subprocess.Popen([sys.executable, os.path.abspath(__file__), mode],
+                    env=env, cwd=root, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                    close_fds=True, start_new_session=True)
+                try:
+                    p.wait(timeout=timeout)
+                except BaseException as exc:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    p.wait()
+                    if not isinstance(exc, subprocess.TimeoutExpired):
+                        raise
+                    timed_out = True
+                out.seek(0)
+                data = out.read(IPC_LIMIT+1)
+                err.seek(0)
+                diagnostic = err.read(IPC_LIMIT+1)
+        self.assertFalse(os.path.exists(root), "Parent-owned scratch leaked")
+        self.assertLessEqual(len(data), IPC_LIMIT)
+        self.assertLessEqual(len(diagnostic), IPC_LIMIT)
+        return p.returncode, data, diagnostic, timed_out
 
     def run_worker(self, mode, expect=True):
-        # Anonymous files limit IPC disk size via worker RLIMIT_FSIZE; no pipes
-        # with unbounded parent capture. Parent enforces wall-clock termination.
-        env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": os.getcwd(),
-               "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            p = subprocess.run([sys.executable, __file__, mode], env=env,
-                stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=10)
-            out.seek(0)
-            data = out.read(IPC_LIMIT+1)
-            err.seek(0)
-            diagnostic = err.read(IPC_LIMIT)
-            if not expect:
-                self.assertNotEqual(p.returncode, 0)
-                self.assertEqual(data, b"")
-                self.assertIn(b"ValueError", diagnostic)
-                return
-            self.assertEqual(p.returncode, 0, diagnostic)
-            self.assertLessEqual(len(data), IPC_LIMIT)
-            result = json.loads(data)
-            self.assertEqual(len(result["records"]), 3)
-            self.assertEqual(result["output_payload_bytes"], 131)
-            if mode == "disk-multipart":
-                self.assertTrue(result["snapshot_rechecked"])
-                self.assertGreater(result["cursor"]["physical_block_bytes"],result["input_bytes"])
-            print("7Z_TRIAL "+json.dumps(result, sort_keys=True), flush=True)
+        code, data, diagnostic, timed_out = self.launch_worker(mode)
+        self.assertFalse(timed_out)
+        if not expect:
+            self.assertNotEqual(code, 0)
+            self.assertEqual(data, b"")
+            self.assertIn(b"ValueError", diagnostic)
+            return
+        self.assertEqual(code, 0, diagnostic)
+        result = json.loads(data)
+        self.assertTrue(result["seccomp_filter_loaded"])
+        self.assertEqual(len(result["records"]), 3)
+        self.assertEqual(result["output_payload_bytes"], 131)
+        if mode == "disk-multipart":
+            self.assertTrue(result["snapshot_rechecked"])
+            self.assertGreater(result["cursor"]["physical_block_bytes"],result["input_bytes"])
+        print("7Z_TRIAL "+json.dumps(result, sort_keys=True), flush=True)
+
+    def test_syscall_denials(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-denials")
+        self.assertFalse(timed_out)
+        self.assertEqual(code, 0, diagnostic)
+        self.assertEqual(json.loads(data), dict.fromkeys(
+            ("network", "fork", "path_write", "pipe", "exec"), "denied"))
+
+    def test_memory_limit(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-memory")
+        self.assertFalse(timed_out)
+        self.assertEqual(code, 0, diagnostic)
+        self.assertEqual(data, b"MEMORY_LIMIT\n")
+
+    def test_cpu_limit(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-cpu")
+        self.assertFalse(timed_out)
+        self.assertEqual(code, -signal.SIGKILL, diagnostic)
+        self.assertEqual(data, b"")
+
+    def test_wall_termination(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-wall", timeout=3)
+        self.assertTrue(timed_out, diagnostic)
+        self.assertEqual(code, -signal.SIGKILL)
+        self.assertEqual(data, b"")
+
+    def test_ipc_file_limit(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-ipc")
+        self.assertFalse(timed_out)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(len(data), IPC_LIMIT)
+        self.assertTrue(code == -signal.SIGXFSZ or b"File too large" in diagnostic, diagnostic)
+
+    def test_crash_partial_output_discarded_and_recovery(self):
+        code, data, diagnostic, timed_out = self.launch_worker("probe-crash")
+        self.assertFalse(timed_out)
+        self.assertEqual(code, 71, diagnostic)
+        self.assertEqual(data, b'{"partial":')
+        # A fresh worker, with its own budgets and scratch, must still succeed.
+        self.run_worker("solid")
 
     def test_solid(self):
         self.run_worker("solid")
@@ -297,6 +418,7 @@ class DecoderTrial(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
+            "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])
