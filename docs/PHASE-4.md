@@ -111,3 +111,36 @@ Ten new synthetic tests added; verify CI before claiming success. Next:
 test process interruption, add bounded batch orchestration and reconcile
 multiple pinned publisher inputs into reviewed expected-volume claims;
 then bounded synthetic archive stream adapters. No real data or host access.
+
+## Phase 4D - bounded batches and process interruption
+
+The checkpoint publisher now uses fsynced temporary bytes and single-link
+atomic rename, serialized by a Linux advisory directory lock for cooperating
+writers. This corrects the prior hard-link publication window: a process
+exit between link and unlink could leave a valid final record with link
+count two, rejected by the reader. The new approach assumes a private trusted
+workspace; it is not a defence against noncooperating hostile writers. A
+pre-rename process exit may leave an inert pending file, never reused.
+Post-rename process exit can reuse the published record subject to identity
+checks. Synthetic child-process tests terminate immediately before and after
+rename; this is not a power-cut or filesystem crash durability test.
+
+Bounded batch verification uses exact manifest SHA-256 and explicit snapshot
+ID, deterministic manifest order and a scheduling cursor. Defaults: 32
+attempts/64 MiB reservation; maxima 256 attempts/4 GiB reservation. Each
+attempt reserves claimed length plus one byte (including failures/cache hits)
+and caps the reader to claimed length; oversized claims are explicitly
+deferred. A cursor does not certify earlier claims, and a byte budget smaller
+than the next eligible claim can make no progress. Batch output is not a
+durable run ledger; retries and checkpoint reuse remain explicit. Repeated
+manifest parsing is acceptable for synthetic pilot but needs optimisation
+before real-scale use.
+
+Multi-publisher reconciliation accepts up to 32 pinned XML inputs, 16 MiB
+aggregate XML, 20,000 aggregate publisher entries, and one pinned v1 torrent.
+It reports conflicting same-algorithm digests and sizes, missing publisher
+fields, unmatched rows and all mapped claims; no winner or automatic
+manifest conversion. Six additional synthetic tests added; CI pending.
+Phase 4C CI also pending at authoring; inspect both actual logs. Next:
+reviewed conversion into versioned expected-volume claims, batch ledger and
+storage limits, then synthetic archive stream adapters. No real data access.

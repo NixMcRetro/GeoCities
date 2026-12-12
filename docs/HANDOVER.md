@@ -39,11 +39,12 @@ Commit 3d53c758fac1a4f02a675f430d1ebe5ea192a454: [CI run 48984961417](https://gi
 
 ## Next gates
 
-Phase 4C adds explicit pinned metadata reconciliation and durable per-volume
-checkpoint records. Check new CI results before claiming success. Actual
-metadata dialects, reviewed path mapping, stable snapshot validation, bounded
-batch orchestration and abrupt process interruption tests remain open. Then synthetic bounded stream adapters,
-additional storage comparisons and independent Rebuild v5 regression testing.
+Phase 4D adds bounded batch scheduling, multi-publisher conflict reports and
+process-interruption tests around atomic checkpoint publication. Verify Phase
+4C and 4D CI logs; both were still running at authoring. Actual metadata
+dialects, reviewed mapping and conversion, independent snapshot validation,
+batch ledger and storage limits remain open. Then synthetic bounded stream
+adapters, additional storage comparisons and independent Rebuild v5 regression testing.
 Never infer complete archives from observed numbering or treat metadata hashes
 as proof of publisher authenticity. No approved real-data or host trial.
 

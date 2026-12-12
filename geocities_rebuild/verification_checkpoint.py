@@ -3,6 +3,7 @@
 Workspace must be private, trusted, on a separate non-source path. Reuse
 requires an independently stable immutable snapshot supplied by the caller.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -47,14 +48,23 @@ def _publish(fd, name, record):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        # Serialize cooperating writers; publish a single-link record by rename.
+        # A crash after rename cannot leave a second link to the final record.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         try:
-            os.link(temp, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-        except FileExistsError:
-            if _read(fd, name) != record:
+            existing = _read(fd, name)
+            if existing is None:
+                os.rename(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+            elif existing != record:
                 raise ValueError("Conflicting checkpoint record")
-        os.fsync(fd)
+            os.fsync(fd)
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
-        os.unlink(temp, dir_fd=fd)
+        try:
+            os.unlink(temp, dir_fd=fd)
+        except FileNotFoundError:
+            pass
         os.fsync(fd)
 
 
@@ -110,7 +120,7 @@ def verify_checkpointed(data, source, workspace, path, *, snapshot_id,
             identity = volume_identity(src, path)
         except (OSError, ValueError):
             result = verify_claim(data, src, path, byte_limit=byte_limit)
-            return dict(result, checkpoint="not_saved", fresh_hash=False)
+            return dict(result, checkpoint="not_saved", fresh_hash="sha256" in result)
         key = {"version": 1, "manifest_sha256": parsed["manifest_sha256"],
                "snapshot_id": snapshot_id, "path_b64": path_b64,
                "source_identity": identity}
