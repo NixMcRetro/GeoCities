@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import lzma
+import random
 import unittest
 
 from geocities_rebuild.compressed_tar import inventory_compressed_ustar
@@ -109,6 +110,20 @@ class CompressedTarTests(unittest.TestCase):
             self.scan(blob,"tar-gz",stream=NoRead(),manifest=json.dumps(data).encode())
 
     def test_xz_decoder_memory_limit(self):
-        blob=lzma.compress(END,filters=[{"id":lzma.FILTER_LZMA2,"dict_size":96*1024*1024}])
+        blob=lzma.compress(END,filters=[{"id":lzma.FILTER_LZMA2,"preset":0,
+                                         "dict_size":64*1024*1024}])
         with self.assertRaises(ValueError):
             self.scan(blob,"tar-xz")
+
+    def test_multiple_compressed_input_chunks_and_exact_budget(self):
+        payload=random.Random(42).randbytes(200000)
+        raw=member(b"data",payload)+END
+        for fmt,encode in CODECS.items():
+            blob=encode(raw)
+            self.assertGreater(len(blob),2*65536)
+            with self.subTest(fmt=fmt):
+                r=self.scan(blob,fmt,max_compressed_bytes=len(blob),
+                            max_expanded_bytes=len(raw),max_member_bytes=len(payload),
+                            max_payload_bytes=len(payload))
+                self.assertEqual(r["members"][0]["sha256"],hashlib.sha256(payload).hexdigest())
+                self.assertEqual(r["expanded_bytes"],len(raw))
