@@ -89,3 +89,22 @@ The user selected Ubuntu Server 26.04.1 LTS as the sole target. Future CI
 and benchmark work target Ubuntu 26.04 only. Earlier Ubuntu 24.04 metrics
 above are historical evidence, not an ongoing compatibility requirement.
 The hosted runner OS is separate from the test container.
+
+## Extended synthetic comparison - 13th December 2026
+
+Four bounded profiles (collision-heavy, mostly-unique, tiny, mixed-media)
+exercise controlled duplicate ratios and more varied URL keys. Each profile
+is independently capped at 10,000 occurrences and 64 MiB aggregate payload.
+Original source member bytes and archive identity are now separate from replay
+path/query; original host spelling is retained alongside the normalised key.
+The manifest digest changes because of the expanded provenance schema.
+
+A third backend uses append-only packed bytes with SHA-256 indexed offsets in
+the shared SQLite catalogue. Each append is synced before publishing metadata;
+uncommitted bytes are retained and measured after restart, not silently
+reclaimed. All stores are single-writer synthetic prototypes. Sampled allocated
+DB/journal bytes immediately before commit are a lower bound on transient
+usage, not an exhaustive temporary-space high-water. No native ext4 or N100
+measurement, WARC, sharding, or production resolver yet. Run a profile via
+`python3 -m geocities_rebuild.storage_benchmark --profile mixed-media`.
+CI results must be inspected before performance claims.

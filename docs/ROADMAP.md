@@ -73,3 +73,10 @@ Ubuntu Server 26.04.1 LTS is the sole deployment target. Future CI uses an
 Ubuntu 26.04 container only; Ubuntu 24.04 support is no longer required.
 Preserve earlier benchmark results as historical observations. The hosted
 runner OS is infrastructure, not a compatibility target.
+
+### Expanded Phase 3 comparison
+
+Four synthetic profiles and append-only packed-object comparison added;
+original member identity and original host spelling separate from replay keys.
+Full historical rule review, bounded SQLite shards, WARC, conventional ext4,
+true transient-space high-water and native N100 measurements remain open.

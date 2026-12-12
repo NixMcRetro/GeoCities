@@ -14,9 +14,9 @@ import sys
 import tempfile
 import time
 
-from .synthetic import corpus, manifest_digest
+from .synthetic import corpus, manifest_digest, PROFILES
 
-BACKENDS = ("loose", "blob")
+BACKENDS = ("loose", "blob", "packed")
 
 
 class Store:
@@ -26,16 +26,20 @@ class Store:
         self.root, self.backend = Path(root), backend
         self.root.mkdir(exist_ok=True)
         self.db = sqlite3.connect(self.root / "catalogue.sqlite")
+        self.pack_path = self.root / "objects.pack"
+        self.sampled_db_journal_bytes = 0
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=DELETE")
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS object (
-          sha TEXT PRIMARY KEY, size INTEGER NOT NULL, payload BLOB);
+          sha TEXT PRIMARY KEY, size INTEGER NOT NULL, payload BLOB, pack_offset INTEGER);
         CREATE TABLE IF NOT EXISTS occurrence (
           id INTEGER PRIMARY KEY, collection TEXT NOT NULL, member INTEGER NOT NULL,
           host TEXT NOT NULL, path BLOB NOT NULL, query BLOB, mtime_ns INTEGER NOT NULL,
-          sha TEXT NOT NULL REFERENCES object(sha), UNIQUE(collection, member));
+          sha TEXT NOT NULL REFERENCES object(sha), archive_id TEXT NOT NULL,
+          member_path BLOB NOT NULL, original_host TEXT NOT NULL,
+          UNIQUE(collection, archive_id, member));
         CREATE INDEX IF NOT EXISTS exact_key ON occurrence(host,path,query);
         """)
 
@@ -72,6 +76,22 @@ class Store:
         self.sync_dir(p.parent.parent)
         self.sync_dir(self.root)
 
+    def append_packed(self, data):
+        # Append-only single-writer synthetic pack. Uncommitted tails remain
+        # unreferenced, never silently truncated. Sync before publishing offset.
+        with self.pack_path.open("ab") as stream:
+            offset = stream.tell()
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.sync_dir(self.root)
+        return offset
+
+    def sample_db_journal(self):
+        # Lower bound, sampled immediately before commit; not a true high-water.
+        size = sum(p.stat().st_blocks * 512 for p in self.root.glob("catalogue.sqlite*"))
+        self.sampled_db_journal_bytes = max(self.sampled_db_journal_bytes, size)
+
     def ingest(self, rows, objects, crash_after=None):
         for start in range(0, len(rows), 250):
             with self.db:
@@ -83,26 +103,38 @@ class Store:
                     if existing is None:
                         if self.backend == "loose":
                             self.write_loose(r.sha256, data)
-                        self.db.execute("INSERT INTO object VALUES (?,?,?)",
-                                        (r.sha256, r.size, data if self.backend == "blob" else None))
+                        offset = self.append_packed(data) if self.backend == "packed" else None
+                        self.db.execute("INSERT INTO object VALUES (?,?,?,?)",
+                                        (r.sha256, r.size, data if self.backend == "blob" else None, offset))
                     elif existing != (r.size,) or self.read(r.sha256) != data:
                         raise ValueError("Object mismatch")
-                    record = (r.id, r.collection, r.member, r.host.lower(), r.path, r.query, r.mtime_ns, r.sha256)
+                    record = (r.id, r.collection, r.member, r.host.lower(), r.path, r.query, r.mtime_ns, r.sha256, r.archive_id, r.member_path, r.host)
                     previous = self.db.execute("SELECT * FROM occurrence WHERE id=?", (r.id,)).fetchone()
                     if previous is None:
-                        self.db.execute("INSERT INTO occurrence VALUES (?,?,?,?,?,?,?,?)", record)
+                        self.db.execute("INSERT INTO occurrence VALUES (?,?,?,?,?,?,?,?,?,?,?)", record)
                     elif previous != record:
                         raise ValueError("Occurrence identity conflict")
                     if crash_after == r.id:
                         os._exit(73)  # synthetic worker only; uncommitted batch
+                self.sample_db_journal()
         return len(rows)
 
     def read(self, digest):
         if self.backend == "loose":
             return self.path(digest).read_bytes()
-        row = self.db.execute("SELECT payload FROM object WHERE sha=?", (digest,)).fetchone()
+        row = self.db.execute("SELECT payload,pack_offset,size FROM object WHERE sha=?", (digest,)).fetchone()
         if row is None:
             raise ValueError("Missing object")
+        if self.backend == "packed":
+            _, offset, size = row
+            if offset is None or offset < 0 or size < 0:
+                raise ValueError("Invalid pack extent")
+            with self.pack_path.open("rb") as stream:
+                stream.seek(offset)
+                data = stream.read(size)
+            if len(data) != size:
+                raise ValueError("Truncated pack extent")
+            return data
         return row[0]
 
     def lookup(self, r):
@@ -111,7 +143,7 @@ class Store:
             (r.host.lower(), r.path, r.query)).fetchall()
 
     def verify(self, rows, objects):
-        expected = [(r.id,r.collection,r.member,r.host.lower(),r.path,r.query,r.mtime_ns,r.sha256)
+        expected = [(r.id,r.collection,r.member,r.host.lower(),r.path,r.query,r.mtime_ns,r.sha256,r.archive_id,r.member_path,r.host)
                     for r in rows]
         if self.db.execute("SELECT * FROM occurrence ORDER BY id").fetchall() != expected:
             raise ValueError("Occurrence mismatch")
@@ -142,8 +174,8 @@ def percentiles(samples):
             "p95_us": s[(95*len(s)+99)//100-1]/1000}
 
 
-def worker(root, backend, count, seed, crash=False, resume=False):
-    rows, objects = corpus(count, seed)
+def worker(root, backend, count, seed, crash=False, resume=False, profile='collision-heavy'):
+    rows, objects = corpus(count, seed, profile=profile)
     store = Store(root, backend)
     if resume:
         # The synthetic crash occurs before its batch commits; validate the
@@ -159,7 +191,10 @@ def worker(root, backend, count, seed, crash=False, resume=False):
     store.verify(rows, objects)
     if resume:
         store.close()
-        return {"recovery": "pass", "verified_committed_prefix": prefix_count}
+        return {"recovery": "pass", "verified_committed_prefix": prefix_count,
+                "recovered_pack_unreferenced_bytes": (
+                    store.pack_path.stat().st_size - sum(map(len, objects.values()))
+                    if backend == "packed" else None)}
     rng = random.Random(seed)
     samples, reads = [], []
     for r in rng.sample(rows, min(1000, count)):
@@ -178,7 +213,8 @@ def worker(root, backend, count, seed, crash=False, resume=False):
         store.read(r.sha256)
     sequential = time.perf_counter()-start
     store.close()
-    return dict(footprint(Path(root)), backend=backend, occurrences=count,
+    return dict(footprint(Path(root)), backend=backend, profile=profile, occurrences=count,
+                sampled_db_journal_allocated_bytes=store.sampled_db_journal_bytes,
                 unique_objects=len(objects), unique_payload_bytes=sum(map(len,objects.values())),
                 occurrence_payload_bytes=sum(r.size for r in rows),
                 manifest_sha256=manifest_digest(rows), ingestion_seconds=elapsed,
@@ -189,7 +225,7 @@ def worker(root, backend, count, seed, crash=False, resume=False):
                 python_version=platform.python_version(), platform=platform.platform())
 
 
-def run(count=10_000, seed=42):
+def run(count=10_000, seed=42, profile='collision-heavy'):
     # All writes occur only in an owned temporary directory.
     with tempfile.TemporaryDirectory(prefix="geocities-synthetic-") as temp:
         results = []
@@ -197,7 +233,7 @@ def run(count=10_000, seed=42):
             cmd = [sys.executable, "-m", __name__ if __name__ != "__main__" else "geocities_rebuild.storage_benchmark"]
             def invoke(root, mode):
                 return subprocess.run(cmd + ["--worker", str(root), "--backend", backend,
-                                             "--count", str(count), "--seed", str(seed), mode],
+                                             "--count", str(count), "--seed", str(seed), "--profile", profile, mode],
                                       capture_output=True, text=True, timeout=180)
             fresh = invoke(Path(temp)/backend, "--fresh")
             fresh.check_returncode()
@@ -209,7 +245,7 @@ def run(count=10_000, seed=42):
             recovered.check_returncode()
             result.update(json.loads(recovered.stdout))
             results.append(result)
-        if results[0]["manifest_sha256"] != results[1]["manifest_sha256"]:
+        if len({r["manifest_sha256"] for r in results}) != 1:
             raise ValueError("Backend inputs differ")
         return results
 
@@ -218,6 +254,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=10_000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--profile", choices=PROFILES, default="collision-heavy")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--backend", choices=BACKENDS)
     modes = parser.add_mutually_exclusive_group()
@@ -230,9 +267,9 @@ def main():
             parser.error("Worker requires a disposable synthetic workspace")
         if args.worker.exists() and not args.resume:
             parser.error("Worker refuses existing store")
-        print(json.dumps(worker(args.worker, args.backend, args.count, args.seed, args.crash, args.resume)))
+        print(json.dumps(worker(args.worker, args.backend, args.count, args.seed, args.crash, args.resume, args.profile)))
     else:
-        print(json.dumps(run(args.count, args.seed), indent=2))
+        print(json.dumps(run(args.count, args.seed, args.profile), indent=2))
 
 
 if __name__ == "__main__":
