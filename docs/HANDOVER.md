@@ -55,3 +55,7 @@ duplicating private handovers.
 ## Phase 4E implementation checkpoint - 13th December 2026
 
 Phase 4D verified in actual job log: 63 tests in 46.744 seconds, [CI 48985726752](https://github.com/NixMcRetro/GeoCities/actions/runs/48985726752). Phase 4E adds reviewed conversion and bounded latest-observation batch ledger; see [Phase 4](PHASE-4.md) for scope, limits and remaining gaps. CI for new implementation must be inspected. Next: strengthen audit persistence and ledger accounting/recovery as needed, then synthetic streaming adapters. No real data or hardware, no backend selection, PR remains draft.
+
+## Phase 5A activation and implementation - 13th December 2026
+
+Phase 4E initial 69 tests / 85.860 s and final 70 tests / 95.429 s verified in actual Ubuntu 26.04 logs, [final run 48986646972](https://github.com/NixMcRetro/GeoCities/actions/runs/48986646972) on 9e0f21da8c13ad025482cb743ab4be26e8660d03. Phase 5A adds strict sequential USTAR inventory bound to an expected SHA-256 and exact manifest. Read [Phase 5](PHASE-5.md) for limits and remaining gates. New CI not yet verified. No extraction, real-data use, host access or backend selection. Keep draft PR unmerged. Next: inspect CI, then compressed TAR and ZIP synthetic adapters; retain separate Phase 4 limitations.

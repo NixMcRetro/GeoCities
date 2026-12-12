@@ -88,3 +88,7 @@ are authoritative subject to integrity and provenance verification. Rebuild v5
 is historical comparison only. Complete expected-volume manifests, durable
 checkpoints and bounded format-specific ingestion before production storage
 selection or any approved real-data trial.
+
+## Phase 5A - synthetic streaming
+
+[Phase 5](PHASE-5.md) begins with bounded sequential USTAR inventory bound to pinned manifest/volume SHA-256, retaining raw headers and occurrences. No extraction or backend commitment. Compressed TAR, ZIP, nesting, multipart/solid 7z, durable derived publication and storage comparisons remain next. Verify CI and preserve the original-data/hardware gate.
