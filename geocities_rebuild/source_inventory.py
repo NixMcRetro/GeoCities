@@ -104,6 +104,25 @@ def discover(root, *, limit=MAX_ENTRIES):
 def signature(s):
     return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
+def volume_identity(root, path):
+    """Read-only identity probe. Metadata is not a content hash."""
+    parts = components(path)
+    with directory(root) as rootfd:
+        rootinfo = os.fstat(rootfd)
+        fd = os.dup(rootfd)
+        try:
+            for part in parts[:-1]:
+                new = os.open(part, DIR_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = new
+            info = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("Not a regular file")
+            return [rootinfo.st_dev, rootinfo.st_ino, *signature(info)]
+        finally:
+            os.close(fd)
+
+
 def verify_volume(root, path, *, size=None, sha256=None, md5=None,
                   byte_limit=64*1024*1024):
     """Hash one explicit volume. No repair, extraction or source writes."""
@@ -120,6 +139,7 @@ def verify_volume(root, path, *, size=None, sha256=None, md5=None,
               "expected_sha256": sha256, "expected_md5": md5}
     try:
         with directory(root) as rootfd:
+            rootinfo = os.fstat(rootfd)
             fd = os.dup(rootfd)
             try:
                 for part in parts[:-1]:
@@ -166,7 +186,8 @@ def verify_volume(root, path, *, size=None, sha256=None, md5=None,
                (md5 is None or actual_md5 == md5.lower()))
     status = ("mismatch" if not matches else "sha256_match" if sha256 else
               "legacy_md5_match" if md5 else "observed_only")
-    return dict(result, status=status, size=total, sha256=actual_sha, md5=actual_md5)
+    return dict(result, status=status, size=total, sha256=actual_sha, md5=actual_md5,
+                source_identity=[rootinfo.st_dev, rootinfo.st_ino, *signature(after)])
 
 
 def reconcile_expected(inventory, expected_paths):

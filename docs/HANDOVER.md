@@ -33,13 +33,16 @@ passed 32 tests. Phase 3 compared 12 backend/profile combinations successfully;
 packed had least allocation, SQLite BLOB fastest in those synthetic trials.
 Neither is a native N100 measurement or a production choice.
 
+## Verified Phase 4B
+
+Commit 3d53c758fac1a4f02a675f430d1ebe5ea192a454: [CI run 48984961417](https://github.com/NixMcRetro/GeoCities/actions/runs/48984961417) passed all 47 tests in 48.889 seconds on Ubuntu 26.04. Actual log inspected.
+
 ## Next gates
 
-Phase 4B starts with bounded offline XML and canonical v1 torrent metadata
-readers. Check CI results and inspect actual metadata dialects before claiming
-real compatibility. Explicit crosswalk between publisher and torrent paths,
-independently pinned evidence and persistent per-volume resume with stable
-source identity remain essential. Then synthetic bounded stream adapters,
+Phase 4C adds explicit pinned metadata reconciliation and durable per-volume
+checkpoint records. Check new CI results before claiming success. Actual
+metadata dialects, reviewed path mapping, stable snapshot validation, bounded
+batch orchestration and abrupt process interruption tests remain open. Then synthetic bounded stream adapters,
 additional storage comparisons and independent Rebuild v5 regression testing.
 Never infer complete archives from observed numbering or treat metadata hashes
 as proof of publisher authenticity. No approved real-data or host trial.

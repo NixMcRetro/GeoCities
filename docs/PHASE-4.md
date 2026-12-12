@@ -73,3 +73,41 @@ and emitted destructive repair commands; none are inherited. Explicit
 publisher-to-torrent mapping, missing/contradictory checksum reporting,
 conversion into expected-volume claims, and durable per-volume verification
 checkpoints remain open. Never run historical scripts or put real metadata in Git.
+
+## Verified Phase 4B baseline
+
+Commit 3d53c758fac1a4f02a675f430d1ebe5ea192a454: [CI run 48984961417](https://github.com/NixMcRetro/GeoCities/actions/runs/48984961417)
+passed 47 tests in 48.889 seconds on Ubuntu 26.04, including all seven metadata
+reader tests. Actual job log inspected. No real metadata dialect validated.
+
+## Phase 4C - explicit metadata reconciliation and checkpoint pilot
+
+The new reconciliation module accepts independently supplied SHA-256 pins for
+XML and torrent bytes, validates both, and compares explicit one-to-one
+publisher/torrent path pairs. Even exact names require explicit mapping. It
+retains unmapped rows and size disagreement, missing size and checksum
+availability separately. Neither a matching size nor a metadata pin proves
+payload fixity, completeness or publisher authenticity. No filename guessing,
+automatic repair, or manifest promotion. Multiple publishers and reviewed
+mapping registries remain next.
+
+The checkpoint pilot records one successfully matched volume in a private
+disjoint workspace, using a synced immutable JSON record, atomic no-overwrite
+publication and directory fsync. Records bind exact manifest bytes, caller
+snapshot ID, raw path, source root device/inode and volume device/inode,
+size, mtime and ctime. Fresh hashing is default; explicit reuse requires an
+independently validated immutable snapshot, and reports fresh_hash=false.
+Metadata identity is not a content hash or proof of immutability. No caching
+of missing, mismatched, unverified or observation-only results. Changed
+identity requires a fresh hash. Interrupted hashes restart at that volume,
+not mid-volume. Trusted private workspace and stable read-only source mount
+are future real-data preconditions; this pilot does not establish mount
+immutability, power-loss recovery or protection against hostile local writers,
+bind-mount aliases or compromised checkpoint files. Unpublished temporary
+records may remain after abrupt interruption. No production runner, batch
+budget or checkpoint pruning yet.
+
+Ten new synthetic tests added; verify CI before claiming success. Next:
+test process interruption, add bounded batch orchestration and reconcile
+multiple pinned publisher inputs into reviewed expected-volume claims;
+then bounded synthetic archive stream adapters. No real data or host access.
