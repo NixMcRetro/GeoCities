@@ -19,18 +19,27 @@ Archive Team restoration tools. The historical implementation stays on
 The inventory has a default 10,000-entry cap and holds its records in memory.
 It must not be used against the full collection.
 
-## Later milestones (not yet implemented)
+## Revised milestones (13th December 2026)
 
-1. Inventory source collections with verified archival checksums and metadata.
-2. Stream inventories to SQLite/PostgreSQL with checkpoints and resuming.
-3. Safely extract 7z/tar sources with path traversal, symlink, hardlink,
-   special-file and archive bomb protections.
-4. Preserve all conflicting variants and document merge precedence.
-5. Port or replace legacy Perl filename routines using golden fixtures.
-6. Add PostgreSQL migrations and safe credentials; never use trust auth or
-   application superuser access.
-7. Restore historic URL routing with isolated static serving, not an open proxy.
-8. Benchmark batches and plan storage before a full-corpus run.
+See [architecture and research](ARCHITECTURE.md) for design hypotheses.
+The foundation is implemented but additional robustness tests are pending.
+All subsequent milestones are open.
+
+1. Audit every legacy script and SQL file in both historical branches; map
+   historical behaviour to replacement tests or justified retirement.
+2. Verify source collection manifests and checksum provenance, including
+   patched torrent identity and WORKSHOP lists; no unnecessary downloads.
+3. Benchmark ext4 loose objects, SQLite BLOB shards, packed objects and WARC
+   on identical synthetic inputs before selecting a storage backend.
+4. Stream inventories and safely extract bounded, resumable 7z/tar batches;
+   reject traversal, link escapes, special files and decompression bombs.
+5. Implement versioned path/URL mappings, evidence-based case fallback,
+   neighbourhood aliases, Yahoo IDs, and non-destructive conflict resolution.
+6. Implement the selected metadata/content store; PostgreSQL only if warranted.
+7. Prototype Apache static versus indexed resolver, private LAN only.
+8. With approval, assess hardware/storage, run bounded real-data trials, and
+   validate throughput, recovery, fixity and historical URL behaviour.
+9. Package repeatable installation, documentation and release after review.
 
 ## Data preservation contract
 
