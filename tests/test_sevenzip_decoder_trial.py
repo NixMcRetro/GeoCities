@@ -23,6 +23,7 @@ from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
 from geocities_rebuild.sevenzip_header import read_header_identity
 from test_sevenzip_preflight import claims, envelope
 from sevenzip_worker_limits import install_filter, preload_decoder
+from sevenzip_parent_validation import validate_result
 
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
@@ -158,6 +159,7 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES, k
                     size(entry) != len(expected) or mtime(entry) != times[ordinal] or ns(entry)):
                 raise ValueError("unexpected converted identity or metadata")
             digest, checksum, count = hashlib.sha256(), 0, 0
+            payload = bytearray()
             while True:
                 k = read(a, output, len(output))
                 if k < 0 or failure:
@@ -169,6 +171,7 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES, k
                 if count > len(expected) or total > 1024:
                     raise ValueError("output cap")
                 chunk = output.raw[:k]
+                payload.extend(chunk)
                 digest.update(chunk)
                 checksum = zlib.crc32(chunk, checksum)
             if (count != len(expected) or digest.digest() != hashlib.sha256(expected).digest()
@@ -178,7 +181,8 @@ def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES, k
                 names[ordinal].encode("utf-16le").hex(),
                 "parsed_raw_utf16le_hex": observed["raw_utf16le_hex"],
                 "converted_utf8_hex": name(entry).hex(), "size": count,
-                "mtime": mtime(entry), "crc32": checksum, "sha256": digest.hexdigest()})
+                "mtime": mtime(entry), "crc32": checksum, "sha256": digest.hexdigest(),
+                "payload_hex":payload.hex()})
         if len(records) != len(names):
             raise ValueError("missing occurrence")
     finally:
@@ -380,6 +384,37 @@ class DecoderTrial(unittest.TestCase):
         self.assertLessEqual(len(diagnostic), IPC_LIMIT)
         return p.returncode, data, diagnostic, timed_out
 
+    def accept_result(self, mode, code, data, diagnostic, timed_out):
+        # Parent derives fixed expectations without trusting worker claims.
+        expected = [(n,b,t,"stream") for n,b,t in zip(NAMES,PAYLOADS,TIMES)]
+        pins = None
+        if mode.startswith("external-"):
+            names = ("a.txt","b.txt","unicode-\U0001f600.txt")
+            if mode=="external-encoded":
+                names = tuple("common-"*16+n for n in names)
+            expected = [(n,b,t,"stream") for n,b,t in zip(names,PAYLOADS,TIMES)]
+            if mode=="external-empty":
+                expected = [("empty-dir",b"",1600000004,"directory"),
+                            ("empty.txt",b"",1600000003,"empty_file")]+expected
+            # Fixed independently produced positive fixture pins from CI
+            # 49001849608; encrypted fixture uses random salt, never accepted.
+            positive = {
+                "external-solid":("9ab905a0dfced83999ebe2a6f69cd034634c3df77255e032d94558498f87b140","cf255b822ebeabc1ff11fd62b2da8d8d7449e3008c20213fda9f5e6477312436",206,1),
+                "external-non-solid":("570fd23ee0b7985adad0c5698a40176aa4027339e54be96af02244d0a181cd3e","f3bb4040f1abd01e8a3a7f5081d857b4316393eb5a3b4c6066ed7574a42de103",244,1),
+                "external-multipart":("9ab905a0dfced83999ebe2a6f69cd034634c3df77255e032d94558498f87b140","cf259e692651d3cfeb61b57b47ab35e9e36ff7abe58f13ae28fa571178369ee1",206,4),
+                "external-encoded":("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a","a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1),
+                "external-empty":("3d2e4fd2fdb6f4b6e03509e55fcf855328938ce156792a5a5b72b545f9e06b4a","497009cc2489c77be5d7e0489e9dad7f8fadb368d7e3f5261ea7923baf237034",286,1)}
+            pins = positive.get(mode)
+        else:
+            raw = fixture(mode!="non-solid")
+            if mode=="encoded":
+                from test_sevenzip_header import encoded
+                raw=encoded(raw)
+            parts = [raw[:9],raw[9:32],raw[32:40],raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
+            manifest=claims(parts,multipart=len(parts)>1)
+            pins=(hashlib.sha256(raw).hexdigest(),hashlib.sha256(manifest).hexdigest(),len(raw),len(parts))
+        return validate_result(mode,code,data,diagnostic,timed_out,expected,pins)
+
     def run_worker(self, mode, expect=True):
         code, data, diagnostic, timed_out = self.launch_worker(mode)
         self.assertFalse(timed_out)
@@ -389,8 +424,7 @@ class DecoderTrial(unittest.TestCase):
             self.assertIn(b"ValueError", diagnostic)
             return
         self.assertEqual(code, 0, diagnostic)
-        result = json.loads(data)
-        self.assertTrue(result["seccomp_filter_loaded"])
+        result = self.accept_result(mode,code,data,diagnostic,timed_out)
         self.assertEqual(len(result["records"]), 3)
         self.assertEqual(result["output_payload_bytes"], 131)
         if mode == "disk-multipart":
@@ -446,8 +480,7 @@ class DecoderTrial(unittest.TestCase):
         code, data, diagnostic, timed_out = self.launch_worker(mode, timeout=15)
         self.assertFalse(timed_out)
         self.assertEqual(code, 0, diagnostic)
-        result = json.loads(data)
-        self.assertTrue(result["seccomp_filter_loaded"])
+        result = self.accept_result(mode,code,data,diagnostic,timed_out)
         if encoded:
             self.assertEqual(result["header_kind"], "encoded_header")
         if rejected:
@@ -463,6 +496,44 @@ class DecoderTrial(unittest.TestCase):
         if mode == "external-multipart":
             self.assertGreater(result["volume_count"], 1)
         print("7Z_EXTERNAL "+json.dumps(result, sort_keys=True), flush=True)
+
+    def test_parent_accepts_only_bound_complete_results(self):
+        code,data,err,timeout=self.launch_worker("solid")
+        result=self.accept_result("solid",code,data,err,timeout)
+        self.assertEqual(result["records"][0]["sha256"],hashlib.sha256(PAYLOADS[0]).hexdigest())
+        for bad_code,bad_err,bad_timeout in ((1,b"",False),(0,b"unexpected",False),(0,b"",True)):
+            with self.assertRaises(ValueError):
+                self.accept_result("solid",bad_code,data,bad_err,bad_timeout)
+        for invalid in (b"",b'{"partial":',b" "*65537,
+                        data.replace(b'"mode": "solid"',b'"mode":"solid","mode":"solid"',1),
+                        data.replace(b'"mode": "solid"',b'"mode": NaN',1), data+b"{}"):
+            with self.assertRaises(ValueError):
+                self.accept_result("solid",0,invalid,b"",False)
+
+    def test_parent_rejects_false_identity_and_payload(self):
+        code,data,err,timeout=self.launch_worker("solid")
+        self.accept_result("solid",code,data,err,timeout)
+        for path,value in [
+                (("mode",),"non-solid"),(("archive_sha256",),"0"*64),
+                (("manifest_sha256",),"0"*64),(("volume_count",),2),
+                (("output_payload_bytes",),130),(("records",),[]),
+                (("records",0,"ordinal"),True),(("records",0,"payload_hex"),"42"*41),
+                (("records",0,"sha256"),"0"*64),(("records",0,"crc32"),0),
+                (("records",0,"kind"),"directory"),(("records",0,"parsed_raw_utf16le_hex"),"00"),
+                (("records",0,"mtime"),0),(("cursor","read_bytes"),262145),
+                (("cursor","budget_exhausted"),True),(("seccomp_filter_loaded",),1),
+                (("records",0,"size"),41.0),(("input_bytes",),-1)]:
+            altered=json.loads(data)
+            target=altered
+            for part in path[:-1]:
+                target=target[part]
+            target[path[-1]]=value
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                self.accept_result("solid",0,json.dumps(altered).encode(),b"",False)
+        altered=json.loads(data)
+        altered["records"][0],altered["records"][1]=altered["records"][1],altered["records"][0]
+        with self.assertRaises(ValueError):
+            self.accept_result("solid",0,json.dumps(altered).encode(),b"",False)
 
     def test_external_solid(self):
         self.run_external("external-solid")
