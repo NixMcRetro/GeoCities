@@ -53,3 +53,7 @@ All subsequent milestones are open.
 ## Phase 2 checkpoint – 13th December 2026
 
 [Legacy script-level migration audit](LEGACY-AUDIT.md) and [benchmark plan](BENCHMARK-PLAN.md) recorded. Next: extract and adjudicate individual curated historical rules, implement deterministic synthetic benchmark corpus, and validate the first two storage candidates. No real archive data or machine changes. PR #1 diverged from main (README changed independently); reconcile on a review branch before any approved merge.
+
+### Historical rule registry checkpoint
+
+[Evidence registry](HISTORICAL-RULES.md) implemented and source readback verified: 1,993 physical lines from ten pinned scripts. All review-only. Next: typed non-destructive candidate policy with per-rule evidence and synthetic acceptance tests; implement deterministic corpus and benchmark loose objects vs SQLite BLOBs. Semantic adjudication remains open. No real-data or host access.
