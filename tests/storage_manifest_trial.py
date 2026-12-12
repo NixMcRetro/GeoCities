@@ -4,6 +4,7 @@ No real archive ingestion, authentication, immutable storage or HTTP replay.
 """
 from dataclasses import asdict, dataclass
 import re
+import os
 
 from storage_capture_time_trial import CaptureIndex, MAX_EVIDENCE
 from storage_resource_time_trial import ResourceTrial
@@ -141,14 +142,18 @@ class ManifestTrial:
                 for m in self.records()]
 
 
-def stage(root, backend, trial, expected_sha256):
+def stage(root, backend, trial, expected_sha256, *, stop=None):
     """Parent-known synthetic rows only, fresh namespace, no commit marker."""
+    if stop not in (None, 'partial', 'payload'):
+        raise ValueError('Unknown synthetic interruption')
     data = trial.manifest()
     trial.verify(data, expected_sha256)
     if backend not in BACKENDS or root.exists():
         raise ValueError("Fresh synthetic stage required")
     root.mkdir()
-    compare(root/"payload", backend, trial.payload_rows())
+    compare(root/"payload", backend, trial.payload_rows(), interrupt_partial=stop=="partial")
+    if stop=="payload":
+        os._exit(71)
     create(root/"temporal", list(trial.index.rows.values()))
     put(root/"manifest.json", data)
     sync_dir(root)
