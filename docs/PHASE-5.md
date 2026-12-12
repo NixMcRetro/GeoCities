@@ -22,3 +22,11 @@ Hard cap 64 MiB stream bytes, 10,000 members; defaults 8 MiB/member and 32 MiB a
 No real archive, hardware, SSD or service access without explicit approval. Do not run legacy scripts or archived web code. Rebuild v5 is independent comparison only; no final backend selected.
 
 Follow-up interoperability fixture uses Python's standard-library USTAR writer with a split name/prefix, non-UTF-8 byte, duplicate members, directory and block padding. Another test proves invalid manifest pin, absent archive SHA-256, missing archive ID and excessive claimed size are rejected before a source read. Two additional tests; CI pending.
+
+## Verified Phase 5A
+
+Initial commit 32ea9d67dc237cc225e89a7b59f67a5438001343: [CI 48987257920](https://github.com/NixMcRetro/GeoCities/actions/runs/48987257920), 78 tests in 151.398 s. Final commit 0dc54708f02b0c86973f92b9881216edb0152618: [CI 48987337763](https://github.com/NixMcRetro/GeoCities/actions/runs/48987337763), 80 tests in 97.331 s. Both actual Ubuntu 26.04 job logs inspected, OK.
+
+## Phase 5B - bounded compressed USTAR
+
+Shared strict USTAR parser now accepts either exact uncompressed size or bounded unknown expanded size. New standard-library gzip, bzip2 and XZ single-stream adapter checks exact compressed manifest size and SHA-256 (optional MD5), decoder integrity/EOF and full expanded USTAR end/padding before returning any inventory. Expanded SHA-256 is an observation, not a publisher claim. Member offsets refer to expanded bytes, not seekable compressed locations. Reject concatenated compressed streams, trailing bytes (including XZ stream padding), truncated/corrupt streams, malformed TAR and nonzero/unaligned expanded padding. No intermediate file, no output publication, no callbacks. Independent 64 MiB maximum compressed and expanded sizes, 64 KiB maximum read/decode requests, 64 MiB XZ decoder memory limit; existing member and payload caps retained. One extra byte may be probed at EOF/expanded cap. No claim of total process RSS or CPU-time bound, no real dialect compatibility. Restart from beginning on failure. Seven new synthetic tests, CI pending. Next ZIP, nesting, multipart/solid 7z and derived publication; no hardware or original-data access.

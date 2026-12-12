@@ -59,3 +59,7 @@ Phase 4D verified in actual job log: 63 tests in 46.744 seconds, [CI 48985726752
 ## Phase 5A activation and implementation - 13th December 2026
 
 Phase 4E initial 69 tests / 85.860 s and final 70 tests / 95.429 s verified in actual Ubuntu 26.04 logs, [final run 48986646972](https://github.com/NixMcRetro/GeoCities/actions/runs/48986646972) on 9e0f21da8c13ad025482cb743ab4be26e8660d03. Phase 5A adds strict sequential USTAR inventory bound to an expected SHA-256 and exact manifest. Read [Phase 5](PHASE-5.md) for limits and remaining gates. New CI not yet verified. No extraction, real-data use, host access or backend selection. Keep draft PR unmerged. Next: inspect CI, then compressed TAR and ZIP synthetic adapters; retain separate Phase 4 limitations.
+
+## Phase 5B implementation - 13th December 2026
+
+Phase 5A final 80 tests / 97.331 s verified on 0dc54708f02b0c86973f92b9881216edb0152618 ([CI 48987337763](https://github.com/NixMcRetro/GeoCities/actions/runs/48987337763)); initial 78 tests / 151.398 s also verified. Phase 5B adds bounded single-stream gzip/bzip2/XZ USTAR inventory with independent compressed/expanded caps and full compressed fixity. See [Phase 5](PHASE-5.md). New tests require actual CI verification. Next ZIP and nested/multipart adapters; no real source, host, backend selection or merge authorised.

@@ -61,6 +61,22 @@ class _Reader:
                 raise ValueError("Nonzero padding or trailing archive data")
             n -= k
 
+    def zero_tail(self):
+        """Drain unknown-length expanded TAR padding within the hard cap."""
+        while True:
+            n = min(CHUNK, self.size-self.offset+1)
+            data = self.stream.read(n)
+            if type(data) is not bytes or len(data)>n:
+                raise ValueError("Invalid binary stream")
+            if not data:
+                break
+            if len(data)>self.size-self.offset or any(data):
+                raise ValueError("Expanded byte limit or nonzero TAR trailing data")
+            self.offset += len(data)
+            self.sha.update(data)
+        if self.offset % BLOCK:
+            raise ValueError("Unaligned TAR trailing data")
+
     def finish(self, sha256, md5):
         if self.offset != self.size or self.stream.read(1) != b"":
             raise ValueError("Stream differs from expected size")
@@ -98,13 +114,30 @@ def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
     if v["sha256"] is None or size < 2*BLOCK or size % BLOCK or size > max_stream_bytes:
         raise ValueError("Expected SHA-256 and bounded block-aligned TAR size")
     reader = _Reader(stream, size, v["md5"] is not None)
+    records, payload = _members(reader, max_members, max_member_bytes, max_payload_bytes,
+                                exact_size=True)
+    reader.finish(v["sha256"], v["md5"])
+    return {"version":1, "format":"ustar", "manifest_sha256":manifest_sha256,
+            "archive_id":archive_id, "collection_id":parsed["claims"]["collection_id"],
+            "dataset_role":parsed["claims"]["dataset_role"],
+            "volume_path_b64":v["path_b64"], "archive_sha256":v["sha256"],
+            "stream_bytes":reader.offset, "payload_bytes":payload,
+            "member_count":len(records), "members":records,
+            "expected_stream_fixity_matched":True, "provenance_verified":False,
+            "extracted":False}
+
+
+def _members(reader, max_members, max_member_bytes, max_payload_bytes, *, exact_size):
     records, payload = [], 0
     while True:
         offset = reader.offset
         h = reader.exact(BLOCK)
         if not any(h):
             reader.zeroes(BLOCK)
-            reader.zeroes(size-reader.offset)
+            if exact_size:
+                reader.zeroes(reader.size-reader.offset)
+            else:
+                reader.zero_tail()
             break
         if len(records) >= max_members:
             raise ValueError("Member count exceeds budget")
@@ -132,7 +165,7 @@ def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
             raise ValueError("Expanded payload exceeds budget")
         # Reserve payload, padding and mandatory end blocks before reading.
         pad = (-n) % BLOCK
-        if n+pad+2*BLOCK > size-reader.offset:
+        if n+pad+2*BLOCK > reader.size-reader.offset:
             raise ValueError("Truncated USTAR member")
         digest = hashlib.sha256()
         remaining = n
@@ -148,12 +181,4 @@ def inventory_ustar(manifest, stream, *, manifest_sha256, archive_id,
                         "type":"directory" if is_dir else "file",
                         "size":n, "mtime_seconds":mtime,
                         "sha256":None if is_dir else digest.hexdigest()})
-    reader.finish(v["sha256"], v["md5"])
-    return {"version":1, "format":"ustar", "manifest_sha256":manifest_sha256,
-            "archive_id":archive_id, "collection_id":parsed["claims"]["collection_id"],
-            "dataset_role":parsed["claims"]["dataset_role"],
-            "volume_path_b64":v["path_b64"], "archive_sha256":v["sha256"],
-            "stream_bytes":reader.offset, "payload_bytes":payload,
-            "member_count":len(records), "members":records,
-            "expected_stream_fixity_matched":True, "provenance_verified":False,
-            "extracted":False}
+    return records, payload
