@@ -7,7 +7,10 @@ repository is software only, not a public archive mirror.
 
 ## Preservation contract
 
-Keep original compressed collections immutable. Preserve original member path
+Keep original compressed collections immutable. Original captures, subject to
+fixity and provenance verification, are the production source of truth.
+Rebuild v5 is an independent historical comparison dataset only, never a
+production base or automatic fallback. See [Phase 4](PHASE-4.md). Preserve original member path
 bytes (including case and non-UTF-8 names), collection identifiers, timestamps,
 links, archive offsets/member identities, and distinct variants. A source
 manifest records published checksums separately from locally computed SHA-256;

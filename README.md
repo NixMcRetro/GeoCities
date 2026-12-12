@@ -88,6 +88,10 @@ The generator is capped at 10,000 occurrences and 64 MiB aggregate payloads.
 It uses disposable temporary workspaces only. Do not extrapolate CI timings
 or storage ratios to the real collection or N100.
 
+## Phase 4 - source-first reconstruction
+
+See [Phase 4](docs/PHASE-4.md) for the synthetic-only source discovery and per-volume fixity pilot. Original collections are authoritative subject to verification; Rebuild v5 is historical comparison only. No real-data execution or backend selection is authorised.
+
 ## Roadmap and review
 
 See [docs/ROADMAP.md](docs/ROADMAP.md). Develop on a separate branch and

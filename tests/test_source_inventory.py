@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from geocities_rebuild.source_inventory import discover, raw_key, verify_volume
+from geocities_rebuild.source_inventory import discover, raw_key, verify_volume, reconcile_expected
 
 class SourceInventoryTests(unittest.TestCase):
     def setUp(self):
@@ -81,3 +81,27 @@ class SourceInventoryTests(unittest.TestCase):
         with self.assertRaises(OSError):
             discover(alias)
         self.assertEqual(verify_volume(alias, b"file")["status"], "unverified")
+
+
+    def test_newline_volume_and_duplicate_number_spelling(self):
+        self.put(b"new\nline.7z.001")
+        self.put(b"new\nline.7z.0001")
+        group = discover(self.root)["groups"][0]
+        self.assertEqual(group["stem_b64"], raw_key(b"new\nline.7z"))
+        self.assertEqual(group["numbers"], [1, 1])
+        self.assertFalse(group["contiguous_from_start"])
+
+    def test_expected_set_reconciliation(self):
+        self.put(b"archive.7z.001")
+        self.put(b"extra.zip")
+        os.symlink("archive.7z.001", self.root/"archive.7z.002")
+        result = reconcile_expected(discover(self.root),
+                                    [b"archive.7z.001", b"archive.7z.002", b"archive.7z.003"])
+        self.assertEqual(result["present"], [raw_key(b"archive.7z.001")])
+        self.assertEqual(result["wrong_type"], [raw_key(b"archive.7z.002")])
+        self.assertEqual(result["missing"], [raw_key(b"archive.7z.003")])
+        self.assertEqual(result["extra_files"], [raw_key(b"extra.zip")])
+        self.assertFalse(result["provenance_verified"])
+        for expected in ([], [b"same", b"same"], [b"../escape"]):
+            with self.assertRaises(ValueError):
+                reconcile_expected(discover(self.root), expected)

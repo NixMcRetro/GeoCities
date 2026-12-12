@@ -80,3 +80,11 @@ Four synthetic profiles and append-only packed-object comparison added;
 original member identity and original host spelling separate from replay keys.
 Full historical rule review, bounded SQLite shards, WARC, conventional ext4,
 true transient-space high-water and native N100 measurements remain open.
+
+## Phase 4 - original-source-first reconstruction
+
+[Source discovery and verification pilot](PHASE-4.md). Original collections
+are authoritative subject to integrity and provenance verification. Rebuild v5
+is historical comparison only. Complete expected-volume manifests, durable
+checkpoints and bounded format-specific ingestion before production storage
+selection or any approved real-data trial.

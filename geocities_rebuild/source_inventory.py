@@ -10,7 +10,7 @@ MAX_ENTRIES = 20000
 CHUNK = 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-PART = re.compile(rb"(.+\.(?:7z|tar))\.([0-9]{3,})$")
+PART = re.compile(rb"(.+\.(?:7z|tar))\.([0-9]{3,})$", re.DOTALL)
 
 def raw_key(path):
     return base64.b64encode(path).decode("ascii")
@@ -126,10 +126,13 @@ def verify_volume(root, path, *, size=None, sha256=None, md5=None,
                     new = os.open(part, DIR_FLAGS, dir_fd=fd)
                     os.close(fd)
                     fd = new
+                observed = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+                if not stat.S_ISREG(observed.st_mode):
+                    raise ValueError("Not a regular file")
                 filefd = os.open(parts[-1], FILE_FLAGS, dir_fd=fd)
                 with os.fdopen(filefd, "rb") as stream:
                     before = os.fstat(stream.fileno())
-                    if not stat.S_ISREG(before.st_mode):
+                    if not stat.S_ISREG(before.st_mode) or signature(observed) != signature(before):
                         raise ValueError("Not a regular file")
                     if before.st_size > byte_limit:
                         raise ValueError("Volume exceeds explicit byte budget")
@@ -164,3 +167,38 @@ def verify_volume(root, path, *, size=None, sha256=None, md5=None,
     status = ("mismatch" if not matches else "sha256_match" if sha256 else
               "legacy_md5_match" if md5 else "observed_only")
     return dict(result, status=status, size=total, sha256=actual_sha, md5=actual_md5)
+
+
+def reconcile_expected(inventory, expected_paths):
+    """Compare one explicitly supplied expected file set with observed files.
+
+    The caller supplies the scope; this does not infer the final part number
+    or authenticate a publisher manifest. All paths are raw relative bytes.
+    """
+    expected = set()
+    for path in expected_paths:
+        components(path)
+        key = raw_key(path)
+        if key in expected:
+            raise ValueError("Duplicate expected path")
+        if len(expected) >= MAX_ENTRIES:
+            raise ValueError("Expected set exceeds pilot cap")
+        expected.add(key)
+    if not expected:
+        raise ValueError("Expected set cannot be empty")
+    observed = {}
+    for row in inventory["entries"]:
+        key = row["path_b64"]
+        if key in observed:
+            raise ValueError("Duplicate observed path")
+        observed[key] = row["type"]
+    files = {key for key, kind in observed.items() if kind == "file"}
+    return {
+        "missing": sorted(expected - observed.keys()),
+        "wrong_type": sorted(key for key in expected & observed.keys()
+                             if observed[key] != "file"),
+        "extra_files": sorted(files - expected),
+        "present": sorted(expected & files),
+        "scope": "supplied_expected_set_only",
+        "provenance_verified": False,
+    }
