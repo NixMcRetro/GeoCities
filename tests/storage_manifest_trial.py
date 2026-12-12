@@ -102,7 +102,8 @@ class ManifestTrial:
                 sha256=row.digest, time_evidence=[asdict(e) for e in row.evidence],
                 time_state=time_state, time_bounds=[v.isoformat() if v else None for v in bounds] if bounds else None,
                 response=asdict(self.resource.responses[i]),
-                provenance=asdict(source), cohort_state=state, cohort_key=cohort))
+                provenance=dict(asdict(source), cohorts=[asdict(c) for c in source.cohorts]),
+                cohort_state=state, cohort_key=list(cohort) if cohort else None))
         return result
 
     def manifest(self):
