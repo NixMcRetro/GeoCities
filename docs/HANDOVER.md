@@ -51,3 +51,7 @@ as proof of publisher authenticity. No approved real-data or host trial.
 See [Phase 4](PHASE-4.md) for exact implementation state and limitations. Update
 this file and relevant technical docs at meaningful checkpoints rather than
 duplicating private handovers.
+
+## Phase 4E implementation checkpoint - 13th December 2026
+
+Phase 4D verified in actual job log: 63 tests in 46.744 seconds, [CI 48985726752](https://github.com/NixMcRetro/GeoCities/actions/runs/48985726752). Phase 4E adds reviewed conversion and bounded latest-observation batch ledger; see [Phase 4](PHASE-4.md) for scope, limits and remaining gaps. CI for new implementation must be inspected. Next: strengthen audit persistence and ledger accounting/recovery as needed, then synthetic streaming adapters. No real data or hardware, no backend selection, PR remains draft.
