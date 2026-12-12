@@ -29,3 +29,9 @@ Next synthetic work: bounded descriptor-window identity model, replacement/trunc
 - [Linux fs-verity](https://docs.kernel.org/filesystems/fsverity.html)
 
 No original archives, production storage, hardware, services, privileges or protected branches changed. No deployment or live enforcement claimed.
+
+## Geo8 - Synthetic fs-verity and Descriptor Window Trial - 13th December 2026 AEDT
+
+Added test-only Linux x86-64 UAPI fs-verity enable/measure experiment on freshly created, exclusive synthetic files in a private disposable test directory. No original source input, no mount, filesystem feature enablement, privilege or host configuration. Each synthetic file is capped at 1 MiB and the ordered set at eight volumes. After sealing, full streamed SHA-256 is checked against independently known fixture bytes; verity measurement is separately pinned. A one-descriptor-per-read window verifies ordinal, device, inode, length and verity digest before and after each read, rejects reordered or aliased pin sets, and latches failure; 64 reopens, 64 KiB/request and 2 MiB total logical read cap. No decoder integration, source manifest binding, durable directory identity or production scale claim. The caller is a trusted synthetic test supervisor, not an adversarial Python caller.
+
+Four additional tests: simulated identity/order/budget and replacement/digest rejection; actual unsealed-file refusal; optional live kernel fs-verity synthetic enable, verified read and write-open denial. If the filesystem or permissions do not support verity, the live test is explicitly skipped with errno, not treated as successful enforcement. No fallback to an unsealed file. The fs-verity experiment does not prove cgroup or scratch quota support. CI pending (181 tests expected including any explicit skip). See [Linux fs-verity UAPI](https://docs.kernel.org/filesystems/fsverity.html) and [containment design](KERNEL-CONTAINMENT.md). No production selection or Phase 5F activation.
