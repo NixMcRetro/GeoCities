@@ -160,3 +160,25 @@ Restart activation head `79fdfa1f02f56d023f0c0eaf93866e6aaf727bf9`, [CI 49009011
 New test-only containment contract and read-only conventional cgroup mount observation. Six tests model strict prerequisites, terminal rejection, cumulative CPU/deadline, resource events, monotonic counters, empty group/reaping and parent output validation. The diagnostic checks mount type, read-only flag and visible controllers, never writes cgroups or infers delegation from visibility. Live launch unconditionally refuses; model acceptance is not kernel enforcement. CI pending (177 expected). Existing synthetic decoder path unchanged.
 
 See [Kernel containment and snapshot design](KERNEL-CONTAINMENT.md) for the proposed delegated boundary, scratch capacity, immutable sources and acceptance tests. No host changes, originals, production dependency/backend choice, or merge authorised. Phase 5E remains active.
+
+## Geo8 Verification and Exact LZMA1 Consumption Investigation - 13th December 2026 AEDT
+
+Verified containment model implementation `2c625b4cad1995a27657ec336e6beb591f92b5db`: [Ubuntu 26.04 CI 49009633642](https://github.com/NixMcRetro/GeoCities/actions/runs/49009633642), actual job 150745386844, **177 tests in 100.312 s, OK**. All six new model/diagnostic tests passed. Actual probe: v2 conventional mount present; cpu, memory, pids visible (no required controllers missing); mount_readonly=true; live_verified=false. Thus no writable delegated group was demonstrated in existing container, no live enforcement or scratch quota exercised. No attempt to change runner privileges/mounts/cgroups.
+
+Separate snapshot trial `f54b5d3fb069dd7dc57a713654425f6fd3b864e9`, [CI 49009907616](https://github.com/NixMcRetro/GeoCities/actions/runs/49009907616), compilation and pinned generator setup passed; fixture results still pending at this checkpoint. 181 tests expected including any explicit unavailable skip. Do not claim fs-verity positive until actual log inspected.
+
+Preliminary exact-consumption research: [liblzma LZMA1EXT options](https://www.tukaani.org/xz/liblzma-api/structlzma__options__lzma.html) and [raw-buffer API](https://tukaani.org/xz/liblzma-api/filter_8h.html) expose known expanded size, optional end marker, and input/output positions. [7-Zip SDK LZMA API](https://github.com/ip7z/7zip/blob/main/DOC/lzma.txt) also exposes consumed input and finish status; compare later. Executed standalone synthetic C diagnostic (source preserved in tests/lzma1ext_probe.c; not an automated CI test) in disposable x86-64 Debian 13 environment using already available cc and liblzma 5.8.1, no installation or download. 44-byte known payload, 4 KiB dictionary, fixed 256-byte buffers, same library generated and decoded fixtures. Compiled with cc -std=c11 -Wall -Wextra -Werror and -llzma.
+
+| Case | Return | Input consumed/available | Output/expected | Accepted by complete check |
+| --- | --- | --- | --- | --- |
+| No EOS exact | 0 | 50/50 | 44/44 | Yes |
+| No EOS appended byte | 0 | 50/51 | 44/44 | No |
+| No EOS truncated | 9 | 0/49 | 0/44 | No |
+| No EOS wrong expected size | 0 | 49/50 | 43/43 | No |
+| EOS allowed exact | 0 | 55/55 | 44/44 | Yes |
+| EOS appended byte | 0 | 55/56 | 44/44 | No |
+| EOS forbidden | 9 | 0/55 | 0/44 | No |
+
+This shows return success alone does not establish complete packed consumption; compare exact input extent, expected decoded length, independently known CRC/digest and finish semantics. Failure positions are not consumption evidence. No assertion of canonical termination or all-stream correctness. Next validate exact Ubuntu package/version/security/licence, use independently generated pinned 7zz encoded-header fixture and repinned appended/truncated cases, impose existing dictionary/output caps and integrate only after independent compatibility evidence. Do not introduce native ABI bindings or relax existing seccomp in production prematurely.
+
+Remaining gates: actual delegated kernel controls, scratch byte/inode quota including unlinked files, immutable volume set/manifest binding and production descriptor lifetime, exact non-EOS consumption on independent fixtures. For the test-only snapshot trial, harden reopened special-file handling (nonblocking open before regular-file validation) and narrow unavailable classification to enable-time failures; no publication until all relevant gates pass. Durable staging and backend comparisons remain planned; Phase 5F not activated. No originals, protected branches, hardware, privileges, services or merge authorised.
