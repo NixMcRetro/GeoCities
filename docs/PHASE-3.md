@@ -108,3 +108,30 @@ usage, not an exhaustive temporary-space high-water. No native ext4 or N100
 measurement, WARC, sharding, or production resolver yet. Run a profile via
 `python3 -m geocities_rebuild.storage_benchmark --profile mixed-media`.
 CI results must be inspected before performance claims.
+
+## Verified extended results - 13th December 2026
+
+Tested commit 92bbfd7a8cb5bc701480b2583d33a87a55bbf29a; [Ubuntu 26.04 CI run 48981626455](https://github.com/NixMcRetro/GeoCities/actions/runs/48981626455) passed 24 tests in 48.148 s. Python 3.14.4, SQLite 3.46.1, Linux 7.0.0-1018-aws. All 12 combinations passed full fixity and interrupted-process recovery; each verified 250 committed occurrences before resume. Manifest digests match within each profile. Full raw diagnostic JSON remains in the CI log.
+
+| Profile | Backend | Allocated B | Logical B | Inodes | Ingest s | Exact p50 us | Payload p50 us | Sampled DB+journal B |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| collision-heavy | loose | 29339648 | 21875584 | 3592 | 1.707 | 170.15 | 16.00 | 4087808 |
+| collision-heavy | blob | 22568960 | 22564864 | 2 | 0.207 | 169.41 | 10.11 | 22933504 |
+| collision-heavy | packed | 21901312 | 21891968 | 3 | 0.805 | 174.74 | 30.97 | 4104192 |
+| mostly-unique | loose | 72871936 | 54522880 | 9259 | 3.838 | 7.84 | 12.05 | 5656576 |
+| mostly-unique | blob | 56385536 | 56377344 | 2 | 0.233 | 7.40 | 7.13 | 56385536 |
+| mostly-unique | packed | 54579200 | 54563840 | 3 | 1.635 | 8.07 | 25.19 | 5693440 |
+| tiny | loose | 26349568 | 6796800 | 5259 | 2.213 | 7.40 | 11.44 | 4816896 |
+| tiny | blob | 7168000 | 7163904 | 2 | 0.137 | 7.07 | 6.13 | 7168000 |
+| tiny | packed | 6815744 | 6809088 | 3 | 0.777 | 7.85 | 15.88 | 4829184 |
+| mixed-media | loose | 62476288 | 47317120 | 7759 | 3.228 | 7.71 | 11.91 | 5206016 |
+| mixed-media | blob | 48951296 | 48947200 | 2 | 0.245 | 7.44 | 6.98 | 48951296 |
+| mixed-media | packed | 47362048 | 47349888 | 3 | 1.393 | 8.32 | 22.81 | 5242880 |
+
+Profile manifest digests and payloads:
+- collision-heavy: 54481664 occurrence bytes, 18160512 unique bytes; 110d39b6548016a4230e56a67d00f437e8d2297d6a85d728922b56063ef70429.
+- mostly-unique: 54528000 occurrence bytes, 49075200 unique bytes; 8259564e768a906ea81a75682b7a8b110a70dfb3c6a7c21badcc1c860d53864a.
+- tiny: 3968000 occurrence bytes, 1984000 unique bytes; f00e9430414f48034e40415b80845573f001ade95708e5b2a68217fff885ece5.
+- mixed-media: 56153600 occurrence bytes, 42115200 unique bytes; 8a150190f347fc48c818de847d6d4b3e59fedf8a96671996f1b01316b12893d0.
+
+Packed recovery unreferenced tail bytes: collision-heavy 54656; mostly-unique 54656; tiny 4032; mixed-media 30080. Packed storage used the least allocated bytes in all four profiles; BLOB was fastest for ingestion and warm random payload reads. These are single-run container observations, not native ext4 or N100 measurements. The packed implementation opens and syncs per object; no optimisation claims. Repeated crashes could accumulate unreferenced pack bytes; safe reclamation is unresolved. No backend selected. True temporary-space high-water, repeat trials, bounded shards, WARC, ext4, historical alias adjudication and all real-data gates remain open.
