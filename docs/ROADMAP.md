@@ -92,3 +92,7 @@ selection or any approved real-data trial.
 ## Phase 5A - synthetic streaming
 
 [Phase 5](PHASE-5.md) begins with bounded sequential USTAR inventory bound to pinned manifest/volume SHA-256, retaining raw headers and occurrences. No extraction or backend commitment. Compressed TAR, ZIP, nesting, multipart/solid 7z, durable derived publication and storage comparisons remain next. Verify CI and preserve the original-data/hardware gate.
+
+## Phase 5E - identity and resource containment checkpoint
+
+[Decoder gate](7Z-DECODER-GATE.md) records actual identity/containment CI results and an independent 7zz generator trial. First independent trial exposed three failures; correction CI is pending at authoring. Keep encoded-header dialect support, empty entries, explicit rejection, aggregate resource containment and snapshot requirements open. [Architecture](ARCHITECTURE.md) records the proposed production boundary and Phase 5F atomic publication contract. Do not activate Phase 5F until relevant gates pass. No backend, real-data or hardware approval.
