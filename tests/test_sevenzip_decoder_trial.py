@@ -69,7 +69,7 @@ def fixture(solid, bad_crc=False):
     return envelope(b"".join(packed), h)
 
 
-def decode(cursor, metadata, lib):
+def decode(cursor, metadata, lib, names=NAMES, payloads=PAYLOADS, times=TIMES):
     """Converted names are observations, never authoritative raw metadata."""
     P, I, S, Q = C.c_void_p, C.c_int, C.c_size_t, C.c_int64
     READ = C.CFUNCTYPE(C.c_ssize_t, P, P, C.POINTER(P))
@@ -137,17 +137,17 @@ def decode(cursor, metadata, lib):
                 break
             check(status)
             ordinal = len(records)
-            if ordinal >= len(NAMES) or filetype(entry) != 0o100000 or encrypted(entry):
+            if ordinal >= len(names) or filetype(entry) != 0o100000 or encrypted(entry):
                 raise ValueError("unexpected member")
-            expected = PAYLOADS[ordinal]
+            expected = payloads[ordinal]
             observed = metadata["members"][ordinal]
             if (not observed["valid_utf16"] or observed["kind"]!="stream" or
-                    observed["raw_utf16le_hex"]!=NAMES[ordinal].encode("utf-16le").hex() or
+                    observed["raw_utf16le_hex"]!=names[ordinal].encode("utf-16le").hex() or
                     observed["size"]!=len(expected) or observed["crc32"]!=zlib.crc32(expected) or
-                    observed["mtime_filetime"]!=(TIMES[ordinal]+11644473600)*10000000):
+                    observed["mtime_filetime"]!=(times[ordinal]+11644473600)*10000000):
                 raise ValueError("Independent header metadata mismatch")
-            if (name(entry) != NAMES[ordinal].encode("utf-8") or
-                    size(entry) != len(expected) or mtime(entry) != TIMES[ordinal] or ns(entry)):
+            if (name(entry) != names[ordinal].encode("utf-8") or
+                    size(entry) != len(expected) or mtime(entry) != times[ordinal] or ns(entry)):
                 raise ValueError("unexpected converted identity or metadata")
             digest, checksum, count = hashlib.sha256(), 0, 0
             while True:
@@ -167,11 +167,11 @@ def decode(cursor, metadata, lib):
                     or checksum != zlib.crc32(expected)):
                 raise ValueError("independent payload mismatch")
             records.append({"ordinal": ordinal, "fixture_raw_utf16le_hex":
-                NAMES[ordinal].encode("utf-16le").hex(),
+                names[ordinal].encode("utf-16le").hex(),
                 "parsed_raw_utf16le_hex": observed["raw_utf16le_hex"],
                 "converted_utf8_hex": name(entry).hex(), "size": count,
                 "mtime": mtime(entry), "crc32": checksum, "sha256": digest.hexdigest()})
-        if len(records) != len(NAMES):
+        if len(records) != len(names):
             raise ValueError("missing occurrence")
     finally:
         close_status = free(a)
@@ -237,15 +237,24 @@ def worker(mode):
             os.write(1, b'{"partial":')
             os._exit(71)
         raise ValueError("Unknown probe")
-    raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
-    if mode == "bad-packed":
-        # Independently repin the corrupted archive; valid outer metadata
-        # must not be mistaken for verified compressed member data.
-        raw = raw[:32] + b"\x03" + raw[33:]
-    if mode == "encoded":
-        from test_sevenzip_header import encoded
-        raw = encoded(raw)
-    parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
+    oracle = None
+    names, payloads, times = NAMES, PAYLOADS, TIMES
+    if mode.startswith("external-"):
+        from sevenzip_external_fixture import generate
+        parts, oracle = generate(mode)
+        raw = b"".join(parts)  # Only the independently generated tiny fixture.
+        names = tuple(r["name"] for r in oracle)
+        payloads = tuple(r["payload"] for r in oracle)
+        times = tuple(r["time"] for r in oracle)
+    else:
+        raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
+        if mode == "bad-packed":
+            # Repin corrupt data: intact outer header is not member fixity.
+            raw = raw[:32] + b"\x03" + raw[33:]
+        if mode == "encoded":
+            from test_sevenzip_header import encoded
+            raw = encoded(raw)
+        parts = [raw[:9], raw[9:32], raw[32:40], raw[40:]] if mode in ("multipart","disk-multipart") else [raw]
     manifest = claims(parts, multipart=len(parts)>1)
     volumes = json.loads(manifest)["archives"][0]["volumes"]
     mapping = {v["path_b64"]: b for v,b in zip(volumes, parts)}
@@ -274,8 +283,27 @@ def worker(mode):
         with cursor:
             install_filter()
             start = time.monotonic()
-            metadata = read_header_identity(cursor,report)
-            version, records = decode(cursor,metadata,lib)
+            try:
+                metadata = read_header_identity(cursor,report)
+            except ValueError as exc:
+                # Known strict-subset exclusions, not silently accepted data.
+                if mode not in ("external-encoded", "external-encrypted", "external-unsupported"):
+                    raise
+                if str(exc) not in ("Unsupported coder", "One coder per folder required",
+                                     "Unexpected or unsupported 7z property", "7z number exceeds budget"):
+                    raise
+                print(json.dumps({"mode":mode, "compatibility_rejected":str(exc),
+                    "header_kind":report["next_header"]["kind_hint"],
+                    "archive_sha256":report["logical_sha256"],
+                    "oracle_payload_sha256":[r["sha256"] for r in oracle],
+                    "volume_count":len(parts), "seccomp_filter_loaded":True}))
+                return
+            if mode in ("external-encrypted", "external-unsupported"):
+                raise ValueError("Unsupported fixture unexpectedly accepted")
+            version, records = decode(cursor,metadata,lib,names,payloads,times)
+            if oracle is not None:
+                if [r["sha256"] for r in records] != [r["sha256"] for r in oracle]:
+                    raise ValueError("Independent 7zz/libarchive comparison mismatch")
             if mode == "disk-multipart":
                 snapshot_rechecked = cursor.verify_snapshot() == report["snapshot_identity"]
                 if not snapshot_rechecked:
@@ -287,7 +315,9 @@ def worker(mode):
         "cpu_seconds": usage.ru_utime+usage.ru_stime, "decode_seconds": time.monotonic()-start,
         "output_payload_bytes": sum(r["size"] for r in records),
         "scratch_allocated_bytes": scratch_allocated, "snapshot_rechecked": snapshot_rechecked,
-        "seccomp_filter_loaded": True}))
+        "seccomp_filter_loaded": True, "solid": metadata["solid"],
+        "header_kind": report["next_header"]["kind_hint"], "volume_count": len(parts),
+        "external_oracle_matched": oracle is not None}))
 
 
 class DecoderTrial(unittest.TestCase):
@@ -307,6 +337,8 @@ class DecoderTrial(unittest.TestCase):
         # Parent owns scratch and IPC; no reliance on child cleanup.
         env = {"PATH": "", "PYTHONPATH": os.getcwd(),
                "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
+        if "GEOCITIES_7ZZ" in os.environ:
+            env["GEOCITIES_7ZZ"] = os.environ["GEOCITIES_7ZZ"]
         timed_out = False
         with tempfile.TemporaryDirectory() as root:
             env["TMPDIR"] = root
@@ -392,6 +424,47 @@ class DecoderTrial(unittest.TestCase):
         # A fresh worker, with its own budgets and scratch, must still succeed.
         self.run_worker("solid")
 
+    def run_external(self, mode, *, rejected=False, encoded=False):
+        if not os.environ.get("GEOCITIES_7ZZ"):
+            if os.environ.get("GEOCITIES_REQUIRE_7ZZ") == "1":
+                self.fail("Required independent generator absent")
+            self.skipTest("optional pinned 7zz oracle unavailable")
+        code, data, diagnostic, timed_out = self.launch_worker(mode, timeout=15)
+        self.assertFalse(timed_out)
+        self.assertEqual(code, 0, diagnostic)
+        result = json.loads(data)
+        self.assertTrue(result["seccomp_filter_loaded"])
+        if encoded:
+            self.assertEqual(result["header_kind"], "encoded_header")
+        if rejected or "compatibility_rejected" in result:
+            self.assertIn("compatibility_rejected", result)
+            self.assertEqual(len(result["oracle_payload_sha256"]), 3)
+        else:
+            self.assertTrue(result["external_oracle_matched"])
+            self.assertEqual(result["output_payload_bytes"], 131)
+            self.assertEqual(result["solid"], mode != "external-non-solid")
+        if mode == "external-multipart":
+            self.assertGreater(result["volume_count"], 1)
+        print("7Z_EXTERNAL "+json.dumps(result, sort_keys=True), flush=True)
+
+    def test_external_solid(self):
+        self.run_external("external-solid")
+
+    def test_external_non_solid(self):
+        self.run_external("external-non-solid")
+
+    def test_external_multipart(self):
+        self.run_external("external-multipart")
+
+    def test_external_encoded_header(self):
+        self.run_external("external-encoded", encoded=True)
+
+    def test_external_encrypted_rejected(self):
+        self.run_external("external-encrypted", rejected=True, encoded=True)
+
+    def test_external_unsupported_codec_rejected(self):
+        self.run_external("external-unsupported", rejected=True)
+
     def test_solid(self):
         self.run_worker("solid")
 
@@ -419,6 +492,8 @@ class DecoderTrial(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
-            "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash"):
+            "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash",
+            "external-solid", "external-non-solid", "external-multipart", "external-encoded",
+            "external-encrypted", "external-unsupported"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])
