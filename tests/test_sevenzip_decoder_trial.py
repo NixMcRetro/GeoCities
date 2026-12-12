@@ -186,6 +186,10 @@ def worker(mode):
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
     locale.setlocale(locale.LC_ALL, "C.UTF-8")
     raw = fixture(mode != "non-solid", bad_crc=mode == "bad-crc")
+    if mode == "bad-packed":
+        # Independently repin the corrupted archive; valid outer metadata
+        # must not be mistaken for verified compressed member data.
+        raw = raw[:32] + b"\x03" + raw[33:]
     if mode == "encoded":
         from test_sevenzip_header import encoded
         raw = encoded(raw)
@@ -285,11 +289,14 @@ class DecoderTrial(unittest.TestCase):
     def test_bad_crc(self):
         self.run_worker("bad-crc", False)
 
+    def test_corrupt_packed_data(self):
+        self.run_worker("bad-packed", False)
+
     def test_read_budget(self):
         self.run_worker("read-cap", False)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "read-cap"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap"):
         raise SystemExit("synthetic mode required")
     worker(sys.argv[1])

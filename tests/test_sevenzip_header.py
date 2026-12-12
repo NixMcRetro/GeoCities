@@ -1,4 +1,7 @@
+import copy
 import hashlib
+import os
+from contextlib import ExitStack
 import json
 import lzma
 import struct
@@ -9,6 +12,8 @@ from geocities_rebuild.sevenzip_header import read_header_identity
 from geocities_rebuild.sevenzip_virtual import open_virtual_7z
 from test_sevenzip_preflight import claims,envelope
 from test_sevenzip_decoder_trial import fixture,number,NAMES,PAYLOADS,TIMES
+from geocities_rebuild.sevenzip_disk import open_disk_virtual_7z
+import tempfile
 
 
 def split(raw):
@@ -102,3 +107,86 @@ class HeaderTests(unittest.TestCase):
             inspect(envelope(p,h.replace(b"\x21\x21\x01\x00",b"\x21\x22\x01\x00")))
         with self.assertRaises(ValueError):
             inspect(envelope(header=b"\x01\x05\x01\x10\x01\x80\x00\x00"))
+
+class ReportBindingTests(unittest.TestCase):
+    def open(self, raw, manifest=None, **opts):
+        manifest = claims([raw], multipart=False) if manifest is None else manifest
+        key = json.loads(manifest)["archives"][0]["volumes"][0]["path_b64"]
+        return open_virtual_7z(manifest, {key: raw},
+            manifest_sha256=hashlib.sha256(manifest).hexdigest(), archive_id="a", **opts)
+
+    def test_swapped_report_same_header_different_packed_bytes(self):
+        raw = fixture(True)
+        packed, header = split(raw)
+        changed = envelope(bytes([packed[0]^1])+packed[1:], header)
+        a, ra = self.open(raw)
+        b, rb = self.open(changed)
+        with a, b:
+            self.assertEqual(ra["next_header"], rb["next_header"])
+            self.assertNotEqual(ra["logical_sha256"], rb["logical_sha256"])
+            before = a.usage()
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                read_header_identity(a, rb)
+            self.assertEqual(a.usage(), before)
+            self.assertEqual(read_header_identity(a, ra)["archive_sha256"], ra["logical_sha256"])
+
+    def test_same_bytes_different_manifest_rejected(self):
+        raw = fixture(True)
+        obj = json.loads(claims([raw], multipart=False))
+        obj["collection_id"] = "another"
+        a, ra = self.open(raw)
+        b, rb = self.open(raw, json.dumps(obj).encode())
+        with a, b:
+            self.assertEqual(ra["logical_sha256"], rb["logical_sha256"])
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                read_header_identity(a, rb)
+            self.assertEqual(a.usage()["operations"], 0)
+
+    def test_nested_report_mutations_and_cumulative_work(self):
+        cursor, report = self.open(fixture(True))
+        with cursor:
+            clean = copy.deepcopy(report)
+            report["volumes"][0]["sha256"] = "0"*64
+            for bad in (report, clean | {"logical_sha256": "0"*64},
+                        clean | {"archive_id": "other"}, clean | {"extra": True},
+                        clean | {"next_header": {}}, None):
+                with self.assertRaises(ValueError):
+                    read_header_identity(cursor, bad)
+                self.assertEqual(cursor.usage()["operations"], 0)
+            result = read_header_identity(cursor, clean)
+            first = cursor.usage()
+            self.assertEqual(result["preflight_report_sha256"], cursor.report_sha256)
+            self.assertEqual(result["dataset_role"], "original")
+            self.assertEqual(read_header_identity(cursor, clean), result)
+            self.assertEqual(cursor.usage()["read_bytes"], 2*first["read_bytes"])
+            self.assertEqual(cursor.usage()["operations"], 2*first["operations"])
+
+    def test_disk_snapshot_report_binding(self):
+        raw = fixture(True)
+        manifest = claims([raw], multipart=False)
+        key = json.loads(manifest)["archives"][0]["volumes"][0]["path_b64"]
+        opts = dict(manifest_sha256=hashlib.sha256(manifest).hexdigest(), archive_id="a")
+        with tempfile.TemporaryDirectory() as root, ExitStack() as stack:
+            pairs = []
+            for i in range(2):
+                path = os.path.join(root, str(i))
+                with open(path, "wb") as stream:
+                    stream.write(raw)
+                fd = os.open(path, os.O_RDONLY)
+                stack.callback(os.close, fd)
+                cursor, report = open_disk_virtual_7z(manifest, {key: fd}, **opts)
+                stack.enter_context(cursor)
+                pairs.append((cursor, report))
+            a, ra = pairs[0]
+            _, rb = pairs[1]
+            self.assertNotEqual(ra["snapshot_identity"], rb["snapshot_identity"])
+            clean = copy.deepcopy(ra)
+            ra["snapshot_key"]["volumes"][0]["block_sha256"][0] = "0"*64
+            before = a.usage()
+            for bad in (ra, rb):
+                with self.assertRaisesRegex(ValueError, "identity mismatch"):
+                    read_header_identity(a, bad)
+                self.assertEqual(a.usage(), before)
+            result = read_header_identity(a, clean)
+            self.assertEqual(result["snapshot_identity"], clean["snapshot_identity"])
+            self.assertEqual(a.verify_snapshot(), clean["snapshot_identity"])

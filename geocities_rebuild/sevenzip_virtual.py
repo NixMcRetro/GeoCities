@@ -1,6 +1,8 @@
 """Bounded seek access to verified immutable synthetic 7z volume bytes."""
 from bisect import bisect_right
 import io
+import hashlib
+import json
 
 from .source_manifest import parse_manifest, _id
 from .sevenzip_preflight import preflight_7z, MAX_VOLUMES, MAX_HEADER
@@ -12,7 +14,9 @@ MAX_OPERATIONS = 100000
 
 class _Virtual:
     """Private cursor over immutable bytes; no filesystem or decoder."""
-    def __init__(self, parts, offsets, total, read_limit, operation_limit):
+    def __init__(self, parts, offsets, total, read_limit, operation_limit, report):
+        # Store immutable canonical bytes, not a reference to the caller's report.
+        self._report_bytes = self._canonical_report(report)
         self._parts = tuple(parts)
         self._offsets = tuple(offsets)
         self._total = total
@@ -25,6 +29,31 @@ class _Virtual:
         self._seeks = 0
         self._failed = False
         self._closed = False
+
+    @staticmethod
+    def _canonical_report(report):
+        if type(report) is not dict:
+            raise ValueError("Preflight report must be a dictionary")
+        try:
+            return json.dumps(report, sort_keys=True, separators=(",", ":"),
+                              allow_nan=False).encode("ascii")
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise ValueError("Invalid preflight report") from exc
+
+    def _bound_report(self, report):
+        """Validate complete report content before any reads; return detached data.
+
+        Equal JSON content is acceptable (including an independently copied
+        report for identical pinned bytes). Not an adversarial Python sandbox.
+        """
+        self._active()
+        if self._canonical_report(report) != self._report_bytes:
+            raise ValueError("Cursor/preflight report identity mismatch")
+        return json.loads(self._report_bytes)
+
+    @property
+    def report_sha256(self):
+        return hashlib.sha256(self._report_bytes).hexdigest()
 
     @property
     def closed(self):
@@ -148,5 +177,5 @@ def open_virtual_7z(manifest, parts, *, manifest_sha256, archive_id,
             s.close()
     offsets = [v["logical_offset"] for v in report["volumes"]]
     cursor = _Virtual([snapshot[v["path_b64"]] for v in volumes],offsets,total,
-                      max_read_bytes,max_operations)
+                      max_read_bytes,max_operations,report)
     return cursor,report

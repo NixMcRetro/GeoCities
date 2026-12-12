@@ -77,6 +77,9 @@ def preflight_7z(manifest, streams, *, manifest_sha256, archive_id,
     if archive is None or archive["format"] not in ("7z","7z-volume"):
         raise ValueError("Expected 7z archive claim")
     volumes = sorted(archive["volumes"],key=lambda v:v["ordinal"])
+    synthetic = {e["id"] for e in parsed["claims"]["evidence"] if e["kind"]=="synthetic"}
+    if archive["evidence_id"] not in synthetic or any(v["evidence_id"] not in synthetic for v in volumes):
+        raise ValueError("Only synthetic evidence claims permitted")
     total = sum(v["size"] for v in volumes)
     if (len(volumes)>max_volumes or not 32<=total<=max_input_bytes or
             any(v["sha256"] is None or v["size"]==0 for v in volumes)):

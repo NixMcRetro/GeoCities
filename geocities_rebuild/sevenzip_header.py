@@ -10,7 +10,7 @@ import struct
 import zlib
 
 from .tar_stream import CHUNK, _limit
-from .sevenzip_virtual import open_virtual_7z
+from .sevenzip_virtual import _Virtual
 
 MAX_HEADER = 4*1024*1024
 MAX_DICTIONARY = 8*1024*1024
@@ -271,11 +271,16 @@ def read_header_identity(cursor,report,*,max_header_bytes=MAX_HEADER,
                          max_payload_bytes=MAX_PAYLOAD):
     """Read from a verified cursor/report pair from the existing preflight.
 
-    Caller must keep pair together; this is not a standalone authenticity
-    check. No archive-supplied names are opened or used for extraction.
+    Require a verified cursor and its complete bound preflight identity before
+    reading. Use a detached internal report, not caller-owned mutable metadata.
+    This is not a publisher authenticity check or an in-process sandbox.
+    No archive-supplied names are opened or used for extraction.
     """
     _limit(max_header_bytes,MAX_HEADER,1)
     _limit(max_payload_bytes,MAX_PAYLOAD,1)
+    if not isinstance(cursor, _Virtual):
+        raise ValueError("Verified 7z cursor required")
+    report = cursor._bound_report(report)
     next_header = report["next_header"]
     offset,n = next_header["offset"],next_header["size"]
     if not 0<n<=max_header_bytes:
@@ -339,6 +344,10 @@ def read_header_identity(cursor,report,*,max_header_bytes=MAX_HEADER,
     cursor.seek(0)
     return {"manifest_sha256":report["manifest_sha256"],
             "archive_sha256":report["logical_sha256"],"encoded":encoded,
+            "archive_id":report["archive_id"],"collection_id":report["collection_id"],
+            "dataset_role":report["dataset_role"],
+            "preflight_report_sha256":cursor.report_sha256,
+            "snapshot_identity":report.get("snapshot_identity"),
             "header_sha256":hashlib.sha256(plain).hexdigest(),
             "solid":any(f["substream_count"]>1 for f in folders),
             "folders":folders,"members":records,

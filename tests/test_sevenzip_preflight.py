@@ -123,3 +123,15 @@ class SevenZipTests(unittest.TestCase):
             self.scan([raw],max_next_header_bytes=100)
         with self.assertRaises(ValueError):
             self.scan([raw,b""])
+
+    def test_non_synthetic_claim_rejected_before_read(self):
+        class NoRead:
+            def read(self, n):
+                raise AssertionError("Non-synthetic claim must not read")
+        raw = envelope()
+        obj = json.loads(claims([raw]))
+        obj["evidence"][0]["kind"] = "publisher-metadata"
+        manifest = json.dumps(obj).encode()
+        key = obj["archives"][0]["volumes"][0]["path_b64"]
+        with self.assertRaisesRegex(ValueError, "synthetic"):
+            self.scan([raw], manifest=manifest, streams={key: NoRead()})

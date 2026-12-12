@@ -94,8 +94,8 @@ class _Part:
 
 class _DiskVirtual(_Virtual):
     def __init__(self,parts,offsets,total,read_limit,operation_limit,
-                 physical_limit,physical_ops,snapshot_identity):
-        super().__init__(parts,offsets,total,read_limit,operation_limit)
+                 physical_limit,physical_ops,snapshot_identity,report):
+        super().__init__(parts,offsets,total,read_limit,operation_limit,report)
         self._physical_limit = physical_limit
         self._physical_ops = physical_ops
         self._physical_bytes = 0
@@ -231,12 +231,13 @@ def open_disk_virtual_7z(manifest,fds,*,manifest_sha256,archive_id,
         key = {"version":1,"manifest_sha256":manifest_sha256,
                "archive_id":archive_id,"block_bytes":CHUNK,"volumes":records}
         identity = hashlib.sha256(json.dumps(key,sort_keys=True,separators=(",",":")).encode()).hexdigest()
-        cursor = _DiskVirtual(parts,[v["logical_offset"] for v in report["volumes"]],
-                    total,max_read_bytes,max_operations,max_physical_bytes,
-                    max_physical_calls,identity)
-        return cursor, report | {"snapshot_identity":identity,
+        report = report | {"snapshot_identity":identity,
              "snapshot_key":key,"filesystem_snapshot_verified":False,
              "preflight_bytes":total,"preflight_eof_probes":len(parts)}
+        cursor = _DiskVirtual(parts,[v["logical_offset"] for v in report["volumes"]],
+                    total,max_read_bytes,max_operations,max_physical_bytes,
+                    max_physical_calls,identity,report)
+        return cursor, report
     except BaseException:
         for part in parts:
             part.close()
