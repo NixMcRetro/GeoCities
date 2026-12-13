@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 import tempfile
 import unittest
@@ -34,7 +35,7 @@ class StorageComparisonTests(unittest.TestCase):
                     bad=root/(backend+"-bad")
                     compare(bad,backend,rows)
                     if backend=="sqlite-shards":
-                        with sqlite3.connect(bad/"shard-1.sqlite") as con:
+                        with closing(sqlite3.connect(bad/"shard-1.sqlite")) as con, con:
                             con.execute("UPDATE occurrences SET payload=? WHERE ordinal=1",(b"x"*31,))
                     elif backend in ("packed","warc"):
                         index=json.loads((bad/"index.json").read_bytes())

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 
@@ -51,7 +52,7 @@ class PersistentCaptureTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 create(root,rows)
             # Semantically valid SQLite mutation must fail the independent pin.
-            with sqlite3.connect(root/"captures.sqlite") as con:
+            with closing(sqlite3.connect(root/"captures.sqlite")) as con, con:
                 con.execute("UPDATE captures SET start=? WHERE ordinal=1",(LATE,))
             with self.assertRaises(ValueError):
                 with verified_open(root,rows):

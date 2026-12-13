@@ -1,6 +1,7 @@
 """Exact synthetic historical URL identity index; not an HTTP parser or server."""
 import json
 import sqlite3
+from contextlib import closing
 import time
 
 from storage_comparison_trial import BACKENDS, canonical, compare, put, sync_dir, usage
@@ -62,13 +63,12 @@ def index_trial(root, kind, rows, queries):
             grouped.setdefault(k.decode("ascii"), []).append(i)
         put(root / "urls.json", canonical(grouped))
     else:
-        with sqlite3.connect(root / "urls.sqlite") as con:
+        with closing(sqlite3.connect(root / "urls.sqlite")) as con, con:
             con.execute("PRAGMA journal_mode=DELETE")
             con.execute("PRAGMA synchronous=FULL")
             con.execute("CREATE TABLE urls (key BLOB NOT NULL, ordinal INTEGER NOT NULL, "
                         "PRIMARY KEY(key, ordinal)) WITHOUT ROWID")
             con.executemany("INSERT INTO urls VALUES (?,?)", pairs)
-        con.close()
     sync_dir(root)
     sync_dir(root.parent)
     write_ns = time.monotonic_ns() - t

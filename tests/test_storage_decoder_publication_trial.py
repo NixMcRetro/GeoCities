@@ -1,5 +1,4 @@
 import json
-import time
 import os
 import tempfile
 import unittest
@@ -184,3 +183,52 @@ class DecoderPublicationTests(unittest.TestCase):
             prepare(recovery,"packed","attempt-b",mode,pins,other_outcome,other_budget)
             self.assertTrue(commit(recovery,"packed","attempt-b",mode,pins))
             self.assertEqual(inspect(recovery,"packed",mode,pins)["attempt"],"attempt-b")
+
+    def test_persistent_cross_job_candidate_substitution_and_recovery(self):
+        # Identical source/occurrence/storage identity, distinct actual parent
+        # jobs. A complete coherent candidate from another job is not the
+        # original attempt, even if every candidate-controlled pin is updated.
+        mode="solid"
+        pins,outcome,budget=self.launch(mode)
+        other_pins,other_outcome,other_budget=self.launch(mode)
+        self.assertEqual(pins,other_pins)
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                with self.subTest(backend=backend):
+                    root=Path(tmp)/backend
+                    root.mkdir()
+                    first=prepare(root,backend,"attempt-a",mode,pins,outcome,budget)
+                    second=prepare(root,backend,"attempt-b",mode,pins,other_outcome,other_budget)
+                    self.assertEqual(first,second)
+                    a=root/"attempt-a"; b=root/"attempt-b"
+                    expected=(root/"attempt-a.budget-pin").read_bytes()
+                    other=(root/"attempt-b.budget-pin").read_bytes()
+                    self.assertNotEqual(expected,other)
+                    self.assertNotEqual(json.loads((a/"budget.json").read_bytes())["job_id"],
+                                        json.loads((b/"budget.json").read_bytes())["job_id"])
+                    # Retain original artifacts outside the rejected candidate,
+                    # rather than deleting them or silently repairing its identity.
+                    retained=root/"retained-a"; retained.mkdir()
+                    for name in ("decoder.json","diagnostic","status.json","budget.json","receipt.json"):
+                        (a/name).rename(retained/name)
+                        (a/name).write_bytes((b/name).read_bytes())
+                    self.assertEqual((root/"attempt-a.budget-pin").read_bytes(),expected)
+                    with self.assertRaises(ValueError):
+                        candidate(root,backend,"attempt-a",mode,pins)
+                    with self.assertRaises(ValueError):
+                        commit(root,backend,"attempt-a",mode,pins)
+                    self.assertIsNone(inspect(root,backend,mode,pins))
+                    self.assertTrue(commit(root,backend,"attempt-b",mode,pins))
+                    winner=inspect(root,backend,mode,pins)
+                    self.assertEqual(winner["attempt"],"attempt-b")
+                    self.assertEqual(winner["resource_budget_sha256"],other.decode("ascii"))
+                    self.assertEqual(sha((retained/"budget.json").read_bytes()),expected.decode("ascii"))
+                    # A repinned marker cannot turn the rejected candidate into
+                    # the original parent-approved attempt.
+                    forged=dict(winner,attempt="attempt-a")
+                    marker_path=root/"commit.json"
+                    marker_path.rename(root/"retained-winner.json")
+                    marker_path.write_bytes(canonical(forged))
+                    with self.assertRaises(ValueError):
+                        inspect(root,backend,mode,pins)
+                    self.assertTrue((root/"attempt-b"/"receipt.json").is_file())
