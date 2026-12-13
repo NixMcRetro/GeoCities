@@ -29,7 +29,7 @@ class DecoderPublicationTests(unittest.TestCase):
         return worker.prepared_pins,outcome,worker.job_budget
 
     def test_actual_decoder_output_all_four_backends(self):
-        for mode in ("solid","external-encoded"):
+        for mode in ("solid","disk-multipart","external-encoded"):
             pins,outcome,budget=self.launch(mode)
             with tempfile.TemporaryDirectory() as tmp:
                 for backend in BACKENDS:
@@ -44,7 +44,15 @@ class DecoderPublicationTests(unittest.TestCase):
                         self.assertEqual(record["ipc_sha256"],sha(outcome[1]))
                         with verified_open(root/"attempt-a"/"stage-a"/"temporal",t,pin) as reader:
                             self.assertIsNotNone(reader)
-                        if mode=="solid":
+                        if mode=="disk-multipart":
+                            receipt=json.loads((root/"attempt-a"/"receipt.json").read_bytes())
+                            self.assertIs(receipt["snapshot_rechecked"],True)
+                            self.assertEqual(receipt["volume_count"],4)
+                            self.assertEqual(receipt["source_manifest_sha256"],pins[1])
+                            accounting=json.loads((root/"attempt-a"/"budget.json").read_bytes())
+                            self.assertGreater(accounting["accounting"]["scratch_bytes"],0)
+                            self.assertEqual(accounting["identity"]["volume_count"],4)
+                        if mode in ("solid","disk-multipart"):
                             self.assertEqual(t.index.timeline(t.index.rows[0].url).unknown,(0,1))
                             self.assertNotEqual(t.index.rows[0].digest,t.index.rows[1].digest)
                         self.assertTrue(all(r.status is None for r in t.resource.responses.values()))
@@ -232,3 +240,33 @@ class DecoderPublicationTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         inspect(root,backend,mode,pins)
                     self.assertTrue((root/"attempt-b"/"receipt.json").is_file())
+
+    def test_same_archive_different_volume_manifest_rejected(self):
+        # These fixtures deliberately contain the same logical compressed bytes,
+        # but four distinct source-volume extents versus one. Source identity
+        # cannot be reduced to the concatenated archive SHA-256.
+        single,one_outcome,one_budget=self.launch("solid")
+        split,split_outcome,split_budget=self.launch("disk-multipart")
+        self.assertEqual(single[0],split[0])
+        self.assertEqual(single[2],split[2])
+        self.assertNotEqual(single[1],split[1])
+        self.assertEqual((single[3],split[3]),(1,4))
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                with self.subTest(backend=backend):
+                    root=Path(tmp)/backend
+                    root.mkdir()
+                    with self.assertRaises(ValueError):
+                        prepare(root,backend,"attempt-a","disk-multipart",
+                                single,split_outcome,split_budget)
+                    self.assertEqual((root/"attempt-a"/"decoder.json").read_bytes(),split_outcome[1])
+                    self.assertIsNone(inspect(root,backend,"disk-multipart",split))
+                    prepare(root,backend,"attempt-b","disk-multipart",
+                            split,split_outcome,split_budget)
+                    self.assertTrue(commit(root,backend,"attempt-b","disk-multipart",split))
+                    published=inspect(root,backend,"disk-multipart",split)
+                    self.assertEqual(published["source_manifest_sha256"],split[1])
+                    self.assertEqual(published["archive_sha256"],single[0])
+                    with self.assertRaises(ValueError):
+                        inspect(root,backend,"disk-multipart",single)
+                    self.assertTrue((root/"attempt-a"/"status.json").is_file())

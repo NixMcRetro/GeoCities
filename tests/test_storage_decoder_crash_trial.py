@@ -70,15 +70,29 @@ class DecoderCrashTests(unittest.TestCase):
                         visible=phase in ("linked","synced")
                         before=inspect(root,backend,MODE,pins)
                         self.assertEqual(before is not None,visible)
-                        if phase in ("retained","partial","payload"):
+                        if phase in ("retained","budget","budget-pin","receipt","partial","payload"):
                             with self.assertRaises(ValueError):
                                 candidate(root,backend,"attempt-a",MODE,pins)
+                        stage=root/"attempt-a"
+                        self.assertEqual((stage/"budget.json").exists(),phase!="retained")
+                        self.assertEqual((root/"attempt-a.budget-pin").exists(),phase not in ("retained","budget"))
+                        self.assertEqual((stage/"receipt.json").exists(),phase not in ("retained","budget","budget-pin"))
+                        # Retained evidence must not change during recovery, even
+                        # when the first attempt was incomplete and never published.
+                        retained={p:p.read_bytes() for p in (
+                            stage/"decoder.json",stage/"status.json",stage/"diagnostic",
+                            stage/"budget.json",root/"attempt-a.budget-pin",stage/"receipt.json") if p.exists()}
                         self.assertEqual(self.finish(self.start(root,backend,"attempt-b","complete")),
                                          (73 if visible else 0,b"",b""))
                         self.assertEqual(inspect(root,backend,MODE,pins)["attempt"],
                                          "attempt-a" if visible else "attempt-b")
                         self.assertTrue((root/"attempt-a"/"decoder.json").is_file())
                         self.assertTrue((root/"attempt-b"/"receipt.json").is_file())
+                        for path,data in retained.items():
+                            self.assertEqual(path.read_bytes(),data)
+                        if (root/"attempt-a.budget-pin").exists():
+                            self.assertNotEqual((root/"attempt-a.budget-pin").read_bytes(),
+                                                (root/"attempt-b.budget-pin").read_bytes())
                         if visible:
                             self.assertEqual(inspect(root,backend,MODE,pins),before)
         print("DECODER_PUBLICATION_EXIT_BOUNDARIES "+str(len(BACKENDS)*len(BOUNDARIES)),flush=True)

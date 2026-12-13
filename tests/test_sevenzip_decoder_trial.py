@@ -497,7 +497,7 @@ class DecoderTrial(unittest.TestCase):
             for fd,part in zip(fds,parts if fds else ()):
                 self.assertEqual(os.pread(fd,len(part)+1,0),part)
         self.assertFalse(os.path.exists(root),"Parent-owned scratch leaked")
-        if mode in ("solid","external-encoded"):
+        if mode in ("solid","disk-multipart","external-encoded"):
             observe_budget(self.job_budget,mode,self.prepared_pins,result)
         return result
 

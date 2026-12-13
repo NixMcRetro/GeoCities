@@ -15,9 +15,9 @@ from sevenzip_budget_record import CAP as BUDGET_CAP, for_publication, validate 
 VERSION="synthetic-decoder-publication-v2"
 FORMAT="normalised-cohort-v1"
 ATTEMPTS=("attempt-a","attempt-b")
-PREPARE_BOUNDARIES=("retained","partial","payload","staged")
+PREPARE_BOUNDARIES=("retained","budget","budget-pin","receipt","partial","payload","staged")
 COMMIT_BOUNDARIES=("prepared","linked","synced")
-MODES=("solid","external-encoded")
+MODES=("solid","disk-multipart","external-encoded")
 EXTERNAL_PINS=("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
                "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1)
 
@@ -81,7 +81,8 @@ def derive(mode,pins,ipc,diagnostic,status,budget_pin):
         storage_manifest_sha256=pin,decoder_ipc_sha256=sha(ipc),
         resource_budget_sha256=budget_pin,
         records=[{k:v for k,v in r.items() if k!="payload_hex"} for r in result["records"]],
-        native_exact_header=result["native_exact_header"]))
+        native_exact_header=result["native_exact_header"],
+        snapshot_rechecked=result["snapshot_rechecked"]))
     return actual,expected,pin,receipt
 
 
@@ -111,11 +112,25 @@ def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None,crash=False):
     budget_pin=sha(budget_data)
     actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status,budget_pin)
     put(attempt/"budget.json",budget_data)
+    sync_dir(attempt)
+    if stop=="budget":
+        if crash:
+            os._exit(71)
+        raise RuntimeError("Synthetic interruption after budget record")
     # Separate parent-owned pin, not derived from the candidate or its marker.
     # This is a trusted synthetic namespace, not tamper-proof external storage.
     put(root/(name+".budget-pin"),budget_pin.encode("ascii"))
     sync_dir(root)
+    if stop=="budget-pin":
+        if crash:
+            os._exit(71)
+        raise RuntimeError("Synthetic interruption after independent budget pin")
     put(attempt/"receipt.json",receipt)
+    sync_dir(attempt)
+    if stop=="receipt":
+        if crash:
+            os._exit(71)
+        raise RuntimeError("Synthetic interruption after receipt")
     normalised.stage(attempt/"stage-a",backend,actual,pin,compact_index=True,
                      stop=stop if stop in ("partial","payload") else None)
     sync_dir(attempt)
