@@ -265,3 +265,14 @@ def contained_preflight(operation, backend, data, anchor, budget_data, mode, pin
     validate(data, anchor, budget_data, mode, pins, outcome)
     require_live_containment()
     raise RuntimeError("No contained publication implementation")
+
+
+def contained_retained_preflight(operation, backend, root, anchor, mode, pins):
+    """Reopen parent-owned synthetic evidence, then refuse all live publication."""
+    from sevenzip_containment_retention import reopen
+    from sevenzip_containment_model import require_live_containment
+    if operation not in ("prepare", "commit", "inspect") or backend not in BACKENDS:
+        raise ValueError("Invalid contained publication operation")
+    reopen(root, anchor, mode, pins)
+    require_live_containment()
+    raise RuntimeError("No contained publication implementation")
