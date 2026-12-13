@@ -12,7 +12,7 @@ from sevenzip_parent_validation import validate_result,POSITIVE,MAX_IPC
 from sevenzip_job_budget import JobBudget
 from sevenzip_budget_record import CAP as BUDGET_CAP, for_publication, validate as validate_budget
 
-VERSION="synthetic-decoder-publication-v2"
+VERSION="synthetic-decoder-publication-v3"
 FORMAT="normalised-cohort-v1"
 ATTEMPTS=("attempt-a","attempt-b")
 PREPARE_BOUNDARIES=("retained","budget","budget-pin","receipt","partial","payload","staged")
