@@ -15,20 +15,41 @@ ROOT="http://synthetic.invalid/Area/1234/"
 AT="2001-06-01T12:00:00Z"
 
 
-def fixture_claims(pins):
-    """Independent fixed test oracle; explicitly not actual historical facts."""
-    return canonical(dict(schema="synthetic-decoder-capture-claims-v1",
-        archive_sha256=pins[0],source_manifest_sha256=pins[1],
-        records=[dict(ordinal=i,raw_name_hex=n.encode("utf-16le").hex(),
-            payload_sha256=sha(p),url=ROOT+n,capture=AT,status=200,
-            locator="synthetic:fixture-capture:"+str(i))
-            for i,(n,p) in enumerate(zip(RECON_NAMES,RECON_PAYLOADS))]))
+PROFILES=("complete","missing","unknown-capture","unknown-response","conflict")
 
 
-def reopen(root,backend,pins,*,publication_pin,claims,claims_pin):
+def fixture_claims(pins,profile="complete"):
+    """Fixed independent test oracle, not actual historical facts.
+
+    The trusted caller selects the expected evidence profile, never the
+    candidate. Complete profile retains its original canonical v1 bytes.
+    """
+    if type(profile) is not str or profile not in PROFILES:
+        raise ValueError("Unknown independent evidence profile")
+    records=[dict(ordinal=i,raw_name_hex=n.encode("utf-16le").hex(),
+        payload_sha256=sha(p),url=ROOT+n,capture=AT,status=200,
+        locator="synthetic:fixture-capture:"+str(i))
+        for i,(n,p) in enumerate(zip(RECON_NAMES,RECON_PAYLOADS))]
+    result=dict(schema="synthetic-decoder-capture-claims-v1",
+        archive_sha256=pins[0],source_manifest_sha256=pins[1],records=records)
+    if profile!="complete":
+        result.update(schema="synthetic-decoder-capture-claims-v2",profile=profile)
+        if profile=="missing":
+            records.pop(2)  # No URL, time, response or cohort claim for member 2.
+        elif profile=="unknown-capture":
+            records[2].update(capture=None,status=None)
+        elif profile=="unknown-response":
+            records[2].update(status=None)
+        elif profile=="conflict":
+            records[2].update(second_capture="2001-06-01T12:01:00Z",
+                second_locator="synthetic:fixture-conflicting-capture:2")
+    return canonical(result)
+
+
+def reopen(root,backend,pins,*,publication_pin,claims,claims_pin,profile="complete"):
     # Parent-known expected bytes, not candidate-supplied evidence.
     if (type(claims) is not bytes or len(claims)>8192 or sha(claims)!=claims_pin
-            or claims!=fixture_claims(pins)):
+            or claims!=fixture_claims(pins,profile)):
         raise ValueError("Independent capture claims mismatch")
     published=inspect(root,backend,MODE,pins)
     if published is None or sha(canonical(published))!=publication_pin:
@@ -46,19 +67,34 @@ def reopen(root,backend,pins,*,publication_pin,claims,claims_pin):
             or storage_pin!=published["storage"]["manifest_sha256"]):
         raise ValueError("Publication receipt mismatch")
     rows=[]; responses=[]; sources=[]
-    for c in json.loads(claims)["records"]:
-        i=c["ordinal"]
-        row=actual.index.rows[i]
-        if row.raw_name_hex!=c["raw_name_hex"] or row.digest!=c["payload_sha256"]:
-            raise ValueError("Claim occurrence mismatch")
-        rows.append(replace(row,url=c["url"],evidence=(Evidence("capture",c["capture"],
-            "synthetic:independent-fixture-capture",c["locator"],"second"),)))
-        responses.append(Response(i,c["status"]))
-        # Bind both independently pinned inputs into the manifest's provenance.
-        sources.append(replace(actual.sources[i],locator="synthetic:publication:"+publication_pin+
-            ":claims:"+claims_pin+":member:"+str(i),
-            cohorts=(CohortClaim("synthetic:fixture-crawl","fixed-crawl",c["locator"],
-                                 "explicit synthetic same-crawl fixture"),)))
+    by_ordinal={c["ordinal"]:c for c in json.loads(claims)["records"]}
+    # Iterate decoded occurrences, not claims: absence is not permission to
+    # drop payloads or derive a historical URL from an archive member name.
+    for i,row in sorted(actual.index.rows.items()):
+        c=by_ordinal.get(i)
+        cohorts=()
+        locator="synthetic:publication:"+publication_pin+":claims:"+claims_pin+":member:"+str(i)
+        if c is None:
+            rows.append(row)  # Keep the original synthetic member locator URL.
+            responses.append(actual.resource.responses[i])
+            locator+=":unmapped"
+        else:
+            if row.raw_name_hex!=c["raw_name_hex"] or row.digest!=c["payload_sha256"]:
+                raise ValueError("Claim occurrence mismatch")
+            evidence=()
+            if c["capture"] is not None:
+                evidence=(Evidence("capture",c["capture"],
+                    "synthetic:independent-fixture-capture",c["locator"],"second"),)
+                cohorts=(CohortClaim("synthetic:fixture-crawl","fixed-crawl",c["locator"],
+                                     "explicit synthetic same-crawl fixture"),)
+            if "second_capture" in c:
+                evidence+=(Evidence("capture",c["second_capture"],
+                    "synthetic:independent-conflicting-fixture",c["second_locator"],"second"),)
+                cohorts+=(CohortClaim("synthetic:fixture-crawl","conflicting-crawl",
+                    c["second_locator"],"explicit contradictory synthetic fixture"),)
+            rows.append(replace(row,url=c["url"],evidence=evidence))
+            responses.append(Response(i,c["status"]))
+        sources.append(replace(actual.sources[i],locator=locator,cohorts=cohorts))
     trial=ManifestTrial(rows,responses,sources)
     if inspect(root,backend,MODE,pins)!=published:
         raise ValueError("Publication changed during reconstruction import")

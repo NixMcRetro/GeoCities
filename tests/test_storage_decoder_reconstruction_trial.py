@@ -1,13 +1,15 @@
 """End-to-end fixed synthetic decoder publication to recursive revision."""
 import json
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
 
 from storage_comparison_trial import BACKENDS,canonical,sha
 from storage_decoder_publication_trial import prepare,commit,candidate
-from storage_decoder_reconstruction_trial import reopen,fixture_claims,MODE,AT
-from storage_historical_coherence_trial import BrowsingTarget
+from storage_decoder_reconstruction_trial import reopen,fixture_claims,MODE,AT,ROOT
+from storage_historical_coherence_trial import BrowsingTarget,CrawlWindow
+from storage_reconstruction_policy_trial import PayloadProof,Restoration
 from storage_recursive_reconstruction_trial import build,verify
 from storage_reconstruction_revision_trial import RevisionStore
 from test_storage_recursive_reconstruction_trial import req
@@ -84,3 +86,89 @@ class DecoderReconstructionTests(unittest.TestCase):
                 reopen(root,"packed",pins,publication_pin=ap,claims=b"",claims_pin=sha(b""))
             r=reopen(root,"packed",pins,publication_pin=ap,claims=claims,claims_pin=cp)
             self.assertEqual(len(r.trial.index.rows),3)
+
+    def test_incomplete_and_disputed_claims_preserve_decoded_members_and_revisions(self):
+        pins,outcome,budget=self.launch()
+        window=CrawlWindow("synthetic:fixture-crawl","fixed-crawl",
+            "2001-06-01T11:59:00Z","2001-06-01T12:01:00Z","synthetic:window:fixture")
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                with self.subTest(backend=backend):
+                    root=Path(tmp)/backend; root.mkdir()
+                    prepare(root,backend,"attempt-a",MODE,pins,outcome,budget)
+                    pub=sha(canonical(candidate(root,backend,"attempt-a",MODE,pins)))
+                    self.assertTrue(commit(root,backend,"attempt-a",MODE,pins))
+                    def registry(profile):
+                        claims=fixture_claims(pins,profile)
+                        return reopen(root,backend,pins,publication_pin=pub,
+                            claims=claims,claims_pin=sha(claims),profile=profile)
+                    complete=registry("complete")
+                    full_pin=sha(complete.manifest())
+                    gif_url=ROOT+decoder.RECON_NAMES[2]
+                    def requests(r,has_mapping,restore=False):
+                        css=req(r,0,0,"css",())
+                        css=replace(css,request=replace(css.request,proofs=(
+                            PayloadProof(1,sha(decoder.RECON_PAYLOADS[1]),
+                                         "synthetic:payload-oracle:fixed-css"),)))
+                        image=req(r,1,0,"image",(),"css")
+                        proof=(PayloadProof(2,sha(decoder.RECON_PAYLOADS[2]),
+                                            "synthetic:payload-oracle:fixed-gif"),) if has_mapping else ()
+                        restoration=Restoration(2,"synthetic:restoration:fixed-gif") if restore else None
+                        return (css,replace(image,request=replace(image.request,
+                            proofs=proof,restoration=restoration)))
+                    store=RevisionStore(root/"plans",create=True)
+                    previous=None
+                    for slot,(profile,chronology,cohort,status,strict_state) in enumerate((
+                            ("missing","unknown","unknown",None,"not-yet-indexed"),
+                            ("unknown-capture","unknown","unknown",None,"temporal-incompatibility"),
+                            ("unknown-response","instant","claimed",None,"unusable-capture"),
+                            ("conflict","disputed","disputed",200,"temporal-incompatibility"),
+                            ("complete","instant","claimed",200,"exact"))):
+                        with self.subTest(profile=profile):
+                            r=registry(profile); pin=sha(r.manifest())
+                            self.assertEqual(set(r.trial.index.rows),{0,1,2})
+                            for i,row in r.trial.index.rows.items():
+                                old=complete.trial.index.rows[i]
+                                self.assertEqual((row.payload,row.digest,row.raw_name_hex,row.member_mtime_ns),
+                                    (old.payload,old.digest,old.raw_name_hex,old.member_mtime_ns))
+                                src=r.trial.sources[i]; orig=complete.trial.sources[i]
+                                self.assertEqual((src.collection,src.archive,src.source_sha256,src.member_ordinal),
+                                    (orig.collection,orig.archive,orig.source_sha256,orig.member_ordinal))
+                                self.assertIn(pub,src.locator)
+                                self.assertIn(sha(fixture_claims(pins,profile)),src.locator)
+                            self.assertEqual(r.trial.index.rows[2].chronology()[0],chronology)
+                            self.assertEqual(r.trial.sources[2].cohort()[0],cohort)
+                            self.assertEqual(r.trial.resource.responses[2].status,status)
+                            self.assertEqual(r.trial.index.rows[2].url==gif_url,profile!="missing")
+                            self.assertEqual(len(r.discover(pin,gif_url,"image")["candidates"]),
+                                0 if profile=="missing" else 1)
+                            args=(r,pin,BrowsingTarget(AT),0,"strict",requests(r,profile!="missing"))
+                            data=build(*args,previous_pin=previous); dp=sha(data)
+                            decision=json.loads(data)["edges"][-1]["decision"]
+                            self.assertEqual(decision["state"],strict_state)
+                            self.assertEqual(decision["selected"],[2] if profile=="complete" else [])
+                            self.assertEqual(store.publish(slot,data,dp,*args,previous_pin=previous),dp)
+                            self.assertEqual(store.read(dp),data)
+                            previous=dp
+                            historical=build(r,pin,BrowsingTarget(AT),0,"historical",
+                                requests(r,profile!="missing"),window=window,tolerance=60)
+                            self.assertEqual(json.loads(historical)["edges"][-1]["decision"]["selected"],
+                                [2] if profile=="complete" else [])
+                            if profile in ("conflict","unknown-response","unknown-capture"):
+                                restored=build(r,pin,BrowsingTarget(AT),0,"restored",requests(r,True,True))
+                                rd=json.loads(restored)["edges"][-1]["decision"]
+                                self.assertEqual(rd["state"],"explicit-restoration" if profile=="conflict"
+                                    else "unusable-restoration")
+                                self.assertEqual(rd["selected"],[2] if profile=="conflict" else [])
+                    history=store.chain(previous)
+                    self.assertEqual(len(history),5)
+                    self.assertEqual(json.loads(history[0][1])["registry_sha256"],full_pin)
+                    self.assertEqual(json.loads(history[-1][1])["edges"][-1]["decision"]["selected"],[])
+                    # The independently selected expected profile cannot be
+                    # switched by providing valid bytes and a new candidate pin.
+                    for profile in ("missing","unknown-capture","unknown-response","conflict"):
+                        claims=fixture_claims(pins,profile)
+                        with self.assertRaises(ValueError):
+                            reopen(root,backend,pins,publication_pin=pub,
+                                   claims=claims,claims_pin=sha(claims))
+                    self.assertEqual(registry("complete").manifest(),complete.manifest())
