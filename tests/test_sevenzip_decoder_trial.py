@@ -32,6 +32,10 @@ from sevenzip_lzma1ext_trial import preload as preload_lzma1ext, verify_exact
 NAMES = ("same", "same", "A\U0001f600")
 PAYLOADS = (b"A"*41, b"B"*43, b"C"*47)
 TIMES = (1600000000, 1600000001, 1600000002)
+RECON_NAMES = ("index.html", "site.css", "pic.gif")
+RECON_PAYLOADS = (b'<html><link rel="stylesheet" href="site.css"></html>',
+                  b'.a{background:url(pic.gif)}',
+                  bytes.fromhex("47494638396101000100800000000000ffffff2c00000000010001000002024401003b"))
 AS_LIMIT = 256*1024*1024
 IPC_LIMIT = 64*1024
 
@@ -48,9 +52,9 @@ def crc(x):
     return struct.pack("<I", zlib.crc32(x))
 
 
-def fixture(solid, bad_crc=False):
+def fixture(solid, bad_crc=False, *, names=NAMES, payloads=PAYLOADS, times=TIMES):
     # Plain header, one LZMA2 coder per folder, per-member CRCs.
-    groups = [b"".join(PAYLOADS)] if solid else PAYLOADS
+    groups = [b"".join(payloads)] if solid else payloads
     packed = [lzma.compress(g, format=lzma.FORMAT_RAW,
               filters=[{"id": lzma.FILTER_LZMA2, "dict_size": 4096}])
               for g in groups]
@@ -60,16 +64,16 @@ def fixture(solid, bad_crc=False):
     h += b"\x01\x21\x21\x01\x00"*len(groups)+b"\x0c"
     h += b"".join(number(len(g)) for g in groups)+b"\x00\x08"
     if solid:
-        h += b"\x0d"+number(len(PAYLOADS))+b"\x09"
-        h += b"".join(number(len(g)) for g in PAYLOADS[:-1])
-    h += b"\x0a\x01"+b"".join(crc(g) for g in PAYLOADS)
+        h += b"\x0d"+number(len(payloads))+b"\x09"
+        h += b"".join(number(len(g)) for g in payloads[:-1])
+    h += b"\x0a\x01"+b"".join(crc(g) for g in payloads)
     if bad_crc:
         h = h[:-12]+b"\0"*4+h[-8:]
-    h += b"\x00\x00\x05"+number(len(NAMES))
-    raw_names = b"\x00"+b"".join(s.encode("utf-16le")+b"\0\0" for s in NAMES)
+    h += b"\x00\x00\x05"+number(len(names))
+    raw_names = b"\x00"+b"".join(s.encode("utf-16le")+b"\0\0" for s in names)
     h += b"\x11"+number(len(raw_names))+raw_names
     mtimes = b"\x01\x00"+b"".join(struct.pack("<Q",
-             (t+11644473600)*10000000) for t in TIMES)
+             (t+11644473600)*10000000) for t in times)
     h += b"\x14"+number(len(mtimes))+mtimes+b"\x00\x00"
     return envelope(b"".join(packed), h)
 
@@ -206,6 +210,8 @@ def limit_worker():
 
 
 def expected_entries(mode):
+    if mode=="reconstruction":
+        return [(n,b,t,"stream") for n,b,t in zip(RECON_NAMES,RECON_PAYLOADS,TIMES)]
     names = NAMES
     if mode.startswith("external-"):
         names = ("a.txt","b.txt","unicode-\U0001f600.txt")
@@ -220,6 +226,8 @@ def expected_entries(mode):
 
 
 def hand_parts(mode):
+    if mode=="reconstruction":
+        return [fixture(True,names=RECON_NAMES,payloads=RECON_PAYLOADS)]
     raw = fixture(mode!="non-solid",bad_crc=mode=="bad-crc")
     if mode=="bad-packed":
         raw = raw[:32]+b"\x03"+raw[33:]
@@ -497,7 +505,7 @@ class DecoderTrial(unittest.TestCase):
             for fd,part in zip(fds,parts if fds else ()):
                 self.assertEqual(os.pread(fd,len(part)+1,0),part)
         self.assertFalse(os.path.exists(root),"Parent-owned scratch leaked")
-        if mode in ("solid","disk-multipart","external-encoded"):
+        if mode in ("solid","disk-multipart","external-encoded","reconstruction"):
             observe_budget(self.job_budget,mode,self.prepared_pins,result)
         return result
 
@@ -752,7 +760,7 @@ if __name__ == "__main__":
             "external-encrypted","external-unsupported","external-empty"):
         prepare_external(sys.argv[2])
         raise SystemExit(0)
-    if len(sys.argv) != 2 or sys.argv[1] not in ("solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
+    if len(sys.argv) != 2 or sys.argv[1] not in ("reconstruction", "solid", "non-solid", "multipart", "disk-multipart", "encoded", "bad-crc", "bad-packed", "read-cap",
             "probe-denials", "probe-memory", "probe-cpu", "probe-wall", "probe-ipc", "probe-crash",
             "external-solid", "external-non-solid", "external-multipart", "external-encoded",
             "external-encrypted", "external-unsupported", "external-empty"):

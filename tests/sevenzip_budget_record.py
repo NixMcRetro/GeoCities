@@ -63,7 +63,7 @@ def validate(data,pin,mode,pins,outcome):
         require(canonical(record["identity"])==canonical(expected) and
                 type(expected["code"]) is int and expected["code"]==0 and
                 expected["timed_out"] is False and outcome[2]==b"")
-        require(mode in ("solid","disk-multipart","external-encoded"))
+        require(mode in ("solid","disk-multipart","external-encoded","reconstruction"))
         limits=record["limits"]
         require(type(limits) is dict and set(limits)==set(LIMITS))
         for key,cap in LIMITS.items():

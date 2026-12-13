@@ -17,7 +17,7 @@ FORMAT="normalised-cohort-v1"
 ATTEMPTS=("attempt-a","attempt-b")
 PREPARE_BOUNDARIES=("retained","budget","budget-pin","receipt","partial","payload","staged")
 COMMIT_BOUNDARIES=("prepared","linked","synced")
-MODES=("solid","disk-multipart","external-encoded")
+MODES=("solid","disk-multipart","external-encoded","reconstruction")
 EXTERNAL_PINS=("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
                "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1)
 

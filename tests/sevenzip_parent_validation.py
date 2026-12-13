@@ -7,7 +7,7 @@ import zlib
 
 MAX_IPC = 65536
 MAX_OUTPUT = 1024
-POSITIVE = {"solid","non-solid","multipart","disk-multipart","encoded",
+POSITIVE = {"reconstruction","solid","non-solid","multipart","disk-multipart","encoded",
             "external-solid","external-non-solid","external-multipart",
             "external-encoded","external-empty"}
 REJECTED = {"external-encrypted","external-unsupported"}
