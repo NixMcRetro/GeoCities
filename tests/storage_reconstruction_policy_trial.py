@@ -6,7 +6,7 @@ from storage_capture_time_trial import instant
 from storage_historical_coherence_trial import BrowsingTarget, CrawlWindow, asset, relationship
 from storage_candidate_registry_trial import Registry
 
-VERSION="synthetic-reconstruction-policy-v1"
+VERSION="synthetic-reconstruction-policy-v2"
 
 @dataclass(frozen=True)
 class PayloadProof:
@@ -68,7 +68,9 @@ def decide(registry,registry_pin,target,page_ordinal,url,kind,policy,*,proofs=()
             why.append(a["response_state"])
         if t.resource.responses[i].location is not None:
             why.append("captured-location")
-        if a["structure"]!="framing-pass":
+        if (a["structure"]!="framing-pass" and not (
+                kind in ("html","css") and a["observed_kind"]==kind
+                and a["structure"]=="static-text-subset")):
             why.append(a["structure"])
         if a["soft_404_suspected"]:
             why.append("suspected-soft-404")

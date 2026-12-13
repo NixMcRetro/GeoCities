@@ -5,8 +5,9 @@ import struct
 import zlib
 from storage_manifest_trial import ManifestTrial, bounded
 from storage_comparison_trial import sha
+from storage_static_dependency_trial import scan
 
-VERSION="synthetic-payload-assessment-v1"
+VERSION="synthetic-payload-assessment-v2"
 MAX_BYTES=64*1024
 MAX_BLOCKS=4096
 MAX_PIXELS=16*1024*1024
@@ -203,6 +204,12 @@ def assess(trial,parent_pin,ordinal,expected_kind,*,quarantine_evidence=None):
         soft=bool(title and re.search(rb"(?i)\b(?:404|page not found|file not found|not found)\b",title[1]))
         if soft:
             reasons.append("title-error-heuristic")
+    # CSS has no reliable magic: label only an explicitly expected ASCII subset.
+    if (expected_kind=="css" and observed=="unknown" and row.payload
+            and len(row.payload)<=MAX_BYTES and all(b in (9,10,12,13) or 32<=b<127 for b in row.payload)
+            and not row.payload.lstrip().startswith(b"<")
+            and (b"{" in row.payload or row.payload.lstrip().startswith(b"@import"))):
+        observed="css"
     expected_match=(expected_kind=="unknown" or expected_kind==observed
                     or expected_kind=="image" and observed in ("gif","png","jpeg"))
     if not expected_match:
@@ -211,6 +218,13 @@ def assess(trial,parent_pin,ordinal,expected_kind,*,quarantine_evidence=None):
         structure="unassessed-size-cap"
     elif not row.payload:
         structure="empty-payload"
+    elif expected_kind==observed and observed in ("html","css"):
+        try:
+            report=scan(trial,parent_pin,ordinal,observed)
+        except ValueError:
+            structure="unassessed-static-text"
+        else:
+            structure="static-text-subset" if report.complete else "incomplete-static-text"
     elif check is None:
         structure="unverified-format"
     else:
