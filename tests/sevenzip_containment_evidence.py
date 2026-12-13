@@ -8,8 +8,9 @@ CAP=4096
 MAX_COUNTER=(1<<64)-1
 FILES={
     "cpu.stat":("usage_usec",),
-    "memory.events":("oom","oom_kill","oom_group_kill"),
+    "memory.events":("max","oom","oom_kill","oom_group_kill"),
     "pids.events":("max",),
+    "pids.current":None,
     "cgroup.events":("populated",),
 }
 
@@ -57,11 +58,19 @@ def sample(expected,before,after,records,wall_usec):
         raise ValueError("Incomplete counter set")
     if type(wall_usec) is not int or not 0<=wall_usec<=MAX_COUNTER:
         raise ValueError("Invalid parent elapsed time")
-    p={name:counters(records[name],keys) for name,keys in FILES.items()}
+    p={name:counters(records[name],keys) for name,keys in FILES.items()
+       if keys is not None}
+    current=records["pids.current"]
+    if (type(current) is not bytes or
+            re.fullmatch(rb"(0|[1-9][0-9]{0,19})\n",current) is None or
+            int(current)>MAX_COUNTER):
+        raise ValueError("Invalid task count")
     memory=p["memory.events"]
-    # Group OOM must be visible even if individual kill counters are zero.
+    # Preserve distinct kernel counters; increments are not distinct victims.
     return Sample(cpu_usec=p["cpu.stat"]["usage_usec"],wall_usec=wall_usec,
-                  oom=memory["oom"],oom_kill=memory["oom_kill"]+memory["oom_group_kill"],
+                  oom=memory["oom"],oom_kill=memory["oom_kill"],
+                  oom_group_kill=memory["oom_group_kill"],
+                  memory_max_events=memory["max"],pids_current=int(current),
                   pids_max_events=p["pids.events"]["max"],
                   populated=p["cgroup.events"]["populated"])
 

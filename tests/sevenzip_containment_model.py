@@ -71,6 +71,9 @@ class Sample:
     wall_usec: int = 0
     oom: int = 0
     oom_kill: int = 0
+    oom_group_kill: int = 0
+    memory_max_events: int = 0
+    pids_current: int = 0
     pids_max_events: int = 0
     populated: int = 0
 
@@ -119,10 +122,12 @@ class SimulatedGate:
         if self.state != "running" or not isinstance(sample, Sample):
             return self.reject("invalid observation state")
         if any(getattr(sample, k) < getattr(self.last, k)
-               for k in vars(sample) if k != "populated"):
+               for k in vars(sample) if k not in ("populated", "pids_current")):
             return self.reject("counter regression")
         self.last = sample
-        if sample.oom or sample.oom_kill or sample.pids_max_events:
+        if (sample.oom or sample.oom_kill or sample.oom_group_kill or
+                sample.memory_max_events or sample.pids_max_events or
+                sample.pids_current > self.limits.tasks):
             return self.reject("resource limit event")
         if sample.cpu_usec >= self.limits.total_cpu_usec:
             return self.reject("aggregate CPU budget")
@@ -133,7 +138,7 @@ class SimulatedGate:
     def finish(self, sample, *, reaped, valid_exit, valid_output, scratch_ok):
         if self.observe(sample) != "continue-model-only":
             return "request-group-kill-and-reap"
-        if sample.populated or any(x is not True for x in
+        if sample.populated or sample.pids_current or any(x is not True for x in
                                    (reaped, valid_exit, valid_output, scratch_ok)):
             return self.reject("incomplete termination or output")
         self.state = "accepted-model-only"

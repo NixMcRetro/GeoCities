@@ -39,7 +39,8 @@ class ContainmentModelTests(unittest.TestCase):
     def test_budget_and_resource_events_latch(self):
         for sample in (Sample(cpu_usec=6000000), Sample(wall_usec=25000000),
                        Sample(oom=1), Sample(oom_kill=1),
-                       Sample(pids_max_events=1)):
+                       Sample(oom_group_kill=1), Sample(memory_max_events=1),
+                       Sample(pids_max_events=1), Sample(pids_current=17)):
             gate = self.running()
             self.assertEqual(gate.observe(sample), "request-group-kill-and-reap")
             reason = gate.reason
@@ -68,6 +69,18 @@ class ContainmentModelTests(unittest.TestCase):
                              "request-group-kill-and-reap")
         gate = self.running()
         self.assertEqual(gate.finish(Sample(populated=1), **flags),
+                         "request-group-kill-and-reap")
+
+    def test_task_count_can_fall_but_terminal_must_be_empty(self):
+        flags = dict(reaped=True, valid_exit=True, valid_output=True, scratch_ok=True)
+        gate = self.running()
+        self.assertEqual(gate.observe(Sample(pids_current=2, populated=1)),
+                         "continue-model-only")
+        self.assertEqual(gate.observe(Sample(pids_current=1, populated=1)),
+                         "continue-model-only")
+        self.assertEqual(gate.finish(Sample(), **flags), "accepted-model-only")
+        gate = self.running()
+        self.assertEqual(gate.finish(Sample(pids_current=1), **flags),
                          "request-group-kill-and-reap")
 
     def test_invalid_numeric_inputs(self):
