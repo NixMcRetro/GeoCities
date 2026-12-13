@@ -44,6 +44,8 @@ def generate(mode):
         else:
             with open(name, "xb") as stream:
                 stream.write(payload)
+        # Normalise archived Unix attributes, not the private scratch root.
+        os.chmod(name, 0o755 if kind == "directory" else 0o644)
         os.utime(name, (timestamp, timestamp))
     archive = "oracle.7z"
     codec = "LZMA" if mode == "external-unsupported" else "LZMA2"

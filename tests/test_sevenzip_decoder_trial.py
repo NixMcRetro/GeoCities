@@ -686,6 +686,38 @@ class DecoderTrial(unittest.TestCase):
             self.launch_worker("solid",budget=JobBudget(max_ipc=1))
         self.run_worker("solid")
 
+    def test_external_fixture_umask_independent(self):
+        if not os.environ.get("GEOCITIES_7ZZ"):
+            if os.environ.get("GEOCITIES_REQUIRE_7ZZ") == "1":
+                self.fail("Required independent generator absent")
+            self.skipTest("optional pinned 7zz oracle unavailable")
+        cases = {
+            "external-encoded": (
+                "6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
+                "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356", 226, 1),
+            "external-empty": (
+                "3d2e4fd2fdb6f4b6e03509e55fcf855328938ce156792a5a5b72b545f9e06b4a",
+                "497009cc2489c77be5d7e0489e9dad7f8fadb368d7e3f5261ea7923baf237034", 286, 1),
+        }
+        for mode, expected in cases.items():
+            for mask in (0o077, 0o022):
+                with self.subTest(mode=mode, umask=oct(mask)):
+                    with tempfile.TemporaryDirectory() as root:
+                        self.assertEqual(os.stat(root).st_mode & 0o777, 0o700)
+                        env = {"PATH": "", "PYTHONPATH": os.getcwd(),
+                               "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8",
+                               "TMPDIR": root,
+                               "GEOCITIES_7ZZ": os.environ["GEOCITIES_7ZZ"]}
+                        p = subprocess.run(
+                            [sys.executable, os.path.abspath(__file__), "prepare", mode],
+                            cwd=root, env=env, umask=mask, stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=15, check=False)
+                        self.assertEqual((p.returncode, p.stderr), (0, b""))
+                        self.assertLessEqual(len(p.stdout), IPC_LIMIT)
+                        self.assertEqual(input_pins(unpack_parts(p.stdout)), expected)
+                        self.assertEqual(os.stat(root).st_mode & 0o777, 0o700)
+                    self.assertFalse(os.path.exists(root))
+
     def test_external_solid(self):
         self.run_external("external-solid")
 
