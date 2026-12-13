@@ -1,4 +1,6 @@
 import json
+import errno
+from unittest.mock import patch
 import os
 import tempfile
 import unittest
@@ -270,3 +272,90 @@ class DecoderPublicationTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         inspect(root,backend,"disk-multipart",single)
                     self.assertTrue((root/"attempt-a"/"status.json").is_file())
+
+    def test_publication_io_failure_matrix_and_recovery(self):
+        # Actual tiny staged data, injected syscall failures only. Not real
+        # device ENOSPC, EIO, or power-loss testing. Never repair in place.
+        import storage_decoder_publication_trial as publication
+        mode="solid"
+        pins,outcome,budget=self.launch(mode)
+        other_pins,other_outcome,other_budget=self.launch(mode)
+        self.assertEqual(pins,other_pins)
+        cases=("partial-marker","file-sync","pre-link-sync","link","post-link-sync")
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                for case in cases:
+                    with self.subTest(backend=backend,case=case):
+                        root=Path(tmp)/(backend+"-"+case); root.mkdir()
+                        prepare(root,backend,"attempt-a",mode,pins,outcome,budget)
+                        prepare(root,backend,"attempt-b",mode,pins,other_outcome,other_budget)
+                        original={p:p.read_bytes() for p in (root/"attempt-a").rglob("*") if p.is_file()}
+                        original[root/"attempt-a.budget-pin"]=(root/"attempt-a.budget-pin").read_bytes()
+                        expected=canonical(candidate(root,backend,"attempt-a",mode,pins))
+                        def partial(path,data):
+                            with path.open("xb") as stream:
+                                stream.write(data[:len(data)//2])
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                            raise OSError(errno.ENOSPC,"synthetic partial marker")
+                        real_sync=publication.sync_dir
+                        sync_calls=[]
+                        def sync(path):
+                            sync_calls.append(path)
+                            if len(sync_calls)==(1 if case=="pre-link-sync" else 2):
+                                raise OSError(errno.EIO,"synthetic directory sync failure")
+                            return real_sync(path)
+                        if case=="partial-marker":
+                            fault=patch.object(publication,"put",side_effect=partial)
+                        elif case=="file-sync":
+                            fault=patch("storage_comparison_trial.os.fsync",
+                                        side_effect=OSError(errno.EIO,"synthetic file sync failure"))
+                        elif case=="link":
+                            fault=patch.object(publication.os,"link",
+                                               side_effect=OSError(errno.EIO,"synthetic link failure"))
+                        else:
+                            fault=patch.object(publication,"sync_dir",side_effect=sync)
+                        with fault,self.assertRaises(OSError):
+                            commit(root,backend,"attempt-a",mode,pins)
+                        prepared=root/"attempt-a.prepared"
+                        retained=prepared.read_bytes()
+                        self.assertEqual(retained,expected[:len(expected)//2]
+                                         if case=="partial-marker" else expected)
+                        visible=inspect(root,backend,mode,pins)
+                        if case=="post-link-sync":
+                            # Visible is not proof of durable commit. Never
+                            # remove or overwrite a winner after an uncertain sync.
+                            self.assertEqual(visible["attempt"],"attempt-a")
+                            self.assertFalse(commit(root,backend,"attempt-b",mode,pins))
+                            self.assertEqual(inspect(root,backend,mode,pins),visible)
+                        else:
+                            self.assertIsNone(visible)
+                            self.assertTrue(commit(root,backend,"attempt-b",mode,pins))
+                            self.assertEqual(inspect(root,backend,mode,pins)["attempt"],"attempt-b")
+                        self.assertEqual(prepared.read_bytes(),retained)
+                        for path,data in original.items():
+                            self.assertEqual(path.read_bytes(),data)
+        print("DECODER_PUBLICATION_IO_FAULT_CASES",len(BACKENDS)*len(cases),flush=True)
+
+    def test_corrupt_visible_marker_is_not_repaired_by_competing_attempt(self):
+        mode="solid"
+        pins,outcome,budget=self.launch(mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                with self.subTest(backend=backend):
+                    root=Path(tmp)/backend; root.mkdir()
+                    prepare(root,backend,"attempt-a",mode,pins,outcome,budget)
+                    prepare(root,backend,"attempt-b",mode,pins,outcome,budget)
+                    self.assertTrue(commit(root,backend,"attempt-a",mode,pins))
+                    marker_path=root/"commit.json"
+                    corrupt=b'{"incomplete":'
+                    marker_path.write_bytes(corrupt)
+                    with self.assertRaises(ValueError):
+                        inspect(root,backend,mode,pins)
+                    self.assertFalse(commit(root,backend,"attempt-b",mode,pins))
+                    self.assertEqual(marker_path.read_bytes(),corrupt)
+                    with self.assertRaises(ValueError):
+                        inspect(root,backend,mode,pins)
+                    self.assertEqual(json.loads((root/"attempt-b.prepared").read_bytes())["attempt"],
+                                     "attempt-b")
+                    self.assertTrue((root/"attempt-a"/"receipt.json").is_file())
