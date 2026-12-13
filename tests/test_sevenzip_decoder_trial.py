@@ -26,6 +26,7 @@ from sevenzip_worker_limits import install_filter, preload_decoder
 from sevenzip_parent_validation import validate_result
 from sevenzip_input_packet import seal_packet, read_packet, pack_parts, unpack_parts
 from sevenzip_job_budget import JobBudget, child_cpu, scratch_usage
+from sevenzip_budget_record import observe as observe_budget
 from sevenzip_lzma1ext_trial import preload as preload_lzma1ext, verify_exact
 
 NAMES = ("same", "same", "A\U0001f600")
@@ -496,6 +497,8 @@ class DecoderTrial(unittest.TestCase):
             for fd,part in zip(fds,parts if fds else ()):
                 self.assertEqual(os.pread(fd,len(part)+1,0),part)
         self.assertFalse(os.path.exists(root),"Parent-owned scratch leaked")
+        if mode in ("solid","external-encoded"):
+            observe_budget(self.job_budget,mode,self.prepared_pins,result)
         return result
 
     def accept_result(self, mode, code, data, diagnostic, timed_out):

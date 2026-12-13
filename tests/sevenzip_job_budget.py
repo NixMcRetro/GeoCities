@@ -50,6 +50,8 @@ class JobBudget:
         self.packet=0
         self.stages=[]
         self.failed=False
+        self._observation=None
+        self._observed_outcome=None
 
     def fail(self,reason):
         self.failed=True

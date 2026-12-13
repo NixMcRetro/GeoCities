@@ -10,8 +10,9 @@ from storage_temporal_publication_trial import marker,MARKER_CAP
 import storage_normalised_trial as normalised
 from sevenzip_parent_validation import validate_result,POSITIVE,MAX_IPC
 from sevenzip_job_budget import JobBudget
+from sevenzip_budget_record import CAP as BUDGET_CAP, for_publication, validate as validate_budget
 
-VERSION="synthetic-decoder-publication-v1"
+VERSION="synthetic-decoder-publication-v2"
 FORMAT="normalised-cohort-v1"
 ATTEMPTS=("attempt-a","attempt-b")
 PREPARE_BOUNDARIES=("retained","partial","payload","staged")
@@ -65,7 +66,7 @@ def bounded_read(path,cap):
     return data
 
 
-def derive(mode,pins,ipc,diagnostic,status):
+def derive(mode,pins,ipc,diagnostic,status,budget_pin):
     entries,expected=expected_trial(mode,pins)
     if type(status) is not dict or set(status)!={"code","timed_out"}:
         raise ValueError("Invalid retained status")
@@ -78,6 +79,7 @@ def derive(mode,pins,ipc,diagnostic,status):
     receipt=canonical(dict(schema=VERSION,mode=mode,archive_sha256=pins[0],
         source_manifest_sha256=pins[1],input_bytes=pins[2],volume_count=pins[3],
         storage_manifest_sha256=pin,decoder_ipc_sha256=sha(ipc),
+        resource_budget_sha256=budget_pin,
         records=[{k:v for k,v in r.items() if k!="payload_hex"} for r in result["records"]],
         native_exact_header=result["native_exact_header"]))
     return actual,expected,pin,receipt
@@ -105,8 +107,14 @@ def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None,crash=False):
         if crash:
             os._exit(71)
         raise RuntimeError("Synthetic interruption after IPC retention")
-    budget.finish(external=mode.startswith("external-"))
-    actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status)
+    budget_data=for_publication(budget,mode,pins,outcome)
+    budget_pin=sha(budget_data)
+    actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status,budget_pin)
+    put(attempt/"budget.json",budget_data)
+    # Separate parent-owned pin, not derived from the candidate or its marker.
+    # This is a trusted synthetic namespace, not tamper-proof external storage.
+    put(root/(name+".budget-pin"),budget_pin.encode("ascii"))
+    sync_dir(root)
     put(attempt/"receipt.json",receipt)
     normalised.stage(attempt/"stage-a",backend,actual,pin,compact_index=True,
                      stop=stop if stop in ("partial","payload") else None)
@@ -125,7 +133,7 @@ def candidate(root,backend,name,mode,pins):
     try:
         if not stat.S_ISDIR(attempt.lstat().st_mode):
             raise ValueError("Invalid attempt directory")
-        if {p.name for p in attempt.iterdir()}!={"decoder.json","diagnostic","status.json","receipt.json","stage-a"}:
+        if {p.name for p in attempt.iterdir()}!={"decoder.json","diagnostic","status.json","budget.json","receipt.json","stage-a"}:
             raise ValueError("Incomplete or unexpected attempt artifacts")
         ipc=bounded_read(attempt/"decoder.json",MAX_IPC)
         diagnostic=bounded_read(attempt/"diagnostic",MAX_IPC)
@@ -133,13 +141,20 @@ def candidate(root,backend,name,mode,pins):
         status=json.loads(status_bytes)
         if canonical(status)!=status_bytes:
             raise ValueError("Noncanonical status")
-        actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status)
+        if type(status) is not dict or set(status)!={"code","timed_out"}:
+            raise ValueError("Invalid retained status")
+        budget_pin=bounded_read(root/(name+".budget-pin"),64).decode("ascii")
+        budget_data=bounded_read(attempt/"budget.json",BUDGET_CAP)
+        validate_budget(budget_data,budget_pin,mode,pins,
+                        (status["code"],ipc,diagnostic,status["timed_out"]))
+        actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status,budget_pin)
         if bounded_read(attempt/"receipt.json",MAX_IPC)!=receipt:
             raise ValueError("Decoder receipt mismatch")
         stage_record=marker(attempt,backend,"stage-a",expected,pin,format=FORMAT)
         return dict(schema=VERSION,attempt=name,backend=backend,mode=mode,
             source_manifest_sha256=pins[1],archive_sha256=pins[0],receipt_sha256=sha(receipt),
             ipc_sha256=sha(ipc),status_sha256=sha(status_bytes),diagnostic_sha256=sha(diagnostic),
+            resource_budget_sha256=budget_pin,
             storage=stage_record)
     except (OSError,TypeError,KeyError,ValueError) as exc:
         raise ValueError("Invalid retained decoder attempt") from exc

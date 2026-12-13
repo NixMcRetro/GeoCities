@@ -1,4 +1,5 @@
 import json
+import time
 import os
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from storage_comparison_trial import BACKENDS,canonical,sha
 from storage_cohort_index_trial import verified_open
 from storage_decoder_publication_trial import prepare,commit,inspect,candidate,expected_trial
 from sevenzip_job_budget import JobBudget
+from sevenzip_budget_record import validate as validate_budget
 
 
 class DecoderPublicationTests(unittest.TestCase):
@@ -95,3 +97,90 @@ class DecoderPublicationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect(root,"packed",mode,pins)
             self.assertTrue((root/"attempt-b"/"receipt.json").exists())
+
+    def test_budget_record_reopen_and_repin_rejection(self):
+        mode="solid"; pins,outcome,budget=self.launch(mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            for case in ("missing","missing-pin","corrupt","recalculated","failed",
+                         "expired","wrong-ipc","wrong-source","wrong-total","boolean",
+                         "extra-field","noncanonical","raised-limit"):
+                with self.subTest(case=case):
+                    root=Path(tmp)/case; root.mkdir()
+                    prepare(root,"packed","attempt-a",mode,pins,outcome,budget)
+                    self.assertTrue(commit(root,"packed","attempt-a",mode,pins))
+                    marker=inspect(root,"packed",mode,pins)
+                    attempt=root/"attempt-a"
+                    path=attempt/"budget.json"; anchor=root/"attempt-a.budget-pin"
+                    data=path.read_bytes()
+                    self.assertEqual(marker["resource_budget_sha256"],sha(data))
+                    if case=="missing":
+                        path.rename(attempt/"retained-budget.json")
+                    elif case=="missing-pin":
+                        anchor.rename(root/"retained-budget-pin")
+                    elif case=="corrupt":
+                        path.write_bytes(b"{")
+                    else:
+                        rec=json.loads(data)
+                        report=rec["accounting"]
+                        if case=="recalculated":
+                            report["wall_seconds"]=0
+                        elif case=="failed":
+                            report["failed"]=True
+                        elif case=="expired":
+                            report["wall_seconds"]=rec["limits"]["max_wall"]
+                        elif case=="wrong-ipc":
+                            rec["identity"]["decoder_ipc_sha256"]="0"*64
+                        elif case=="wrong-source":
+                            rec["identity"]["source_manifest_sha256"]="0"*64
+                        elif case=="wrong-total":
+                            report["ipc_bytes"]+=1
+                        elif case=="boolean":
+                            report["stages"][-1]["scratch_entries"]=False
+                        elif case=="extra-field":
+                            report["unverified"]=0
+                        elif case=="raised-limit":
+                            rec["limits"]["max_wall"]=26
+                        altered=canonical(rec)
+                        if case=="noncanonical":
+                            altered+=b" "
+                        path.write_bytes(altered)
+                        # Recalculate all candidate-controlled pins; trusted
+                        # parent's independent pin is deliberately unchanged.
+                        receipt=attempt/"receipt.json"
+                        receipt_record=json.loads(receipt.read_bytes())
+                        receipt_record["resource_budget_sha256"]=sha(altered)
+                        receipt.write_bytes(canonical(receipt_record))
+                        marker["receipt_sha256"]=sha(receipt.read_bytes())
+                        marker["resource_budget_sha256"]=sha(altered)
+                        (root/"commit.json").write_bytes(canonical(marker))
+                        if case!="recalculated":
+                            # Even with a changed expected pin, malformed
+                            # accounting must independently fail semantics.
+                            with self.assertRaises(ValueError):
+                                validate_budget(altered,sha(altered),mode,pins,outcome)
+                    with self.assertRaises(ValueError):
+                        inspect(root,"packed",mode,pins)
+
+    def test_live_budget_missing_failed_expired_and_substitution(self):
+        mode="solid"; pins,outcome,budget=self.launch(mode)
+        _,other_outcome,other_budget=self.launch(mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for case,selected in (("missing",JobBudget()),("substituted",other_budget),
+                                  ("failed",budget),("expired",budget)):
+                with self.subTest(case=case):
+                    attempt=root/case; attempt.mkdir()
+                    if case=="failed":
+                        selected.failed=True
+                    if case=="expired":
+                        selected.failed=False
+                        selected.start-=selected.max_wall+1
+                    with self.assertRaises(ValueError):
+                        prepare(attempt,"packed","attempt-a",mode,pins,outcome,selected)
+                    self.assertTrue((attempt/"attempt-a"/"decoder.json").is_file())
+                    self.assertIsNone(inspect(attempt,"packed",mode,pins))
+            # Independently observed second job can still be used for recovery.
+            recovery=root/"recovery"; recovery.mkdir()
+            prepare(recovery,"packed","attempt-b",mode,pins,other_outcome,other_budget)
+            self.assertTrue(commit(recovery,"packed","attempt-b",mode,pins))
+            self.assertEqual(inspect(recovery,"packed",mode,pins)["attempt"],"attempt-b")
