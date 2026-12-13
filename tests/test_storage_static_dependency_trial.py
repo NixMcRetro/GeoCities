@@ -22,7 +22,7 @@ def parse(data,kind="html",url=URL):
 class StaticDependencyTests(unittest.TestCase):
     def test_legacy_refs_and_original_byte_spans(self):
         data=(b'<HTML><BODY BACKGROUND="BG.GIF"><IMG SRC="A%2Fb.gif?Q=1&amp;X=2">'
-              b'<FRAME SRC="frame.htm"><IFRAME SRC="f.htm"><BGSOUND SRC="song.MID">'
+              b'<FRAME SRC="frame.htm"><IFRAME SRC="f.htm"></IFRAME><BGSOUND SRC="song.MID">'
               b'<EMBED SRC="song.mid"><OBJECT DATA="x.swf"><PARAM NAME="movie" VALUE="x.swf">'
               b'<A HREF="index.htm#here">link</A><LINK REL="stylesheet" HREF="Style.css">')
         r=parse(data)
@@ -99,3 +99,13 @@ class StaticDependencyTests(unittest.TestCase):
         self.assertEqual([e.literal_url for e in r.edges],
             [URL+"Case.gif",URL+"case.gif",URL+"Case.gif"])
         self.assertNotEqual(r.edges[0].reference.start,r.edges[2].reference.start)
+
+    def test_iframe_fallback_is_not_normal_page_markup(self):
+        r=parse(b'<iframe src="frame.htm"><img src="fallback.gif"></iframe><img src="outside.gif">')
+        self.assertEqual([e.literal_url for e in r.edges],[URL+"frame.htm",URL+"outside.gif"])
+        self.assertFalse(r.complete)
+        self.assertTrue(any(reason=="unparsed-iframe-fallback" for _,reason in r.issues))
+        r=parse(b'<iframe src="frame.htm"><img src="not-normal-markup.gif">')
+        self.assertEqual([e.literal_url for e in r.edges],[URL+"frame.htm"])
+        self.assertIn("unclosed-iframe",[reason for _,reason in r.issues])
+        self.assertFalse(r.complete)

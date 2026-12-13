@@ -6,7 +6,7 @@ import re
 from storage_manifest_trial import ManifestTrial
 from storage_url_resolution_trial import lookup_key
 
-VERSION = "synthetic-static-v1"
+VERSION = "synthetic-static-v2"
 MAX_BYTES = 64 * 1024
 MAX_REFS = 256
 MAX_TOKENS = 8192
@@ -242,6 +242,7 @@ class HTML(HTMLParser):
         self.c = c
         self.lines = [0]+[m.end() for m in re.finditer("\n",c.raw)]
         self.style = False
+        self.iframe = False
 
     def position(self):
         line,col = self.getpos()
@@ -251,6 +252,11 @@ class HTML(HTMLParser):
         self.c.step()
         start = self.position()
         token = self.get_starttag_text()
+        if self.iframe:
+            self.c.issue(start,"unparsed-iframe-fallback")
+            return
+        if tag == "iframe":
+            self.iframe = True
         if tag in ("script","applet","object"):
             self.c.issue(start,"active-or-unsupported-content")
         if tag == "style":
@@ -300,11 +306,21 @@ class HTML(HTMLParser):
 
     def handle_endtag(self,tag):
         self.c.step()
+        if self.iframe:
+            if tag=="iframe":
+                self.iframe = False
+            else:
+                self.c.issue(self.position(),"unparsed-iframe-fallback")
+            return
         if tag=="style":
             self.style = False
 
     def handle_data(self,data):
         self.c.step()
+        if self.iframe:
+            if data.strip(WS):
+                self.c.issue(self.position(),"unparsed-iframe-fallback")
+            return
         if self.style:
             self.c.css(data,self.position(),"style")
 
@@ -331,6 +347,8 @@ def scan(trial, parent_pin, ordinal, kind):
         parser.close()
         if parser.style:
             c.issue(len(c.raw),"unclosed-style")
+        if parser.iframe:
+            c.issue(len(c.raw),"unclosed-iframe")
     else:
         c.css(c.raw,0,"stylesheet")
     bases = [r for r in c.refs if r.role=="base"]
