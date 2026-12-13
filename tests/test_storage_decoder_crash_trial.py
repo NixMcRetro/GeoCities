@@ -6,6 +6,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+# Direct script execution sets sys.path[0] to tests/, not the repository.
+# Resolve the fixed checkout from this file, never from external input.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import test_sevenzip_decoder_trial as decoder
 from storage_comparison_trial import BACKENDS,canonical,sha
 from storage_decoder_publication_trial import (
