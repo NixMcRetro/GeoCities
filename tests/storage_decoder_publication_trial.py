@@ -1,0 +1,168 @@
+"""Fixed synthetic decoder IPC to parent-owned manifest and publication trial."""
+import json
+import os
+import stat
+import zlib
+from storage_capture_time_trial import Observation
+from storage_resource_time_trial import Response
+from storage_manifest_trial import ManifestTrial, Provenance
+from storage_comparison_trial import BACKENDS,canonical,sha,put,sync_dir
+from storage_temporal_publication_trial import marker,MARKER_CAP
+import storage_normalised_trial as normalised
+from sevenzip_parent_validation import validate_result,POSITIVE,MAX_IPC
+from sevenzip_job_budget import JobBudget
+
+VERSION="synthetic-decoder-publication-v1"
+FORMAT="normalised-cohort-v1"
+ATTEMPTS=("attempt-a","attempt-b")
+MODES=("solid","external-encoded")
+EXTERNAL_PINS=("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
+               "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1)
+
+
+def trial_from_entries(entries,archive_pin,*,records=None):
+    rows=[]; responses=[]; sources=[]
+    for i,(name,known,time,kind) in enumerate(entries):
+        raw=name.encode("utf-16le").hex()
+        if records is None:
+            payload=known
+        else:
+            rec=records[i]
+            raw=rec["parsed_raw_utf16le_hex"]
+            payload=bytes.fromhex(rec["payload_hex"])
+            time=rec["mtime"]
+        # Explicit fixture-only locator, not a recovered historical URL.
+        # Equal raw names deliberately share a synthetic lookup identity.
+        rows.append(Observation(i,"http://synthetic.invalid/member/"+raw,raw,
+                                time*1000000000,payload,sha(payload),()))
+        responses.append(Response(i,None))
+        sources.append(Provenance(i,"synthetic:decoder-fixtures","synthetic:7z",
+            archive_pin,i,"synthetic:member:"+str(i)+":"+kind,()))
+    return ManifestTrial(rows,responses,sources)
+
+
+def expected_trial(mode,pins):
+    # Import fixed fixture expectations only in the trusted parent.
+    from test_sevenzip_decoder_trial import expected_entries,hand_parts,input_pins
+    if mode not in MODES or mode not in POSITIVE:
+        raise ValueError("Fixed positive synthetic fixture required")
+    expected_pins=EXTERNAL_PINS if mode=="external-encoded" else input_pins(hand_parts(mode))
+    if pins!=expected_pins:
+        raise ValueError("Independent source pins mismatch")
+    entries=expected_entries(mode)
+    return entries,trial_from_entries(entries,pins[0])
+
+
+def bounded_read(path,cap):
+    st=path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>cap:
+        raise ValueError("Invalid retained artifact")
+    data=path.read_bytes()
+    if len(data)!=st.st_size:
+        raise ValueError("Retained artifact length mismatch")
+    return data
+
+
+def derive(mode,pins,ipc,diagnostic,status):
+    entries,expected=expected_trial(mode,pins)
+    if type(status) is not dict or set(status)!={"code","timed_out"}:
+        raise ValueError("Invalid retained status")
+    result=validate_result(mode,status["code"],ipc,diagnostic,status["timed_out"],entries,pins)
+    actual=trial_from_entries(entries,pins[0],records=result["records"])
+    pin=sha(expected.manifest())
+    actual.verify(actual.manifest(),pin)
+    # Keep actual decoder identity and every raw name, member kind, CRC and
+    # source pin; the storage schema alone does not encode all decoder fields.
+    receipt=canonical(dict(schema=VERSION,mode=mode,archive_sha256=pins[0],
+        source_manifest_sha256=pins[1],input_bytes=pins[2],volume_count=pins[3],
+        storage_manifest_sha256=pin,decoder_ipc_sha256=sha(ipc),
+        records=[{k:v for k,v in r.items() if k!="payload_hex"} for r in result["records"]],
+        native_exact_header=result["native_exact_header"]))
+    return actual,expected,pin,receipt
+
+
+def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None):
+    if name not in ATTEMPTS or backend not in BACKENDS or stop not in (None,"retained","staged"):
+        raise ValueError("Fixed synthetic attempt required")
+    if type(budget) is not JobBudget:
+        raise ValueError("Parent job ledger required")
+    code,ipc,diagnostic,timed_out=outcome
+    if (type(ipc) is not bytes or len(ipc)>MAX_IPC or type(diagnostic) is not bytes
+            or len(diagnostic)>MAX_IPC or type(code) is not int or type(timed_out) is not bool):
+        raise ValueError("Bounded decoder IPC required")
+    attempt=root/name
+    attempt.mkdir()
+    # Retain bounded failed or partial IPC in the isolated attempt namespace.
+    put(attempt/"decoder.json",ipc)
+    put(attempt/"diagnostic",diagnostic)
+    status=dict(code=code,timed_out=timed_out)
+    put(attempt/"status.json",canonical(status))
+    sync_dir(attempt); sync_dir(root)
+    if stop=="retained":
+        raise RuntimeError("Synthetic interruption after IPC retention")
+    budget.finish(external=mode.startswith("external-"))
+    actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status)
+    put(attempt/"receipt.json",receipt)
+    normalised.stage(attempt/"stage-a",backend,actual,pin,compact_index=True)
+    sync_dir(attempt)
+    if stop=="staged":
+        raise RuntimeError("Synthetic interruption after stage")
+    return pin
+
+
+def candidate(root,backend,name,mode,pins):
+    if name not in ATTEMPTS or backend not in BACKENDS:
+        raise ValueError("Invalid synthetic attempt")
+    attempt=root/name
+    try:
+        if not stat.S_ISDIR(attempt.lstat().st_mode):
+            raise ValueError("Invalid attempt directory")
+        if {p.name for p in attempt.iterdir()}!={"decoder.json","diagnostic","status.json","receipt.json","stage-a"}:
+            raise ValueError("Incomplete or unexpected attempt artifacts")
+        ipc=bounded_read(attempt/"decoder.json",MAX_IPC)
+        diagnostic=bounded_read(attempt/"diagnostic",MAX_IPC)
+        status_bytes=bounded_read(attempt/"status.json",1024)
+        status=json.loads(status_bytes)
+        if canonical(status)!=status_bytes:
+            raise ValueError("Noncanonical status")
+        actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status)
+        if bounded_read(attempt/"receipt.json",MAX_IPC)!=receipt:
+            raise ValueError("Decoder receipt mismatch")
+        stage_record=marker(attempt,backend,"stage-a",expected,pin,format=FORMAT)
+        return dict(schema=VERSION,attempt=name,backend=backend,mode=mode,
+            source_manifest_sha256=pins[1],archive_sha256=pins[0],receipt_sha256=sha(receipt),
+            ipc_sha256=sha(ipc),status_sha256=sha(status_bytes),diagnostic_sha256=sha(diagnostic),
+            storage=stage_record)
+    except (OSError,TypeError,KeyError,ValueError) as exc:
+        raise ValueError("Invalid retained decoder attempt") from exc
+
+
+def commit(root,backend,name,mode,pins):
+    data=canonical(candidate(root,backend,name,mode,pins))
+    if len(data)>MARKER_CAP:
+        raise ValueError("Marker cap")
+    prepared=root/(name+".prepared")
+    put(prepared,data)
+    sync_dir(root)
+    try:
+        os.link(prepared,root/"commit.json",follow_symlinks=False)
+    except FileExistsError:
+        return False
+    sync_dir(root)
+    return True
+
+
+def inspect(root,backend,mode,pins):
+    p=root/"commit.json"
+    try:
+        st=p.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not 0<st.st_size<=MARKER_CAP:
+        raise ValueError("Invalid decoder publication marker")
+    data=p.read_bytes()
+    record=json.loads(data)
+    if type(record) is not dict or canonical(record)!=data or record!=candidate(
+            root,backend,record.get("attempt"),mode,pins):
+        raise ValueError("Decoder publication identity mismatch")
+    return record
