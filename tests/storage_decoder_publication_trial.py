@@ -14,6 +14,8 @@ from sevenzip_job_budget import JobBudget
 VERSION="synthetic-decoder-publication-v1"
 FORMAT="normalised-cohort-v1"
 ATTEMPTS=("attempt-a","attempt-b")
+PREPARE_BOUNDARIES=("retained","partial","payload","staged")
+COMMIT_BOUNDARIES=("prepared","linked","synced")
 MODES=("solid","external-encoded")
 EXTERNAL_PINS=("6ccda07eef52b9da7523a44669bebf50f2aec16ac99781988954574dabdf761a",
                "a71216ff3d36975c24af9c4fab1c6df818ba11e1ac67e1631a9f33a0a42fa356",226,1)
@@ -81,8 +83,9 @@ def derive(mode,pins,ipc,diagnostic,status):
     return actual,expected,pin,receipt
 
 
-def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None):
-    if name not in ATTEMPTS or backend not in BACKENDS or stop not in (None,"retained","staged"):
+def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None,crash=False):
+    if (name not in ATTEMPTS or backend not in BACKENDS or type(crash) is not bool
+            or stop not in (None,*PREPARE_BOUNDARIES) or stop in ("partial","payload") and not crash):
         raise ValueError("Fixed synthetic attempt required")
     if type(budget) is not JobBudget:
         raise ValueError("Parent job ledger required")
@@ -99,13 +102,18 @@ def prepare(root,backend,name,mode,pins,outcome,budget,*,stop=None):
     put(attempt/"status.json",canonical(status))
     sync_dir(attempt); sync_dir(root)
     if stop=="retained":
+        if crash:
+            os._exit(71)
         raise RuntimeError("Synthetic interruption after IPC retention")
     budget.finish(external=mode.startswith("external-"))
     actual,expected,pin,receipt=derive(mode,pins,ipc,diagnostic,status)
     put(attempt/"receipt.json",receipt)
-    normalised.stage(attempt/"stage-a",backend,actual,pin,compact_index=True)
+    normalised.stage(attempt/"stage-a",backend,actual,pin,compact_index=True,
+                     stop=stop if stop in ("partial","payload") else None)
     sync_dir(attempt)
     if stop=="staged":
+        if crash:
+            os._exit(71)
         raise RuntimeError("Synthetic interruption after stage")
     return pin
 
@@ -137,18 +145,26 @@ def candidate(root,backend,name,mode,pins):
         raise ValueError("Invalid retained decoder attempt") from exc
 
 
-def commit(root,backend,name,mode,pins):
+def commit(root,backend,name,mode,pins,*,stop=None):
+    if stop not in (None,*COMMIT_BOUNDARIES):
+        raise ValueError("Invalid synthetic commit boundary")
     data=canonical(candidate(root,backend,name,mode,pins))
     if len(data)>MARKER_CAP:
         raise ValueError("Marker cap")
     prepared=root/(name+".prepared")
     put(prepared,data)
     sync_dir(root)
+    if stop=="prepared":
+        os._exit(71)
     try:
         os.link(prepared,root/"commit.json",follow_symlinks=False)
     except FileExistsError:
         return False
+    if stop=="linked":
+        os._exit(71)
     sync_dir(root)
+    if stop=="synced":
+        os._exit(71)
     return True
 
 
