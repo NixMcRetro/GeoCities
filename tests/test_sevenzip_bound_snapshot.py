@@ -59,6 +59,7 @@ class BoundSnapshotTests(unittest.TestCase):
         result=w.finish()
         self.assertEqual(result["snapshot_sha256"],identity)
         self.assertEqual((result["reopens"],result["logical_bytes"],result["identity_checks"]),(2,8,4))
+        self.assertEqual(result["fixity_bytes"],2*sum(map(len,self.parts)))
         with self.assertRaises(ValueError):
             w.read(1,0,1)
 
@@ -117,3 +118,75 @@ class BoundSnapshotTests(unittest.TestCase):
             w.finish()
         with self.assertRaises(ValueError):
             w.read(1,0,1)
+
+    def test_same_inode_same_size_mutation_rejected_at_both_checks(self):
+        # Mocked measure deliberately cannot detect changed bytes: independent
+        # streamed SHA-256 still rejects. This is not a live verity bypass.
+        path=os.path.join(self.tmp.name,name_for(2))
+        before=os.stat(path)
+        with open(path,"r+b") as f:
+            f.write(b"SECOND")
+        after=os.stat(path)
+        self.assertEqual((before.st_dev,before.st_ino,before.st_size),
+                         (after.st_dev,after.st_ino,after.st_size))
+        with self.assertRaisesRegex(ValueError,"streamed fixity"):
+            self.open()
+        with open(path,"r+b") as f:
+            f.write(self.parts[1])
+        w=self.open()
+        self.assertEqual(w.read(1,0,5),b"first")
+        with open(path,"r+b") as f:
+            f.write(b"SECOND")
+        with self.assertRaisesRegex(ValueError,"streamed fixity"):
+            w.finish()
+        self.assertTrue(w.failed)
+        self.assertEqual(w.fixity_bytes,2*sum(map(len,self.parts)))
+        with self.assertRaises(ValueError):
+            w.finish()
+
+    def test_failed_open_and_finish_do_not_leak_descriptors(self):
+        # Linux-only target; count live descriptors with the directory scanner
+        # closed before comparison. Failed construction must close its own FD.
+        def count():
+            return len(os.listdir("/proc/self/fd"))
+        path=os.path.join(self.tmp.name,name_for(2))
+        with open(path,"r+b") as f:
+            f.write(b"SECOND")
+        baseline=count()
+        for _ in range(8):
+            with self.assertRaisesRegex(ValueError,"streamed fixity"):
+                self.open()
+            self.assertEqual(count(),baseline)
+        with open(path,"r+b") as f:
+            f.write(self.parts[1])
+        w=self.open()
+        self.assertEqual(count(),baseline+1)
+        with open(path,"r+b") as f:
+            f.write(b"SECOND")
+        with self.assertRaisesRegex(ValueError,"streamed fixity"):
+            w.finish()
+        self.assertEqual(count(),baseline+1)
+        w.close()
+        w.close()
+        self.assertEqual(count(),baseline)
+
+    def test_reopened_hardlink_and_symlink_reject(self):
+        path=os.path.join(self.tmp.name,name_for(2))
+        for kind in ("hardlink","symlink"):
+            with self.subTest(kind=kind):
+                w=self.open()
+                old=path+".retained-"+kind
+                if kind=="hardlink":
+                    os.link(path,old)
+                else:
+                    os.rename(path,old)
+                    os.symlink(old,path)
+                with self.assertRaises((OSError,ValueError)):
+                    w.finish()
+                self.assertTrue(w.failed)
+                w.close()
+                if kind=="hardlink":
+                    os.unlink(old)
+                else:
+                    os.unlink(path)
+                    os.rename(old,path)

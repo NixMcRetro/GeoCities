@@ -5,7 +5,7 @@ import os
 import stat
 
 from geocities_rebuild.source_manifest import parse_manifest
-from sevenzip_verity_trial import Window, Pin, name_for, MAX_VOLUMES
+from sevenzip_verity_trial import Window, Pin, name_for, MAX_VOLUMES, MAX_VOLUME, stream_digest
 
 
 class BoundWindow:
@@ -45,6 +45,13 @@ class BoundWindow:
         self.failed=False
         self.finished=False
         self.checks=0
+        self.fixity_bytes=0
+        # Explicit independent cap for initial and terminal full streaming checks.
+        # This is additional to the decoder-facing read budget, not free work.
+        self.max_fixity_bytes=2*sum(p.size for p in pins)
+        if self.max_fixity_bytes>2*MAX_VOLUMES*MAX_VOLUME:
+            self.close()
+            raise ValueError("Snapshot fixity work cap")
         try:
             s=os.fstat(self._fd)
             if not stat.S_ISDIR(s.st_mode):
@@ -76,6 +83,13 @@ class BoundWindow:
                        dir_fd=self._fd)
             try:
                 self._window.verify(fd,pin)
+                if self.fixity_bytes+pin.size>self.max_fixity_bytes:
+                    raise ValueError("Snapshot fixity work cap")
+                # Charge before reading, even if a short read or digest fails.
+                self.fixity_bytes+=pin.size
+                if stream_digest(fd,pin.size)!=pin.sha256:
+                    raise ValueError("Snapshot streamed fixity mismatch")
+                self._window.verify(fd,pin)
                 self.checks+=1
             finally:
                 os.close(fd)
@@ -98,7 +112,8 @@ class BoundWindow:
             self.finished=True
             return dict(snapshot_sha256=self.snapshot_sha256,
                         reopens=self._window.reads,logical_bytes=self._window.work,
-                        identity_checks=self.checks,scope="synthetic-verity-trial")
+                        identity_checks=self.checks,fixity_bytes=self.fixity_bytes,
+                        scope="synthetic-verity-trial")
         except (OSError,ValueError):
             self.failed=True
             raise
