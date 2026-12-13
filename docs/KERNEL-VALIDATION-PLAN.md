@@ -1,0 +1,54 @@
+# Phase 5E - Proposed Isolated Kernel Validation Plan
+
+13th December 2026 AEDT. Review-only proposal, not approval to execute or provision anything.
+
+## Isolation and approval boundary
+
+Prefer a disposable Ubuntu Server 26.04.1 LTS x86-64 guest with an independently provisioned private cgroup v2 delegation and dedicated scratch domain. No original archive, external SSD, host filesystem passthrough, service credentials, or live archive retrieval. Do not use the intended N100 or shared runner group. The guest, delegation, packages, mount operations, and teardown are not currently approved or available. A guest proves only its measured kernel/filesystem configuration, not the eventual N100 or physical disk behaviour. Existing CI is read-only for cgroups and lacks fs-verity support; do not alter CI privilege to bypass this.
+
+Proposed upper bounds for a future separately approved guest: 2 vCPUs, 2 GiB RAM, 8 GiB dedicated virtual system disk (subject to available image and storage), no original data attached. Fixtures individually at most 1 MiB; decoder test input remains the existing tiny pinned synthetic fixtures. No downloads authorised; an OS image or package acquisition must be separately sized and approved before use. Guest lifetime and overall disk allocation require confirmation. The numbers are proposed isolation limits, not production sizing or measured requirements.
+
+## Read-only inventory before any changes
+
+Only within an explicitly approved disposable target, record results from:
+
+```sh
+uname -m
+uname -r
+cat /etc/os-release
+findmnt -n -o TARGET,FSTYPE,OPTIONS /sys/fs/cgroup
+cat /sys/fs/cgroup/cgroup.controllers
+cat /proc/self/cgroup
+command -v cc
+dpkg-query -W liblzma5 liblzma-dev gcc
+```
+
+Missing tools/packages or controllers are an unavailable capability, not a failure to be repaired automatically. Do not treat the mount as delegation proof. Inspect the specifically provisioned subtree's identity, ownership, writable controls, parent limits and empty baseline separately. Record effective filesystem features and available scratch capacity without touching originals. No raw device, mount or privileged command is authorised here.
+
+## Sequential acceptance matrix
+
+| Gate | Proposed bounded experiment | Required independently observed evidence |
+| --- | --- | --- |
+| Target scalar ABI | Existing compiler and headers only; run pinned independent encoded-header exact-consumption and repinned negative cases | Header/runtime ABI and exact version, strict warnings, input and output positions, SHA-256/CRC, zeroed failure output |
+| Delegated launch | Fresh private job group, trusted supervisor outside it; atomic placement before untrusted work, protected controls, no escape | Exact readback of all controls, independent descriptor/membership identity, fresh counters, no inherited migration/control descriptors |
+| CPU and deadline | One CPU bandwidth, cumulative 6,000,000 usec and 25 s wall candidate limits; bounded worker/descendant load | Hierarchical usage_usec, monotonic elapsed time, polling/kill latency and overshoot, terminal rejection even for success exit |
+| Memory | Candidate memory.max=268435456, memory.swap.max=0, memory.oom.group=1; bounded contention in approved guest | Effective readback, memory events including group kills, reject OOM, no unrelated process affected |
+| Tasks | Candidate pids.max=16; bounded child/thread contention | Hierarchical task limit event, rejected output, no uncontrolled fork loop |
+| Whole group termination | Bounded descendants, deadline and supervisor interruption with separate watchdog | Verified group identity, cgroup.kill on own group only, populated=0, direct children reaped, external watchdog cleanup |
+| Scratch bytes/inodes | Dedicated tmpfs or ext4 project quota in approved guest, candidate 1 MiB/128 inodes including filesystem overhead | Effective capacity and exclusive confinement, multiple writes and open-unlinked allocation charge, ENOSPC/EDQUOT, no successful publication after denial; record actual accounting units |
+| Immutable derived copy | Parent-owned fixture-only copy on supported filesystem, bounded streamed digest, fs-verity enable only on fresh derived file | Actual seal/measure success, independent digest and complete ordered volume identity, write denial and changed-volume rejection; no fallback |
+| Durable publication | Disposable virtual disk; verified staging and interrupted publication at each boundary, later separately approved power interruption methodology | Complete recovery, no visible partial state, retained previous winner; distinguish virtual crash from physical power-loss proof |
+
+## Scratch experiment details
+
+Separate logical bytes from allocated bytes and inode charges. Measure pre-existing filesystem metadata/root overhead rather than assuming a zero physical baseline. Use fresh job-owned directories and bounded fixed fixture writes. Evaluate both multiple named files and an open file after unlink; it must remain charged until the final descriptor closes. Attempt one bounded allocation beyond capacity and one bounded inode creation beyond allowance, require a reported failure and reject the whole job. Do not rely on a directory walk, individual file limit, statvfs alone, or sampled high-water as enforcement. Capture transient limit events and parent-observed write errors; check cleanup and verified retained output outside the scratch domain. A tmpfs cap is not independent RAM capacity; include memory accounting, prohibit uncontrolled swap, and test confinement of all writable paths including IPC. Project quotas require independent proof of inheritance, protected quota controls and enforcement on unlinked files.
+
+## Risks, rollback, and stop rules
+
+Potential failure modes are resource exhaustion, unrelated cgroup termination, quota misconfiguration, accidental writes outside isolated capacity, host memory pressure, and inability to prove physical durability. Stop if isolation, effective controls, identity, sufficient capacity, or independent cleanup cannot be established. Never substitute shared groups or original data. Before actual execution, produce environment-specific commands with exact delegated path and identity, guest resource allocation, mount/quotas, approved package sizes if needed, teardown and verification. No general privileged command recipe here: those parameters are not known, and setup is not authorised.
+
+Future rollback must terminate only the owned guest/job, verify empty group and closed descriptors, release only its approved disposable scratch domain and guest resources, and preserve bounded synthetic evidence outside the guest. No deletion or unmount of host or original storage. If cleanup fails, quarantine the disposable environment and report rather than proceeding. No Phase 5F activation until relevant gates are verified and reviewed. Host-specific/physical durability validation remains separate.
+
+## Current evidence
+
+The existing 287-test synthetic baseline verifies model counter parsing, not live kernel enforcement. A subsequent scratch evidence model and ordinary-file open-unlinked diagnostic are pending CI. Even if those pass, all live kernel/ABI/scratch/snapshot/physical durability requirements remain open. No machine changes performed.
