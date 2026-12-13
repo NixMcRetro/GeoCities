@@ -58,3 +58,45 @@ The existing 287-test synthetic baseline verifies model counter parsing, not liv
 User approved using the existing Ubuntu installation for testing when ready. Prefer this over unnecessary new guest provisioning for suitable tests. Interpret this as permission for read-only capability inventory and bounded unprivileged, non-destructive synthetic tests on the confirmed existing installation, using isolated disposable fixtures and existing tools only. Confirm the specific target, actual OS/version, available resources, and safe working location before execution; do not assume N100 identity or available capacity. This is not approval for installing packages, new downloads, privileged operations, mount/quota/cgroup configuration changes, service/network changes, original archives/SSD access, destructive operations, or production deployment. Any such action still requires separate explicit approval with commands, effects, risks and rollback. If existing isolation cannot safely support live exhaustion or group termination tests, defer them to a separately approved disposable environment. No native commands executed in this checkpoint; regular Chat connectors do not provide direct SSH access. Provide reviewed commands for the confirmed target when ready. Existing AGENTS safety requirements remain controlling.
 
 Actual reopening CI [49065723294 / 150927449639](https://github.com/NixMcRetro/GeoCities/actions/runs/49065723294/job/150927449639): 301 tests in 113.082 s, 299 passed, two explicit skips, zero failures and no ResourceWarnings. All three reopening regression methods, 40 process exits and 20 I/O fault scenarios passed. Documentation CI 49065765133 still in progress at inspection. Phase 5E remains active; no production backend/decoder/policy selection, Phase 5F activation or merge. 
+
+
+## Geo13 Existing Ubuntu Read-Only Capability Inventory - 13th December 2026 AEDT
+
+Prepared under the existing Ubuntu testing approval, not an instruction to provision a new machine. The operator must first identify the intended existing Ubuntu installation and confirm their home directory is on an ordinary local non-archive filesystem. Run from that target's normal unprivileged shell only; do not use sudo, mount an SSD, or enumerate archive trees. No files are created by these commands, no packages/downloads, no service or configuration changes. Host-specific output belongs in private notes, not the public repository. Missing commands or package versions are evidence of unavailable capability, not instructions to install them.
+
+```sh
+printf '%s\n' '=== TARGET ==='
+hostname
+uname -m
+uname -r
+grep -E '^(PRETTY_NAME|VERSION_ID|VERSION_CODENAME)=' /etc/os-release
+id -u
+printf '%s\n' '=== CAPACITY ==='
+getconf _NPROCESSORS_ONLN
+grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+df -Pk -- "$HOME"
+df -Pi -- "$HOME"
+stat -f -c 'home filesystem: %T' -- "$HOME"
+printf '%s\n' '=== EXISTING TOOLS ==='
+for tool in python3 cc gcc git 7zz fsverity findmnt; do
+    command -v "$tool" || printf '%s\n' "$tool: unavailable"
+done
+python3 --version
+if test -f /usr/include/lzma.h; then
+    printf '%s\n' 'liblzma header: present'
+else
+    printf '%s\n' 'liblzma header: unavailable'
+fi
+for pkg in libarchive13t64 liblzma5 liblzma-dev libseccomp2 gcc fsverity 7zip; do
+    dpkg-query -W "$pkg" 2>/dev/null || printf '%s\n' "$pkg: unavailable"
+done
+printf '%s\n' '=== CGROUP OBSERVATION ONLY ==='
+findmnt -n -o TARGET,FSTYPE,OPTIONS -T /sys/fs/cgroup
+if test -r /sys/fs/cgroup/cgroup.controllers; then
+    cat /sys/fs/cgroup/cgroup.controllers
+fi
+cat /proc/self/cgroup
+printf '%s\n' '=== END READ-ONLY INVENTORY ==='
+```
+
+These observations establish only host identity, software presence, resources and mount/controller visibility. They do not establish cgroup delegation, scratch quota, fs-verity usability, compiler/header/runtime ABI match, or physical durability. No writing/compiling/testing yet. After private results review choose a confirmed disposable work namespace, existing pinned repository/oracle availability and appropriate limits. If any needed prerequisite is unavailable, record a skip and propose a separate explicitly approved plan rather than installing or escalating. Do not run the full hosted CI setup or its package/download steps on the existing installation.
