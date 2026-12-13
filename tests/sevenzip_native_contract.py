@@ -9,7 +9,7 @@ import json
 import re
 
 from sevenzip_budget_record import canonical, sha
-from sevenzip_containment_evidence import GroupIdentity, FILES, sample, MAX_COUNTER
+from sevenzip_containment_evidence import GroupIdentity, FILES, sample, counters, MAX_COUNTER
 from sevenzip_input_packet import pack_parts, unpack_parts
 from sevenzip_parent_validation import validate_result, MAX_IPC
 
@@ -21,7 +21,9 @@ OBSERVATION_GRACE_NS = 1_500_000_000
 CPU_THRESHOLD = 6_000_000
 CONTROLS = {"cpu.max": "50000 100000", "memory.max": "67108864",
             "memory.swap.max": "0", "memory.oom.group": "1", "pids.max": "4"}
-DESCRIPTORS = set(FILES) | set(CONTROLS) | {"cgroup.procs", "cgroup.kill"}
+MEMBERSHIP = {"cgroup.procs", "cgroup.threads"}
+MEMORY = {"memory.current", "memory.peak"}
+DESCRIPTORS = set(FILES) | set(CONTROLS) | MEMBERSHIP | MEMORY | {"cgroup.kill"}
 PINS = ("9ab905a0dfced83999ebe2a6f69cd034634c3df77255e032d94558498f87b140",
         "cf255b822ebeabc1ff11fd62b2da8d8d7449e3008c20213fda9f5e6477312436", 206, 1)
 PACKET_SHA = "6620139239c3400aa23b5d3f96818c6906628e5c171b06d68feb61c826c77419"
@@ -124,12 +126,30 @@ def decoder_valid(ipc, diagnostic):
         return False
 
 
+def member_ids(raw):
+    require(type(raw) is str and len(raw) <= 4096)
+    if raw == "":
+        return set()
+    require(raw.endswith("\n"))
+    rows = raw[:-1].split("\n")
+    require(len(rows) <= 4 and all(re.fullmatch(r"[1-9][0-9]{0,9}", v) for v in rows))
+    values = {number(int(v), 1, (1 << 31)-1) for v in rows}
+    require(len(values) == len(rows))
+    return values
+
+
+def memory_value(raw):
+    require(type(raw) is str and re.fullmatch(r"(0|[1-9][0-9]{0,19})\n", raw) is not None)
+    return number(int(raw), 0, int(CONTROLS["memory.max"]))
+
+
 def replay(c, trace, artifacts):
     g = context_check(c)
     require(type(trace) is list and 7 <= len(trace) <= 192)
     pos = 0
     last_ns = -1
     previous = None
+    peak = 0
     start = None
     seen = {process(c["supervisor"])[0], process(c["watchdog"])[0]}
     used = set()
@@ -146,10 +166,10 @@ def replay(c, trace, artifacts):
         last_ns = ns
         return e
 
-    def observe(e, *, empty=False, release=False):
-        nonlocal previous
+    def observe(e, *, empty=False, worker_pid=None):
+        nonlocal previous, peak
         o = e["snapshot"]
-        keys(o, "before after descriptors_before descriptors_after controls records")
+        keys(o, "before after descriptors_before descriptors_after controls records membership memory")
         require(group(o["before"]) == g and group(o["after"]) == g)
         require(canonical(o["descriptors_before"]) == canonical(c["descriptors"])
                 and canonical(o["descriptors_after"]) == canonical(c["descriptors"])
@@ -160,43 +180,58 @@ def replay(c, trace, artifacts):
         current = sample(g, g, g, {k: v.encode("ascii") for k, v in raw.items()},
                          (e["ns"] - start)//1000)
         require(current.pids_current <= 4)
+        require(all(v == 0 for name in ("memory.events", "pids.events")
+                    for v in counters(raw[name].encode("ascii"), FILES[name]).values()))
+        require(counters(raw["cgroup.events"].encode("ascii"), ("populated", "frozen"))["frozen"] == 0)
+        require(type(o["membership"]) is dict and set(o["membership"]) == MEMBERSHIP)
+        members, threads = (member_ids(o["membership"][n]) for n in ("cgroup.procs", "cgroup.threads"))
+        require(type(o["memory"]) is dict and set(o["memory"]) == MEMORY)
+        used_memory = memory_value(o["memory"]["memory.current"])
+        new_peak = memory_value(o["memory"]["memory.peak"])
+        require(new_peak >= peak and new_peak >= used_memory)
+        peak = new_peak
         if previous is not None:
             require(all(getattr(current, k) >= getattr(previous, k)
                         for k in vars(current) if k not in ("pids_current", "populated")))
         require(not any((current.oom, current.oom_kill, current.oom_group_kill,
                          current.memory_max_events, current.pids_max_events)))
         if empty:
-            require(current.pids_current == current.populated == 0)
-        if release:
-            require(current.pids_current == current.populated == 1)
+            require(current.pids_current == current.populated == 0 and not members and not threads)
+        if worker_pid is not None:
+            require(current.pids_current == current.populated == 1 and members == threads == {worker_pid})
         previous = current
         return current
 
     baseline = take("baseline", "snapshot")
     start = baseline["ns"]
-    require(not any(vars(observe(baseline, empty=True)).values()))
-    arm = take("arm", "watchdog kill_descriptor deadline_ns")
+    require(not any(vars(observe(baseline, empty=True)).values()) and peak == 0)
+    arm = take("arm", "watchdog kill_descriptor deadline_origin_ns deadline_ns")
     require(process(arm["watchdog"]) == process(c["watchdog"]))
     require(group(arm["kill_descriptor"]) == group(c["descriptors"]["cgroup.kill"]))
     deadline = number(arm["deadline_ns"])
-    require(deadline == arm["ns"] + DEADLINE_NS)
+    origin = number(arm["deadline_origin_ns"], baseline["ns"], arm["ns"])
+    require(deadline == origin + DEADLINE_NS and arm["ns"] < deadline)
 
     def stage(name):
-        begin = take("release", "stage worker parent atomic member_verified descriptor_policy stage_policy_ready sealed_packet_sha256 snapshot")
-        require(begin["stage"] == name and process(begin["parent"]) == process(c["supervisor"]))
+        begin = take("release", "stage worker parent launcher launcher_parent atomic member_verified descriptor_policy stage_policy_ready sealed_packet_sha256 snapshot")
+        launcher = process(begin["launcher"])
+        require(begin["stage"] == name and process(begin["launcher_parent"]) == process(c["supervisor"])
+                and process(begin["parent"]) == launcher)
         worker = process(begin["worker"])
-        require(worker[0] not in seen and arm["ns"] <= begin["ns"] < deadline)
-        seen.add(worker[0])
+        require(launcher[0] not in seen and worker[0] not in seen and launcher[0] != worker[0]
+                and arm["ns"] <= begin["ns"] < deadline)
+        seen.update((launcher[0], worker[0]))
         require(all(begin[k] is True for k in
                     ("atomic", "member_verified", "descriptor_policy", "stage_policy_ready")))
         require(begin["sealed_packet_sha256"] == (None if name == "prepare" else PACKET_SHA))
-        require(observe(begin, release=True).cpu_usec < CPU_THRESHOLD)
+        require(observe(begin, worker_pid=worker[0]).cpu_usec < CPU_THRESHOLD)
         while pos < len(trace) and trace[pos].get("op") == "sample":
             e = take("sample", "stage snapshot")
             require(e["stage"] == name and e["ns"] < deadline)
             require(observe(e).cpu_usec < CPU_THRESHOLD)
-        end = take("reap", "stage worker signal code")
-        require(end["stage"] == name and process(end["worker"]) == worker)
+        end = take("reap", "stage worker launcher signal code")
+        require(end["stage"] == name and process(end["worker"]) == worker
+                and process(end["launcher"]) == launcher)
         sig = number(end["signal"], 0, 64)
         if sig:
             require(end["code"] is None)
@@ -239,7 +274,8 @@ def replay(c, trace, artifacts):
             and number(report["deadline_ns"]) == deadline
             and number(report["first_cpu_usec"]) == 0
             and number(report["last_cpu_usec"]) <= previous.cpu_usec)
-    number(report["samples"], 1, 10000)
+    number(report["samples"], 1, 200)
+    require(report["last_cpu_usec"] < CPU_THRESHOLD)
     action = number(report["action_ns"], arm["ns"], report["ns"])
     if classification == "deadline-rejected":
         require(report["action"] == "deadline-kill"

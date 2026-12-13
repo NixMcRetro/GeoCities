@@ -32,27 +32,32 @@ def fixture_context(job="1"*32):
 
 
 def transcript(c, kind):
-    def snap(cpu, running=False):
+    def snap(cpu, running=False, pid=None):
         return dict(before=c["group"], after=c["group"],
                     descriptors_before=c["descriptors"], descriptors_after=c["descriptors"],
                     controls=CONTROLS.copy(), records={k: v.decode("ascii") for k,v in
-                        records(cpu=cpu, current=int(running), populated=int(running)).items()})
+                        records(cpu=cpu, current=int(running), populated=int(running)).items()},
+                    membership=dict.fromkeys(("cgroup.procs", "cgroup.threads"),
+                                             str(pid)+"\n" if running else ""),
+                    memory={"memory.current": "0\n", "memory.peak": "0\n"})
     deadline = 8_000_000_100
     def event(op, ns, **kw):
         return dict(op=op, ns=ns, **kw)
     def stage(name, pid, base, cpu, code, signal=0, end=None):
         worker = dict(pid=pid, start_ticks=pid)
+        launcher = dict(pid=pid+100, start_ticks=pid-1)
         end = base+1000 if end is None else end
-        return [event("release", base, stage=name, worker=worker, parent=c["supervisor"],
+        return [event("release", base, stage=name, worker=worker, parent=launcher,
+                      launcher=launcher, launcher_parent=c["supervisor"],
                       atomic=True, member_verified=True, descriptor_policy=True,
                       stage_policy_ready=True, sealed_packet_sha256=(
-                          None if name=="prepare" else PACKET_SHA), snapshot=snap(cpu, True)),
-                event("reap", end, stage=name, worker=worker, signal=signal, code=code),
+                          None if name=="prepare" else PACKET_SHA), snapshot=snap(cpu, True, pid)),
+                event("reap", end, stage=name, worker=worker, launcher=launcher, signal=signal, code=code),
                 event("drain", end+100, stage=name, snapshot=snap(cpu+10))]
     prep_fail = kind=="preparation-failed"
     t = [event("baseline", 0, snapshot=snap(0)),
-         event("arm", 100, watchdog=c["watchdog"], kill_descriptor=c["descriptors"]["cgroup.kill"],
-               deadline_ns=deadline)]
+         event("arm", 150, watchdog=c["watchdog"], kill_descriptor=c["descriptors"]["cgroup.kill"],
+               deadline_origin_ns=100, deadline_ns=deadline)]
     t += stage("prepare", 1002, 200, 0, 42 if prep_fail else 0)
     cpu = 10
     action = 1500
@@ -140,6 +145,8 @@ class NativeContractTests(unittest.TestCase):
             return p
         cases = [mutate(1,"deadline_ns",9_000_000_100),
                  mutate(2,"atomic",False),mutate(2,"member_verified",False),
+                 mutate(2,"parent",dict(pid=1000,start_ticks=1)),
+                 mutate(2,"launcher_parent",dict(pid=999,start_ticks=1)),
                  mutate(3,"worker",dict(pid=999,start_ticks=1)),
                  mutate(5,"packet_sha256","0"*64),mutate(6,"stage","prepare"),
                  mutate(6,"sealed_packet_sha256","0"*64),
@@ -152,6 +159,12 @@ class NativeContractTests(unittest.TestCase):
         cases.append(p)
         p = json.loads(raw)
         p["trace"][6]["snapshot"]["records"].pop("memory.events")
+        cases.append(p)
+        p = json.loads(raw)
+        p["trace"][6]["snapshot"]["membership"]["cgroup.threads"] = "999\n"
+        cases.append(p)
+        p = json.loads(raw)
+        p["trace"][6]["snapshot"]["memory"]["memory.peak"] = "999999999\n"
         cases.append(p)
         p = json.loads(raw)
         del p["trace"][5]
