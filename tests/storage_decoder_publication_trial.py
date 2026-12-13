@@ -2,7 +2,6 @@
 import json
 import os
 import stat
-import zlib
 from storage_capture_time_trial import Observation
 from storage_resource_time_trial import Response
 from storage_manifest_trial import ManifestTrial, Provenance
@@ -32,8 +31,9 @@ def trial_from_entries(entries,archive_pin,*,records=None):
             payload=bytes.fromhex(rec["payload_hex"])
             time=rec["mtime"]
         # Explicit fixture-only locator, not a recovered historical URL.
+        # Hash the raw name for a bounded locator, preserving the complete name separately.
         # Equal raw names deliberately share a synthetic lookup identity.
-        rows.append(Observation(i,"http://synthetic.invalid/member/"+raw,raw,
+        rows.append(Observation(i,"http://synthetic.invalid/member/"+sha(bytes.fromhex(raw)),raw,
                                 time*1000000000,payload,sha(payload),()))
         responses.append(Response(i,None))
         sources.append(Provenance(i,"synthetic:decoder-fixtures","synthetic:7z",
