@@ -56,14 +56,39 @@ def expected_trial(mode,pins):
     return entries,trial_from_entries(entries,pins[0])
 
 
-def bounded_read(path,cap):
-    st=path.lstat()
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_size>cap:
+def fingerprint(st):
+    return (st.st_dev,st.st_ino,st.st_mode,st.st_nlink,st.st_size,
+            st.st_mtime_ns,st.st_ctime_ns)
+
+
+def checked_read(path,cap,*,links=1):
+    # Open the leaf once, do not follow links or block on a substituted FIFO.
+    # Still assumes a trusted parent namespace; not a dirfd traversal sandbox.
+    before=path.lstat()
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink!=links
+            or not 0<=before.st_size<=cap):
         raise ValueError("Invalid retained artifact")
-    data=path.read_bytes()
-    if len(data)!=st.st_size:
-        raise ValueError("Retained artifact length mismatch")
-    return data
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
+    try:
+        expected=fingerprint(before)
+        if fingerprint(os.fstat(fd))!=expected:
+            raise ValueError("Retained artifact replaced before read")
+        data=bytearray()
+        while len(data)<before.st_size:
+            block=os.read(fd,min(65536,before.st_size-len(data)))
+            if not block:
+                raise ValueError("Retained artifact short read")
+            data.extend(block)
+        if (os.read(fd,1) or fingerprint(os.fstat(fd))!=expected
+                or fingerprint(path.lstat())!=expected):
+            raise ValueError("Retained artifact changed during read")
+        return bytes(data),expected
+    finally:
+        os.close(fd)
+
+
+def bounded_read(path,cap):
+    return checked_read(path,cap)[0]
 
 
 def derive(mode,pins,ipc,diagnostic,status,budget_pin):
@@ -204,11 +229,24 @@ def inspect(root,backend,mode,pins):
         st=p.lstat()
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(st.st_mode) or not 0<st.st_size<=MARKER_CAP:
-        raise ValueError("Invalid decoder publication marker")
-    data=p.read_bytes()
-    record=json.loads(data)
-    if type(record) is not dict or canonical(record)!=data or record!=candidate(
-            root,backend,record.get("attempt"),mode,pins):
-        raise ValueError("Decoder publication identity mismatch")
-    return record
+    try:
+        data,identity=checked_read(p,MARKER_CAP,links=2)
+        if not data or fingerprint(st)!=identity:
+            raise ValueError("Invalid decoder publication marker")
+        record=json.loads(data)
+        if (type(record) is not dict or canonical(record)!=data
+                or record.get("attempt") not in ATTEMPTS):
+            raise ValueError("Invalid decoder marker record")
+        prepared=root/(record["attempt"]+".prepared")
+        if checked_read(prepared,MARKER_CAP,links=2)!=(data,identity):
+            raise ValueError("Publication link identity mismatch")
+        if record!=candidate(root,backend,record["attempt"],mode,pins):
+            raise ValueError("Decoder publication identity mismatch")
+        # Recheck both names after semantic verification. A copied marker,
+        # missing prepared link, or changed winner must not be accepted.
+        if (checked_read(p,MARKER_CAP,links=2)!=(data,identity)
+                or checked_read(prepared,MARKER_CAP,links=2)!=(data,identity)):
+            raise ValueError("Publication marker changed during verification")
+        return record
+    except (OSError,TypeError,KeyError,ValueError,RecursionError) as exc:
+        raise ValueError("Invalid committed decoder state") from exc

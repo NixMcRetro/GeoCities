@@ -359,3 +359,83 @@ class DecoderPublicationTests(unittest.TestCase):
                     self.assertEqual(json.loads((root/"attempt-b.prepared").read_bytes())["attempt"],
                                      "attempt-b")
                     self.assertTrue((root/"attempt-a"/"receipt.json").is_file())
+
+    def test_committed_marker_requires_original_prepared_link(self):
+        mode="solid"
+        pins,outcome,budget=self.launch(mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            for backend in BACKENDS:
+                for case in ("copy","missing","extra-link","symlink"):
+                    with self.subTest(backend=backend,case=case):
+                        root=Path(tmp)/(backend+"-"+case); root.mkdir()
+                        prepare(root,backend,"attempt-a",mode,pins,outcome,budget)
+                        self.assertTrue(commit(root,backend,"attempt-a",mode,pins))
+                        published=inspect(root,backend,mode,pins)
+                        p=root/"commit.json"; q=root/"attempt-a.prepared"
+                        data=p.read_bytes()
+                        self.assertEqual(p.stat().st_ino,q.stat().st_ino)
+                        if case=="copy":
+                            p.rename(root/"retained-marker")
+                            p.write_bytes(data)
+                        elif case=="missing":
+                            q.rename(root/"retained-prepared")
+                        elif case=="extra-link":
+                            os.link(p,root/"extra-link")
+                        else:
+                            p.rename(root/"retained-marker")
+                            p.symlink_to(q.name)
+                        self.assertEqual(p.read_bytes(),data)
+                        self.assertEqual(canonical(candidate(root,backend,"attempt-a",mode,pins)),
+                                         canonical(published))
+                        with self.assertRaises(ValueError):
+                            inspect(root,backend,mode,pins)
+
+    def test_checked_read_rejects_leaf_replacement_and_growth(self):
+        from storage_decoder_publication_trial import bounded_read
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for case in ("replacement","growth","fifo","symlink"):
+                with self.subTest(case=case):
+                    p=root/case
+                    p.write_bytes(b"abc")
+                    retained=root/(case+".retained")
+                    real_open=os.open
+                    def changed(path,flags,*args,**kwargs):
+                        if case=="growth":
+                            with p.open("ab") as stream:
+                                stream.write(b"x"*32)
+                        else:
+                            p.rename(retained)
+                            if case=="fifo":
+                                os.mkfifo(p)
+                            elif case=="symlink":
+                                p.symlink_to(retained.name)
+                            else:
+                                p.write_bytes(b"abc")
+                        return real_open(path,flags,*args,**kwargs)
+                    baseline=len(os.listdir("/proc/self/fd"))
+                    with patch("storage_decoder_publication_trial.os.open",side_effect=changed):
+                        with self.assertRaises((OSError,ValueError)):
+                            bounded_read(p,3)
+                    self.assertEqual(len(os.listdir("/proc/self/fd")),baseline)
+
+    def test_marker_replacement_during_semantic_verification(self):
+        import storage_decoder_publication_trial as publication
+        mode="solid"
+        pins,outcome,budget=self.launch(mode)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            prepare(root,"packed","attempt-a",mode,pins,outcome,budget)
+            self.assertTrue(commit(root,"packed","attempt-a",mode,pins))
+            p=root/"commit.json"
+            data=p.read_bytes()
+            real_candidate=publication.candidate
+            def changed(*args,**kwargs):
+                result=real_candidate(*args,**kwargs)
+                p.rename(root/"retained-marker")
+                p.write_bytes(data)
+                return result
+            with patch.object(publication,"candidate",side_effect=changed):
+                with self.assertRaises(ValueError):
+                    inspect(root,"packed",mode,pins)
+            self.assertEqual(p.read_bytes(),data)
