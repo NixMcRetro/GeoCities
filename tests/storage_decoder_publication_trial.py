@@ -250,3 +250,18 @@ def inspect(root,backend,mode,pins):
         return record
     except (OSError,TypeError,KeyError,ValueError,RecursionError) as exc:
         raise ValueError("Invalid committed decoder state") from exc
+
+
+def contained_preflight(operation, backend, data, anchor, budget_data, mode, pins, outcome):
+    """Separate strict boundary: model validation cannot authorise publication.
+
+    Legacy prepare/commit/inspect above remain synthetic test interfaces only.
+    This entrypoint performs no staging, commit, reopen or filesystem mutation.
+    """
+    from sevenzip_containment_receipt import validate
+    from sevenzip_containment_model import require_live_containment
+    if operation not in ("prepare", "commit", "inspect") or backend not in BACKENDS:
+        raise ValueError("Invalid contained publication operation")
+    validate(data, anchor, budget_data, mode, pins, outcome)
+    require_live_containment()
+    raise RuntimeError("No contained publication implementation")
