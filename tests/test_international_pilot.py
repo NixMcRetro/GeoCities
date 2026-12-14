@@ -2,6 +2,8 @@
 from hashlib import sha256
 from io import BytesIO
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tarfile
 import tempfile
@@ -615,6 +617,14 @@ class InternationalPilotTest(unittest.TestCase):
                              "object or HTML verification failed")
 
     def test_large_missing_report_http_acceptance(self):
+        # Linux ru_maxrss can carry the parent's resident high-water into an
+        # exec'd child. Keep this intentionally large fixture out of the
+        # full-suite process before resource-bounded decoder tests run.
+        worker = Path(__file__).with_name("pilot_scale_worker.py").resolve()
+        subprocess.run([sys.executable, str(worker)], check=True, timeout=180,
+                       cwd=worker.parent.parent)
+
+    def _large_missing_report_http_acceptance(self):
         # Synthetic metadata only: comparable scale, no archive payloads or
         # real URLs. Test the same CLI helper used on an operator's manifest.
         import math
