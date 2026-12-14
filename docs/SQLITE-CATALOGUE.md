@@ -655,3 +655,18 @@ page generated; only three payload reads. Bad payload and aggregate budget
 rejection passed. No full-suite rerun. Next expand fixture coverage for
 CSS/assets/affinity/conflicts, unsupported and skipped sources, independent
 retained presentation fixity and metadata extraction before integration.
+
+## Geo28D3a - Required retained presentation pins (15th December 2026 AEDT)
+
+Selective regeneration now requires a caller-supplied retained text SHA-256
+inventory keyed by stable source member identity. Inventory membership must
+match the old dependency sources exactly, with valid digests and bounded
+source count. Reused text is verified before emitting; static asset fixity
+and dirty/new payload validation remain unchanged. A supplied pin inventory
+must itself come from a trusted, independently verified source; this change
+does not yet create or seal that inventory. Fixture pins are computed from
+the original synthetic reconstruction before reuse. The fixture rejects
+modified retained text and an incomplete inventory. Output still requires
+an atomic publication stage. Targeted CI pending. Expanded CSS/assets and
+conflict parity, unclassified/skipped handling, independent extraction and
+scale remain Geo29 priorities.

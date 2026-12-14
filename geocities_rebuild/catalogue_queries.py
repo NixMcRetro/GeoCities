@@ -957,19 +957,27 @@ MAX_REGEN_BYTES = 128 * 1024**2
 MAX_REGEN_DOCUMENT = 16 * 1024**2
 
 
-def regenerate_site(plan, read_payload, read_retained, emit):
+def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pins=None):
     """Synthetic-only selective renderer, using callbacks rather than paths.
 
     The expanded catalogue is metadata input, not a source of rendered pages,
-    missing rows, or affinity reports. Retained derived bytes are trusted;
-    a future native implementation must independently seal/verify them.
+    missing rows, or affinity reports. Retained derived bytes require caller-pinned SHA-256 values;
+    provenance and independent sealing of that pin inventory remain separate.
     Refuse skipped/unclassified retained sources rather than publish a
     provisional result. An interrupted or failed sink is not a complete site.
     No archive reads, CLI, native publication or ingestion.
     """
     if plan.dependencies.unclassified_page(limit=1)["rows"] or plan.dependencies.skipped_source_page(limit=1)["rows"]:
         raise ValueError("Retained dependency coverage requires review")
+    if not isinstance(retained_text_pins, dict) or len(retained_text_pins)>MAX_DEPENDENCY_SOURCES:
+        raise ValueError("Independent retained text digest inventory required")
+    for identity,digest in retained_text_pins.items():
+        parse_occurrence_identity(identity)
+        pin(digest)
     retained = plan.inventory["retained_members"]
+    expected_pins = {identity for (identity,) in plan.dependencies.db.execute("SELECT identity FROM sources")}
+    if set(retained_text_pins)!=expected_pins:
+        raise ValueError("Retained text digest inventory membership mismatch")
     pending = iter(groupby(plan.retained_projection(),key=lambda r:r["source_identity"]))
     current = next(pending,None)
     missing, affine, sites = [], [], defaultdict(list)
@@ -1064,7 +1072,10 @@ def regenerate_site(plan, read_payload, read_retained, emit):
                 audit(row,item["target"],item["role"],item["after"])
                 if item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
                     raise ValueError("Retained missing numbering mismatch")
-            write(name,charge(read_retained(row)))
+            data=charge(read_retained(row))
+            if sha256(data).hexdigest()!=retained_text_pins[identity]:
+                raise ValueError("Retained presentation fixity mismatch")
+            write(name,data)
             operations["copied_text"]+=1
             continue
         text,encoding,confidence,declared=decode_text(payload(row),row["host"],css)

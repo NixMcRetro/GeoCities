@@ -689,6 +689,8 @@ class CatalogueQueriesTest(unittest.TestCase):
             dirty={int(r["source_identity"].split(":")[1]) for r in projected
                    if r["requires_render"]}
             self.assertEqual(dirty,{0,1})
+            retained_pins={pins[0]+":"+str(i):file_digest(base/"old"/"site"/"r"/str(i)/"page.html")
+                           for i in range(4)}
             generated={}
             reads=[]
             def payload(row):
@@ -700,7 +702,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                 self.assertNotIn(name,generated)
                 generated[name]=data
             with SelectivePlan(cat1,cat2,dep,**options) as plan:
-                result=regenerate_site(plan,payload,retained,emit)
+                result=regenerate_site(plan,payload,retained,emit,retained_text_pins=retained_pins)
             self.assertEqual(reads,[0,1,4])
             self.assertEqual(result["operations"],{"regenerated_text":2,"copied_text":2,"new_text":1})
             oracle=base/"expanded"/"site"
@@ -710,11 +712,18 @@ class CatalogueQueriesTest(unittest.TestCase):
                 self.assertEqual(result[field],clean[field])
             with SelectivePlan(cat1,cat2,dep,**options) as plan:
                 with self.assertRaisesRegex(ValueError,"payload fixity"):
-                    regenerate_site(plan,lambda row:b"wrong",retained,lambda n,d:None)
+                    regenerate_site(plan,lambda row:b"wrong",retained,lambda n,d:None,retained_text_pins=retained_pins)
             with SelectivePlan(cat1,cat2,dep,**options) as plan:
                 with patch("geocities_rebuild.catalogue_queries.MAX_REGEN_BYTES",1):
                     with self.assertRaises(CandidateLimit):
-                        regenerate_site(plan,payload,retained,lambda n,d:None)
+                        regenerate_site(plan,payload,retained,lambda n,d:None,retained_text_pins=retained_pins)
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                with self.assertRaisesRegex(ValueError,"Retained presentation fixity"):
+                    regenerate_site(plan,payload,lambda row:retained(row)+b"x",lambda n,d:None,
+                                    retained_text_pins=retained_pins)
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                with self.assertRaisesRegex(ValueError,"inventory membership"):
+                    regenerate_site(plan,payload,retained,lambda n,d:None,retained_text_pins={})
             for i in range(4):
                 rel=Path("site")/"r"/str(i)/"page.html"
                 self.assertEqual((base/"old"/rel).read_bytes()!=(base/"expanded"/rel).read_bytes(),
