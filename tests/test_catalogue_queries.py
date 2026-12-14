@@ -2480,3 +2480,73 @@ print(json.dumps(result, sort_keys=True), flush=True)
             self.assertFalse((base/"refused").exists())
             self.assertFalse(list(base.glob(".inventory-*")))
 
+    def test_streamed_publication_receipt_legacy_order_and_budget(self):
+        import os
+        import shutil
+        from hashlib import sha256
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import packed,file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            ordered=base/"ordering";ordered.mkdir()
+            (ordered/"a").mkdir()
+            (ordered/"a"/"child").write_bytes(b"x")
+            (ordered/"a!").write_bytes(b"y")
+            (ordered/"a0").mkdir()
+            (ordered/"a0"/"child").write_bytes(b"z")
+            (ordered/"publication.json").write_bytes(b"ignored")
+            expected_paths=["a","a!","a/child","a0","a0/child"]
+            self.assertEqual([r["path"] for r in cq._publication_snapshot(ordered)],expected_paths)
+            with patch.object(cq,"MAX_PUBLICATION_FILES",4):
+                with self.assertRaises(cq.CandidateLimit):
+                    list(cq._publication_snapshot(ordered))
+            os.link(ordered/"a!",ordered/"link")
+            with self.assertRaisesRegex(ValueError,"hardlink"):
+                list(cq._publication_snapshot(ordered))
+            (ordered/"link").unlink()
+            (ordered/"link").symlink_to(ordered/"a!")
+            with self.assertRaisesRegex(ValueError,"symlink"):
+                list(cq._publication_snapshot(ordered))
+
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="new.gif">')],[("new.gif",b"new")]])
+            stage=base/"stage";stage.mkdir()
+            shutil.copytree(base/"expanded",stage/"reconstruction")
+            shutil.copytree(cat2,stage/"catalogue")
+            rec=stage/"reconstruction"
+            binding=dict(expected_manifest_sha256=opts["expanded_manifest_sha256"],
+                         expected_catalogue_sha256=opts["expanded_catalogue_sha256"])
+            inventory=cq.seal_presentation_inventory(rec,stage/"catalogue",stage/"inventory",**binding)
+            binding["expected_inventory_sha256"]=inventory["inventory_sha256"]
+            pins=dict(binding,expected_summary_sha256=file_digest(rec/"summary.json"))
+            for protocol in (1,2):
+                if protocol==2:
+                    renewal=cq.renew_dependency_store(rec,stage/"catalogue",stage/"inventory",
+                        stage/"dependencies",**binding)
+                    pins["expected_dependency_sha256"]=renewal["database_sha256"]
+                rows=[]
+                for path in sorted(stage.rglob("*"),key=lambda p:p.relative_to(stage).as_posix()):
+                    rel=path.relative_to(stage).as_posix()
+                    row=dict(path=rel,kind="directory" if path.is_dir() else "file")
+                    if path.is_file():
+                        row.update(bytes=path.stat().st_size,sha256=file_digest(path))
+                    rows.append(row)
+                expected=(packed(dict(protocol=protocol,kind="synthetic-publication",
+                    binding={k.removeprefix("expected_"):v for k,v in pins.items()},
+                    entries=rows))+"\n").encode("ascii")
+                with patch.object(cq,"MAX_PUBLICATION_SEAL",len(expected)-1):
+                    with self.assertRaises(cq.CandidateLimit):
+                        cq.seal_publication_stage(stage,**pins)
+                self.assertFalse((stage/"publication.json").exists())
+                self.assertFalse((stage/".publication.incoming").exists())
+                with patch.object(cq,"MAX_PUBLICATION_SEAL",len(expected)):
+                    receipt=cq.seal_publication_stage(stage,**pins)
+                marker=stage/"publication.json"
+                self.assertEqual(marker.read_bytes(),expected)
+                self.assertEqual(receipt["publication_sha256"],sha256(expected).hexdigest())
+                self.assertEqual(receipt["entries"],len(rows))
+                args=dict(pins,expected_publication_sha256=receipt["publication_sha256"])
+                self.assertEqual(cq.verify_publication_stage(stage,**args),receipt)
+                self.assertEqual(cq.recover_publication_seal(stage,**args),receipt)
+                marker.unlink()
+

@@ -3048,52 +3048,77 @@ MAX_PUBLICATION_SEAL = 8 * 1024**2
 
 
 def _publication_snapshot(directory, *, sync=False):
+    """Yield exact legacy path order without retaining all receipt rows.
+
+    Directory-entry keys and descent keys are distinct: a sibling 'a!' sorts
+    before 'a/child', although the directory entry 'a' comes first.
+    Only bounded pending path tasks are retained. Flush directories bottom-up.
+    """
     import os
     import stat
-    root = Path(directory)
+    root=Path(directory)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Invalid publication directory")
-    entries, directories, total = [], [], 0
-    pending = [root]
-    while pending:
-        parent = pending.pop()
-        directories.append(parent)
-        for item in sorted(parent.iterdir()):
-            rel = item.relative_to(root).as_posix()
-            mode = item.lstat().st_mode
-            if stat.S_ISDIR(mode):
-                pending.append(item)
-                entries.append(dict(path=rel,kind="directory"))
-            elif stat.S_ISREG(mode):
-                if item.stat().st_nlink != 1:
-                    raise ValueError("Publication hardlink not allowed")
-                if rel in ("publication.json", ".publication.incoming"):
-                    continue
-                size = item.stat().st_size
-                total += size
-                if total > MAX_PUBLICATION_BYTES:
-                    raise CandidateLimit("Publication byte budget exceeded")
-                with item.open("rb") as f:
-                    h = sha256()
-                    n = 0
-                    while chunk := f.read(1024*1024):
-                        n += len(chunk)
-                        if n > size:
-                            raise ValueError("Publication file changed")
-                        h.update(chunk)
-                    if n != size:
-                        raise ValueError("Publication file changed")
-                    if sync:
-                        os.fsync(f.fileno())
-                entries.append(dict(path=rel,kind="file",bytes=size,sha256=h.hexdigest()))
-            else:
-                raise ValueError("Publication special file or symlink")
-            if len(entries)>MAX_PUBLICATION_FILES:
-                raise CandidateLimit("Publication entry budget exceeded")
-    if sync:
-        for parent in sorted(directories,key=lambda p:len(p.parts),reverse=True):
-            _sync_directory(parent)
-    return sorted(entries,key=lambda r:r["path"])
+    discovered=total=0
+    def tasks(parent):
+        nonlocal discovered
+        pending=[]
+        with os.scandir(parent) as children:
+            for item in children:
+                path=Path(item.path)
+                rel=path.relative_to(root).as_posix()
+                mode=item.stat(follow_symlinks=False).st_mode
+                if stat.S_ISREG(mode):
+                    if item.stat(follow_symlinks=False).st_nlink!=1:
+                        raise ValueError("Publication hardlink not allowed")
+                    if rel in ("publication.json",".publication.incoming"):
+                        continue
+                    kind="file"
+                elif stat.S_ISDIR(mode):
+                    kind="directory"
+                else:
+                    raise ValueError("Publication special file or symlink")
+                discovered+=1
+                if discovered>MAX_PUBLICATION_FILES:
+                    raise CandidateLimit("Publication entry budget exceeded")
+                pending.append((item.name,path,kind))
+                if kind=="directory":
+                    pending.append((item.name+"/",path,"descend"))
+        return iter(sorted(pending,key=lambda task:task[0]))
+    stack=[(root,tasks(root))]
+    while stack:
+        parent,pending=stack[-1]
+        task=next(pending,None)
+        if task is None:
+            if sync:
+                _sync_directory(parent)
+            stack.pop()
+            continue
+        _,item,kind=task
+        if kind=="descend":
+            stack.append((item,tasks(item)))
+            continue
+        rel=item.relative_to(root).as_posix()
+        if kind=="directory":
+            yield dict(path=rel,kind=kind)
+            continue
+        size=item.stat().st_size
+        total+=size
+        if total>MAX_PUBLICATION_BYTES:
+            raise CandidateLimit("Publication byte budget exceeded")
+        with item.open("rb") as f:
+            h=sha256()
+            n=0
+            while chunk:=f.read(1024*1024):
+                n+=len(chunk)
+                if n>size:
+                    raise ValueError("Publication file changed")
+                h.update(chunk)
+            if n!=size:
+                raise ValueError("Publication file changed")
+            if sync:
+                os.fsync(f.fileno())
+        yield dict(path=rel,kind=kind,bytes=size,sha256=h.hexdigest())
 
 
 def _sync_directory(path):
@@ -3103,6 +3128,18 @@ def _sync_directory(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _publication_pin_values(*, expected_manifest_sha256, expected_summary_sha256,
+                            expected_catalogue_sha256, expected_inventory_sha256,
+                            expected_dependency_sha256=None):
+    binding=dict(manifest_sha256=pin(expected_manifest_sha256),
+                 summary_sha256=pin(expected_summary_sha256),
+                 catalogue_sha256=pin(expected_catalogue_sha256),
+                 inventory_sha256=pin(expected_inventory_sha256))
+    if expected_dependency_sha256 is not None:
+        binding["dependency_sha256"]=pin(expected_dependency_sha256)
+    return binding
 
 
 def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha256,
@@ -3116,17 +3153,17 @@ def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha
     reconstruction=root/"reconstruction"
     catalogue=root/"catalogue"
     inventory=root/"inventory"
-    binding=dict(manifest_sha256=pin(expected_manifest_sha256),
-                 summary_sha256=pin(expected_summary_sha256),
-                 catalogue_sha256=pin(expected_catalogue_sha256),
-                 inventory_sha256=pin(expected_inventory_sha256))
+    binding=_publication_pin_values(expected_manifest_sha256=expected_manifest_sha256,
+        expected_summary_sha256=expected_summary_sha256,
+        expected_catalogue_sha256=expected_catalogue_sha256,
+        expected_inventory_sha256=expected_inventory_sha256,
+        expected_dependency_sha256=expected_dependency_sha256)
     allowed = {"reconstruction","catalogue","inventory","publication.json",".publication.incoming"}
     components = [
         (reconstruction, {"manifest.json","summary.json","payloads","site"}),
         (catalogue, {"catalogue.sqlite3","complete.json"}),
         (inventory, {"inventory.json"})]
     if expected_dependency_sha256 is not None:
-        binding["dependency_sha256"] = pin(expected_dependency_sha256)
         allowed.add("dependencies")
         components.append((root/"dependencies", {"dependencies.sqlite3","complete.json"}))
     if {p.name for p in root.iterdir()} - allowed:
@@ -3201,32 +3238,61 @@ def seal_publication_stage(stage, **pins):
     incoming=root/".publication.incoming"
     if marker.exists() or marker.is_symlink() or incoming.exists() or incoming.is_symlink():
         raise FileExistsError("Publication receipt already exists")
-    data, count = _capture_publication_receipt(root, **pins)
-    return _write_publication_receipt(root, data, count)
+    from tempfile import TemporaryFile
+    with TemporaryFile(mode="w+b",dir=root.parent) as spool:
+        digest,count,size=_capture_publication_receipt(root,sync=True,emit=spool.write,**pins)
+        return _write_publication_receipt(root,spool,digest,count,size)
 
 
-def _capture_publication_receipt(root, **pins):
-    entries=_publication_snapshot(root,sync=True)
-    binding=_publication_binding(root,**pins)
-    receipt=dict(protocol=2 if "dependency_sha256" in binding else 1,
-                 kind="synthetic-publication",binding=binding,entries=entries)
-    data=(packed(receipt)+"\n").encode("ascii")
-    if len(data)>MAX_PUBLICATION_SEAL:
-        raise CandidateLimit("Publication seal budget exceeded")
-    return data,len(entries)
+def _capture_publication_receipt(root, *, sync=False, emit=None, **pins):
+    """Hash exact canonical receipt bytes; optionally spool them privately."""
+    binding=_publication_pin_values(**pins)
+    h=sha256()
+    count=size=0
+    def write(data):
+        nonlocal size
+        size+=len(data)
+        if size>MAX_PUBLICATION_SEAL:
+            raise CandidateLimit("Publication seal budget exceeded")
+        h.update(data)
+        if emit is not None:
+            emit(data)
+    write(b'{"binding":'+packed(binding).encode("ascii")+b',"entries":[')
+    for row in _publication_snapshot(root,sync=sync):
+        if count:
+            write(b",")
+        write(packed(row).encode("ascii"))
+        count+=1
+    # Verify all semantic component pins after the bounded physical scan,
+    # before accepting a digest or exposing a receipt.
+    if _publication_binding(root,**pins)!=binding:
+        raise ValueError("Publication binding mismatch")
+    write(b'],"kind":"synthetic-publication","protocol":'+
+          (b"2" if "dependency_sha256" in binding else b"1")+b'}\n')
+    return h.hexdigest(),count,size
 
 
-def _write_publication_receipt(root,data,count):
+def _write_publication_receipt(root,spool,digest,count,size):
     import os
     incoming,marker=root/".publication.incoming",root/"publication.json"
+    spool.seek(0)
+    h=sha256()
+    written=0
     with incoming.open("xb") as f:
-        f.write(data)
+        while chunk:=spool.read(1024*1024):
+            written+=len(chunk)
+            if written>size:
+                raise ValueError("Publication scratch receipt mismatch")
+            f.write(chunk)
+            h.update(chunk)
+        if written!=size or h.hexdigest()!=digest:
+            raise ValueError("Publication scratch receipt mismatch")
         f.flush()
         os.fsync(f.fileno())
     os.rename(incoming,marker)
     _sync_directory(root)
     _sync_directory(root.parent)
-    return dict(publication_sha256=sha256(data).hexdigest(),entries=count)
+    return dict(publication_sha256=digest,entries=count)
 
 
 def recover_publication_seal(stage, *, expected_publication_sha256=None, **pins):
@@ -3251,22 +3317,25 @@ def recover_publication_seal(stage, *, expected_publication_sha256=None, **pins)
             raise ValueError("Invalid publication receipt recovery file")
     if marker.exists() and incoming.exists():
         raise ValueError("Ambiguous receipt recovery state")
-    data,count=_capture_publication_receipt(root,**pins)
-    digest=sha256(data).hexdigest()
-    if expected_publication_sha256 is not None and digest!=pin(expected_publication_sha256):
-        raise ValueError("Recovered publication seal mismatch")
-    if marker.exists():
-        with marker.open("rb") as f:
-            if f.read(MAX_PUBLICATION_SEAL+1)!=data:
+    from tempfile import TemporaryFile
+    with TemporaryFile(mode="w+b",dir=root.parent) as spool:
+        digest,count,size=_capture_publication_receipt(root,sync=True,emit=spool.write,**pins)
+        if expected_publication_sha256 is not None and digest!=pin(expected_publication_sha256):
+            raise ValueError("Recovered publication seal mismatch")
+        if marker.exists():
+            actual_size,actual_digest=_bounded_file_digest(marker,MAX_PUBLICATION_SEAL,
+                                                          "Publication seal budget exceeded")
+            if (actual_size,actual_digest)!=(size,digest):
                 raise ValueError("Existing publication receipt mismatch")
-            os.fsync(f.fileno())
-        _sync_directory(root)
-        _sync_directory(root.parent)
-        return dict(publication_sha256=digest,entries=count)
-    if incoming.exists():
-        incoming.unlink()
-        _sync_directory(root)
-    return _write_publication_receipt(root,data,count)
+            with marker.open("rb") as f:
+                os.fsync(f.fileno())
+            _sync_directory(root)
+            _sync_directory(root.parent)
+            return dict(publication_sha256=digest,entries=count)
+        if incoming.exists():
+            incoming.unlink()
+            _sync_directory(root)
+        return _write_publication_receipt(root,spool,digest,count,size)
 
 
 def verify_publication_stage(stage, *, expected_publication_sha256, **pins):
@@ -3276,17 +3345,16 @@ def verify_publication_stage(stage, *, expected_publication_sha256, **pins):
             or not marker.is_file() or (root/".publication.incoming").exists()
             or (root/".publication.incoming").is_symlink()):
         raise ValueError("Incomplete publication stage")
-    with marker.open("rb") as f:
-        data=f.read(MAX_PUBLICATION_SEAL+1)
-    if len(data)>MAX_PUBLICATION_SEAL or sha256(data).hexdigest()!=pin(expected_publication_sha256):
+    try:
+        size,digest=_bounded_file_digest(marker,MAX_PUBLICATION_SEAL,"Publication seal budget exceeded")
+    except CandidateLimit as exc:
+        raise ValueError("Publication seal mismatch") from exc
+    if digest!=pin(expected_publication_sha256):
         raise ValueError("Publication seal mismatch")
-    entries=_publication_snapshot(root)
-    binding=_publication_binding(root,**pins)
-    if data!=(packed(dict(protocol=2 if "dependency_sha256" in binding else 1,
-                          kind="synthetic-publication",
-                          binding=binding,entries=entries))+"\n").encode("ascii"):
+    actual,count,actual_size=_capture_publication_receipt(root,**pins)
+    if (actual,actual_size)!=(digest,size):
         raise ValueError("Publication snapshot mismatch")
-    return dict(publication_sha256=expected_publication_sha256,entries=len(entries))
+    return dict(publication_sha256=expected_publication_sha256,entries=count)
 
 
 def publish_sealed_stage(stage, destination, *, expected_publication_sha256, **pins):

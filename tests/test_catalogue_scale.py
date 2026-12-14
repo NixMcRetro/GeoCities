@@ -286,6 +286,7 @@ class CatalogueScaleTest(unittest.TestCase):
                 retained_preparation_seconds=round(sum(v for k,v in timing.items() if k.startswith("retained_")),6),
                 clean_published_footprint=clean_size,incremental_published_footprint=footprint(published),
                 packet_footprint=footprint(packet),candidate_footprint=footprint(candidate),
+                publication_receipt_bytes=(published/"publication.json").stat().st_size,
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
 
