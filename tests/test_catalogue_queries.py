@@ -1258,3 +1258,102 @@ class CatalogueQueriesTest(unittest.TestCase):
                 build_append_candidate(cat1,packet,candidate,**args)
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
             self.assertEqual(file_digest(marker),args["expected_packet_sha256"])
+
+
+    def test_independent_candidate_reconstruction_full_parity(self):
+        import shutil
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.catalogue_queries import (
+            extract_appended_tar_batch, build_append_candidate,
+            seal_presentation_inventory, reconstruct_append_candidate)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            entries=[
+                [("index.html",b'<head><link href="main.css" rel="stylesheet">'
+                  b'<style>p {background:url(recover.gif)}</style></head>'
+                  b'<a href="dir/">dir</a><img src="logo.gif">'
+                  b'<img src="MIXED.gif"><img src="q.gif?A">'
+                  b'<a href="missing.html">missing</a>'),
+                 ("main.css",b'@charset "UTF-8"; @import "extra.css";'
+                  b'p {background:url(logo.gif)} q {background:url(recover.gif)}'),
+                 ("unchanged.css",b'p {background:url(still.gif)}'),
+                 ("logo.gif",b"old-logo"),("mixed.gif",b"old-mixed"),
+                 ("q.gif?A",b"upper-query"),("dir/index.htm",b"<p>old dir</p>"),
+                 ("stable.html",b'<a href="#local">local</a>')],
+                [("logo.gif",b"conflicting-logo"),("MIXED.gif",b"conflict-a"),
+                 ("MIXED.gif",b"conflict-b"),("recover.gif",b"recovered-asset"),
+                 ("q.gif?a",b"lower-query"),("dir/index.html",b"<p>new dir</p>"),
+                 ("extra.css",b'p {background:url(logo.gif)}'),
+                 ("added.html",b'<img src="logo.gif"><img src="q.gif?A">'
+                  b'<a href="dir/">dir</a><a href="new-missing.html">missing</a>'),
+                 ("copy.gif",b"old-logo")]]
+            cat1,cat2,dep,opts,_,_,_,_,_ = self._extended_regeneration_fixture(base,entries)
+            old=base/"old"
+            clean=base/"expanded"
+            def tree(root):
+                return {p.relative_to(root).as_posix():p.read_bytes()
+                        for p in root.rglob("*") if p.is_file()}
+            expected_site=tree(clean/"site")
+            expected_objects=tree(clean/"payloads")
+            expected_manifest=json.loads((clean/"manifest.json").read_text())
+            with CatalogueQueries(cat2) as q:
+                expected_rows={table:q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+                    for table,order in (("archives","seq"),("occurrences","id"),("missing","id"),("affine","seq"))}
+            shutil.rmtree(clean)
+            shutil.rmtree(cat2)
+            retained_before=tree(old)
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            inv=base/"inventory"
+            receipt=seal_presentation_inventory(old,cat1,inv,**binding)
+            source=base/"sources"/"b.tar.gz"
+            packet=base/"append"
+            append=extract_appended_tar_batch([(source,file_digest(source))],cat1,packet,**binding)
+            binding.update(expected_packet_sha256=append["packet_sha256"])
+            candidate=base/"candidate"
+            cand=build_append_candidate(cat1,packet,candidate,**binding)
+            binding.update(expected_candidate_sha256=cand["database_sha256"],
+                           expected_inventory_sha256=receipt["inventory_sha256"],
+                           expected_dependency_sha256=opts["dependency_sha256"])
+            output=base/"independent"
+            result=reconstruct_append_candidate(old,cat1,dep,inv,packet,candidate,output,**binding)
+            self.assertEqual(tree(output/"site"),expected_site)
+            self.assertEqual(tree(output/"payloads"),expected_objects)
+            self.assertEqual(json.loads((output/"manifest.json").read_text()),expected_manifest)
+            self.assertEqual(result["members"],17)
+            self.assertEqual(result["distinct_payloads"],len(expected_objects))
+            self.assertEqual(result["operations"],dict(regenerated_text=2,copied_text=3,
+                                copied_assets=3,new_assets=6,new_text=3))
+            self.assertEqual(result["manifest_sha256"],file_digest(output/"manifest.json"))
+            self.assertEqual(result["summary_sha256"],file_digest(output/"summary.json"))
+            final=base/"final-catalogue"
+            published=build_catalogue(output,final)
+            with CatalogueQueries(final,expected_manifest_sha256=result["manifest_sha256"],
+                                  expected_database_sha256=published["database_sha256"]) as q:
+                for table,order in (("archives","seq"),("occurrences","id"),("missing","id"),("affine","seq")):
+                    self.assertEqual(q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall(),
+                                     expected_rows[table])
+            self.assertEqual(tree(old),retained_before)
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+            self.assertEqual(file_digest(candidate/"candidate.sqlite3"),cand["database_sha256"])
+            self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
+            self.assertEqual(file_digest(packet/"append.json"),append["packet_sha256"])
+            with self.assertRaises(FileExistsError):
+                reconstruct_append_candidate(old,cat1,dep,inv,packet,candidate,output,**binding)
+            with self.assertRaises(ValueError):
+                reconstruct_append_candidate(old,cat1,dep,inv,packet,candidate,old/"inside",**binding)
+            bad=base/"bad-pin"
+            with self.assertRaises(ValueError):
+                reconstruct_append_candidate(old,cat1,dep,inv,packet,candidate,bad,
+                    **dict(binding,expected_candidate_sha256="f"*64))
+            self.assertFalse(bad.exists())
+            # Static source-object tamper is not hidden by intact presentation.
+            original=old/expected_manifest["records"][3]["payload"]
+            data=original.read_bytes()
+            original.chmod(0o600);original.write_bytes(b"x"+data[1:])
+            failed=base/"failed"
+            with self.assertRaisesRegex(ValueError,"payload fixity"):
+                reconstruct_append_candidate(old,cat1,dep,inv,packet,candidate,failed,**binding)
+            self.assertFalse((failed/"summary.json").exists())
+            original.write_bytes(data);original.chmod(0o400)
+            self.assertEqual(tree(old),retained_before)

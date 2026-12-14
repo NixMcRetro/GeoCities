@@ -1926,3 +1926,164 @@ class AppendCandidateQueries:
 
     def __exit__(self,*exc):
         self.db.close()
+
+
+class CandidateSelectivePlan(SelectivePlan):
+    """Explicit candidate-only adapter; never treats provisional audits as final."""
+
+    def __init__(self, old_directory, candidate_directory, dependency_directory, *,
+                 old_manifest_sha256, old_catalogue_sha256, packet_sha256,
+                 candidate_sha256, dependency_sha256):
+        self.stack = ExitStack()
+        try:
+            self.old = self.stack.enter_context(CatalogueQueries(
+                old_directory, expected_manifest_sha256=old_manifest_sha256,
+                expected_database_sha256=old_catalogue_sha256))
+            self.expanded = self.stack.enter_context(AppendCandidateQueries(
+                candidate_directory, expected_manifest_sha256=old_manifest_sha256,
+                expected_catalogue_sha256=old_catalogue_sha256,
+                expected_packet_sha256=packet_sha256,
+                expected_candidate_sha256=candidate_sha256))
+            self.dependencies = self.stack.enter_context(DependencyQueries(
+                dependency_directory, expected_manifest_sha256=old_manifest_sha256,
+                expected_database_sha256=dependency_sha256,
+                expected_catalogue_sha256=old_catalogue_sha256))
+            keys, self.inventory = verified_append_keys(self.old, self.expanded)
+            self.probes = tuple((mode,host,path) for mode,group in enumerate(
+                (sorted(keys.exact),sorted(keys.folded))) for host,path in group)
+            if len(self.probes)>MAX_PLAN_PROBES:
+                raise CandidateLimit("Multi-key plan probe budget exceeded")
+        except BaseException:
+            self.stack.close()
+            raise
+
+
+MAX_INTEGRATION_PAYLOAD_BYTES = 128 * 1024**2
+
+
+def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency_directory,
+                                 inventory_directory, packet_directory, candidate_directory,
+                                 output, *, expected_manifest_sha256, expected_catalogue_sha256,
+                                 expected_dependency_sha256, expected_inventory_sha256,
+                                 expected_packet_sha256, expected_candidate_sha256):
+    """Build an isolated synthetic reconstruction from verified append evidence.
+
+    No clean expanded inputs, hardlinks, native publication, or archive
+    execution. A failed output is incomplete and must be discarded.
+    """
+    import shutil
+    from .international_pilot import equal_files
+    from .catalogue import row_values
+    root, catalogue, deps, inventory, packet_dir, candidate, output = (
+        Path(p).resolve() for p in (reconstruction,catalogue_directory,dependency_directory,
+                                   inventory_directory,packet_directory,candidate_directory,output))
+    if any(output==p or output in p.parents or p in output.parents
+           for p in (root,catalogue,deps,inventory,packet_dir,candidate)):
+        raise ValueError("Integration output must be separate")
+    if output.exists():
+        raise FileExistsError(output)
+    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + MAX_APPEND_RAW_BYTES:
+        raise ValueError("Insufficient integration scratch capacity")
+    binding = dict(expected_manifest_sha256=expected_manifest_sha256,
+                   expected_catalogue_sha256=expected_catalogue_sha256)
+    packet = verify_append_packet(packet_directory,catalogue,**binding,
+                                 expected_packet_sha256=expected_packet_sha256)
+    # Independent reparse, not trust in a caller-provided dictionary of pins.
+    verify_retained_reparse(root,catalogue,deps,inventory,**binding,
+                            expected_dependency_sha256=expected_dependency_sha256,
+                            expected_inventory_sha256=expected_inventory_sha256)
+    pins = verify_presentation_inventory(root,catalogue,inventory,**binding,
+                                         expected_inventory_sha256=expected_inventory_sha256)
+    options = dict(old_manifest_sha256=expected_manifest_sha256,
+                   old_catalogue_sha256=expected_catalogue_sha256,
+                   packet_sha256=expected_packet_sha256,
+                   candidate_sha256=expected_candidate_sha256,
+                   dependency_sha256=expected_dependency_sha256)
+    with CandidateSelectivePlan(catalogue,candidate,deps,**options) as plan:
+        # Independently compare the complete appended candidate rows against
+        # the verified packet, even when both have externally supplied pins.
+        retained = packet["retained_members"]
+        for section,table,order,start,expected in (
+                ("archives","archives","seq",
+                 plan.old.db.execute("SELECT COUNT(*) FROM archives").fetchone()[0],packet["archives"]),
+                ("records","occurrences","id",retained,packet["records"])):
+            actual = iter(plan.expanded.db.execute(
+                f"SELECT * FROM {table} WHERE {order}>=? ORDER BY {order}",(start,)))
+            for seq,row in enumerate(expected,start):
+                if next(actual,None)!=row_values(section,row,seq,packed(row)):
+                    raise ValueError("Candidate differs from verified append packet")
+            if next(actual,None) is not None:
+                raise ValueError("Unexpected candidate append membership")
+        archives = [json.loads(raw) for (raw,) in plan.expanded.db.execute(
+            "SELECT raw FROM archives ORDER BY seq")]
+        records = [json.loads(raw) for (raw,) in plan.expanded.db.execute(
+            "SELECT raw FROM occurrences ORDER BY id")]
+        stored, payload_bytes = {}, 0
+        output.mkdir(mode=0o700)
+        (output/"payloads"/"sha256").mkdir(parents=True)
+        (output/"site").mkdir()
+        for row in records:
+            if "sha256" not in row:
+                if "payload" in row or "presentation" in row:
+                    raise ValueError("Invalid nonpayload occurrence")
+                continue
+            digest,size = pin(row["sha256"]),natural(row["size"])
+            payload_bytes += size
+            if payload_bytes>MAX_INTEGRATION_PAYLOAD_BYTES:
+                raise CandidateLimit("Integration payload byte budget exceeded")
+            rel = Path("payloads")/"sha256"/digest[:2]/digest
+            if row["payload"]!=rel.as_posix():
+                raise ValueError("Invalid integration payload path")
+            parent = root if row["id"]<retained else packet_dir
+            source = parent/rel
+            if (any((parent/p).is_symlink() for p in (rel,*rel.parents) if p!=Path("."))
+                    or not source.is_file() or source.stat().st_size!=size):
+                raise ValueError("Integration payload fixity mismatch")
+            target = output/rel
+            if digest in stored:
+                if stored[digest]!=size or not equal_files(source,target):
+                    raise ValueError("Integration duplicate payload mismatch")
+            else:
+                target.parent.mkdir(exist_ok=True)
+                with source.open("rb") as inp,target.open("xb") as out:
+                    shutil.copyfileobj(inp,out,1024*1024)
+                if target.stat().st_size!=size or file_digest(target)!=digest:
+                    raise ValueError("Integration payload fixity mismatch")
+                target.chmod(0o400)
+                stored[digest]=size
+        if sum(natural(a["regular_payload_bytes"]) for a in archives)!=payload_bytes:
+            raise ValueError("Integration archive totals mismatch")
+        def read_payload(row):
+            with (output/row["payload"]).open("rb") as f:
+                return f.read(MAX_REGEN_DOCUMENT+1)
+        def read_retained(row):
+            with (root/"site"/row["presentation"]).open("rb") as f:
+                return f.read(MAX_REGEN_DOCUMENT+1)
+        def emit(name,data):
+            target=output/"site"/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with target.open("xb") as f:
+                f.write(data)
+        result=regenerate_site(plan,read_payload,read_retained,emit,retained_text_pins=pins)
+        manifest=dict(payload_layout="sha256-v1",archives=archives,
+                      regular_payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
+                      records=records,**{k:result[k] for k in ("missing","source_affine","resolution_counts")})
+        encoded=(packed(manifest)+"\n").encode("ascii")
+        if len(encoded)>MAX_APPEND_RAW_BYTES:
+            raise CandidateLimit("Integration manifest byte budget exceeded")
+        # Minimum importer summary; no claim to native operational summary
+        # or completed publication. Written last, only after all output.
+        summary=dict(archive_count=len(archives),entries=len(records),
+                     missing_references=len(result["missing"]),
+                     source_affine_references=len(result["source_affine"]),
+                     resolution_counts=result["resolution_counts"],
+                     payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()))
+        with (output/"manifest.json").open("xb") as f:
+            f.write(encoded)
+        with (output/"summary.json").open("x",encoding="ascii") as f:
+            f.write(packed(summary)+"\n")
+    return dict(manifest_sha256=sha256(encoded).hexdigest(),
+                summary_sha256=file_digest(output/"summary.json"),
+                members=len(records),distinct_payloads=len(stored),
+                payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
+                **result)
