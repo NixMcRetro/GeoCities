@@ -2550,3 +2550,70 @@ print(json.dumps(result, sort_keys=True), flush=True)
                 self.assertEqual(cq.recover_publication_seal(stage,**args),receipt)
                 marker.unlink()
 
+    def test_independent_global_report_budget_and_exact_boundaries(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,text_pins,payload,retained,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="absent.gif">'*32+b'<img src="new.gif">'),
+                 ("stable.html",b"<p>stable</p>")],
+                [("new.gif",b"new"),("another.html",b"<p>another</p>")]])
+            old,clean=base/"old",base/"expanded"
+            max_document=max(p.stat().st_size for root in (old,clean)
+                for folder in ("site/r","payloads") for p in (root/folder).rglob("*")
+                if p.is_file())
+            max_report=max((root/"site"/name).stat().st_size for root in (old,clean)
+                for name in ("index.html","missing.html"))
+            self.assertGreater(max_report,max_document)
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            with patch.object(cq,"MAX_REGEN_DOCUMENT",max_document), \
+                 patch.object(cq,"MAX_GLOBAL_REPORT_BYTES",max_report):
+                inventory=cq.seal_presentation_inventory(old,cat1,base/"inventory",**binding)
+                retained_pins=dict(binding,expected_inventory_sha256=inventory["inventory_sha256"],
+                    expected_dependency_sha256=opts["dependency_sha256"])
+                cq.verify_retained_reparse(old,cat1,dep,base/"inventory",**retained_pins)
+                source=base/"sources"/"b.tar.gz"
+                packet,candidate=base/"packet",base/"candidate"
+                receipt=cq.extract_appended_archive_batch([(source,file_digest(source))],cat1,packet,**binding)
+                pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+                cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+                args=dict(pp,expected_candidate_sha256=cand["database_sha256"],
+                    expected_dependency_sha256=opts["dependency_sha256"],
+                    expected_inventory_sha256=inventory["inventory_sha256"])
+                result=cq.reconstruct_append_candidate(old,cat1,dep,base/"inventory",
+                    packet,candidate,base/"result",**args,return_audit_rows=False)
+                self.assertEqual(result["missing_count"],32)
+                for name in ("index.html","missing.html"):
+                    self.assertEqual((base/"result"/"site"/name).read_bytes(),
+                                     (clean/"site"/name).read_bytes())
+                cat=build_catalogue(base/"result",base/"final")
+                final_pins=dict(expected_manifest_sha256=result["manifest_sha256"],
+                    expected_catalogue_sha256=cat["database_sha256"])
+                sealed=cq.seal_presentation_inventory(base/"result",base/"final",
+                    base/"final-inventory",**final_pins)
+                final_pins["expected_inventory_sha256"]=sealed["inventory_sha256"]
+                renewal=cq.renew_dependency_store(base/"result",base/"final",base/"final-inventory",
+                    base/"renewed",**final_pins)
+                cq.verify_retained_reparse(base/"result",base/"final",base/"renewed",
+                    base/"final-inventory",**dict(final_pins,
+                    expected_dependency_sha256=renewal["database_sha256"]))
+            old_report=max((old/"site"/name).stat().st_size for name in ("index.html","missing.html"))
+            with patch.object(cq,"MAX_GLOBAL_REPORT_BYTES",old_report-1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Presentation byte budget"):
+                    cq.seal_presentation_inventory(old,cat1,base/"refused",**binding)
+                with self.assertRaises(cq.CandidateLimit):
+                    cq.verify_retained_reparse(old,cat1,dep,base/"inventory",**retained_pins)
+            self.assertFalse((base/"refused").exists())
+            with patch.object(cq,"MAX_REGEN_DOCUMENT",1):
+                with self.assertRaises(cq.CandidateLimit):
+                    cq.seal_presentation_inventory(old,cat1,base/"refused-document",**binding)
+            self.assertFalse((base/"refused-document").exists())
+            # Direct renderer has no inventory gate; isolate report enforcement.
+            with cq.SelectivePlan(cat1,cat2,dep,**opts) as plan:
+                with patch.object(cq,"MAX_GLOBAL_REPORT_BYTES",1):
+                    with self.assertRaisesRegex(cq.CandidateLimit,"Global report byte budget"):
+                        cq.regenerate_site(plan,payload,retained,lambda n,d:None,
+                            retained_text_pins=text_pins)
+

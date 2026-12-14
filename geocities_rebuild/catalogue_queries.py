@@ -1011,6 +1011,9 @@ class SelectivePlan:
 
 MAX_REGEN_BYTES = 128 * 1024**2
 MAX_REGEN_DOCUMENT = 16 * 1024**2
+# Global reports stream independently of individual archived documents.
+# Keep the legacy default until a larger capacity profile is validated.
+MAX_GLOBAL_REPORT_BYTES = 16 * 1024**2
 
 
 class _AuditSpool:
@@ -1334,7 +1337,9 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
         for chunk in chunks:
             report_bytes+=len(chunk)
             total_output+=len(chunk)
-            if report_bytes>MAX_REGEN_DOCUMENT or total_output>MAX_REGEN_BYTES:
+            if report_bytes>MAX_GLOBAL_REPORT_BYTES:
+                raise CandidateLimit("Global report byte budget exceeded")
+            if total_output>MAX_REGEN_BYTES:
                 raise CandidateLimit("Regeneration output budget exceeded")
             yield chunk
     for name,chunks in (("index.html",_directory_report_chunks(plan.expanded.db,directory_pages)),
@@ -1414,7 +1419,9 @@ def _presentation_snapshot(reconstruction, catalogue_directory, *,
                 break
             check_path(parent,True)
         check_path(path)
-        length,actual=_bounded_file_digest(path,min(MAX_REGEN_DOCUMENT,MAX_REGEN_BYTES-total),
+        per_file_limit=(MAX_GLOBAL_REPORT_BYTES if name in ("index.html","missing.html")
+                        else MAX_REGEN_DOCUMENT)
+        length,actual=_bounded_file_digest(path,min(per_file_limit,MAX_REGEN_BYTES-total),
                                            "Presentation byte budget exceeded")
         total+=length
         if digest is not None and (actual!=digest or length!=size):
@@ -1599,7 +1606,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
     def missing_chunk(data):
         nonlocal missing_bytes
         missing_bytes+=len(data)
-        if missing_bytes>MAX_REGEN_DOCUMENT:
+        if missing_bytes>MAX_GLOBAL_REPORT_BYTES:
             raise CandidateLimit("Reparse missing report byte budget exceeded")
         missing_hash.update(data)
     missing_chunk((page("Missing resources","")[:-len("</body></html>")] +
@@ -1767,7 +1774,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
         directory_bytes=0
         for chunk in _directory_report_chunks(catalogue.db,directory_pages):
             directory_bytes+=len(chunk)
-            if directory_bytes>MAX_REGEN_DOCUMENT:
+            if directory_bytes>MAX_GLOBAL_REPORT_BYTES:
                 raise CandidateLimit("Reparse directory report byte budget exceeded")
             directory_hash.update(chunk)
         output_bytes+=directory_bytes
