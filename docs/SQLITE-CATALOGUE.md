@@ -364,3 +364,29 @@ CI result: 49282163175, job 151627508068, passed at
 publication. No ResourceWarning observed in retrieved test logs.
 Synthetic publication acceptance only. Process-exit publication matrix,
 large-scale staging/publication measurements and native gates remain open.
+
+## Publication process-exit matrix and resumable scale (14th December 2026)
+
+Test-only implementation 07cd9679ff3277c3045f155f6981b518cc889b78.
+Five subprocess exits cover partial copy, complete copy before conversion,
+prepared marker before linkage, linked marker before final directory sync,
+and final sync. Pre-link outputs must remain unaccepted; linked outputs
+must pass sealed reopening. All retain the original stage and refuse
+reuse of the output directory; fresh publication must succeed. Process
+exit is not physical power-loss testing.
+
+The existing 120,000-occurrence, 800,000-missing-reference fixture is
+reused to exercise an exception immediately after a committed midpoint
+of 460,000 manifest entries, then resume, independent verification,
+publication and sealed lookup. Reports include interrupted/resumed
+elapsed time, independent verification, publication, reopen, midpoint
+and final database bytes, unique-inode retained logical and allocated
+file bytes (not transient peak allocation or directory bytes), and
+process RSS. This scale interruption is a controlled exception, not a
+subprocess exit. Baseline and publication both verify the same pinned
+manifest; no original archive or native machine access.
+
+CI at authoring: [fast 49283336407](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336407),
+[scale 49283336252](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336252),
+[full compatibility 49283336120](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336120).
+All pending/in progress at observation; verify logs before acceptance.
