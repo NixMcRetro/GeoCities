@@ -6,7 +6,7 @@ groups ordered by first exact-path occurrence, not global occurrence ID.
 """
 import codecs
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, ExitStack
 from hashlib import sha256
 from pathlib import Path
 import sqlite3
@@ -15,7 +15,7 @@ import re
 from urllib.parse import urlsplit
 
 from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
-                                  reference_candidates)
+                                  reference_candidates, choose_reference)
 from .catalogue import (pin, natural, open_catalogue, occurrence_identity,
                         parse_occurrence_identity, file_digest, packed, unique_pairs)
 
@@ -661,7 +661,8 @@ def build_dependency_store(events, catalogue_directory, output, *,
 
 class DependencyQueries:
     """Sealed, independently pinned read-only indexed dependency pages."""
-    def __init__(self, directory, *, expected_manifest_sha256, expected_database_sha256):
+    def __init__(self, directory, *, expected_manifest_sha256, expected_database_sha256,
+                 expected_catalogue_sha256=None):
         directory = Path(directory).resolve()
         database, marker = directory / "dependencies.sqlite3", directory / "complete.json"
         if (database.is_symlink() or marker.is_symlink() or not database.is_file()
@@ -672,6 +673,8 @@ class DependencyQueries:
                 or receipt["protocol"] != DEPENDENCY_VERSION
                 or receipt.get("manifest_sha256") != pin(expected_manifest_sha256)
                 or receipt.get("database_sha256") != pin(expected_database_sha256)
+                or (expected_catalogue_sha256 is not None and
+                    receipt.get("catalogue_sha256") != pin(expected_catalogue_sha256))
                 or not 0 < natural(receipt.get("database_bytes")) <= MAX_DEPENDENCY_DATABASE
                 or database.stat().st_size != receipt["database_bytes"]):
             raise ValueError("Dependency receipt mismatch")
@@ -743,3 +746,139 @@ class DependencyQueries:
                                "AND identity>? ORDER BY identity LIMIT ?", (after,limit)).fetchall()
         return dict(rows=[r[0] for r in rows],
                     next_after=rows[-1][0] if len(rows)==limit else None)
+
+
+MAX_APPEND_MEMBERS = 100000
+MAX_APPEND_RAW_BYTES = 128 * 1024**2
+MAX_PLAN_PROBES = 256
+
+
+def verified_append_keys(old, expanded):
+    """Compare pinned snapshots in exact manifest order; reject non-append changes.
+
+    Full raw retained rows, including presentation and member metadata,
+    must remain identical. This proves a metadata prefix, not archive fixity
+    or independent source extraction. New archive members may be unindexed.
+    """
+    a = old.db.execute("SELECT pin,raw FROM archives ORDER BY seq").fetchall()
+    b = expanded.db.execute("SELECT pin,raw FROM archives ORDER BY seq").fetchall()
+    if len(b) <= len(a) or b[:len(a)] != a:
+        raise ValueError("Expanded archive list is not an append-only prefix")
+    new_pins = {r[0] for r in b[len(a):]}
+    old_rows = old.db.execute("SELECT id,archive,host,path,raw FROM occurrences ORDER BY id")
+    new_rows = expanded.db.execute("SELECT id,archive,host,path,raw FROM occurrences ORDER BY id")
+    count = raw_bytes = 0
+    def charge(row):
+        nonlocal count, raw_bytes
+        count += 1
+        raw_bytes += len(row[-1])
+        if count > MAX_APPEND_MEMBERS or raw_bytes > MAX_APPEND_RAW_BYTES:
+            raise CandidateLimit("Append comparison budget exceeded")
+    for row in old_rows:
+        other = new_rows.fetchone()
+        if row != other:
+            raise ValueError("Retained occurrence changed, removed, or reordered")
+        charge(row)
+    retained = count
+    def new_keys():
+        for row in new_rows:
+            charge(row)
+            if row[1] not in new_pins:
+                raise ValueError("New member belongs to retained archive")
+            if row[2] is not None:
+                yield row[2],row[3]
+    keys = AddedReferenceKeys(new_keys())
+    return keys, dict(retained_members=retained, added_members=count-retained,
+                      added_archives=len(new_pins), exact_keys=len(keys.exact),
+                      folded_keys=len(keys.folded))
+
+
+def observed_resolution(catalogue, reference):
+    """Recompute a classified reference using canonical tier/affinity rules."""
+    url, charset = reference["target"], reference["charset"]
+    if reference_probes(url,charset) is None:
+        raise ValueError("Unclassified reference requires review")
+    source_sha, _ = parse_occurrence_identity(reference["source_identity"])
+    matches, tier = catalogue.candidates(url,charset)
+    selected, method = choose_reference(matches,tier,source_sha)
+    cross = False
+    if selected is not None:
+        cross = catalogue.db.execute(
+            "SELECT 1 FROM occurrences WHERE host=? AND path=? AND archive=? LIMIT 1",
+            (selected["host"],bytes.fromhex(selected["path_hex"]),source_sha)).fetchone() is None
+    return dict(tier=tier,method=method,
+                selected_identity=occurrence_identity(selected["archive_sha256"],
+                                                      selected["member_ordinal"]) if selected else None,
+                selected_sha256=selected["sha256"] if selected else None,
+                cross_archive_only=cross)
+
+
+class SelectivePlan:
+    """One pinned, bounded append-only comparison; no writes or archive reads.
+
+    Cursors are local to this instance's three snapshots. Oversized additions
+    fail explicitly. Unclassified references and skipped sources remain review
+    queues; this plan is not a global reconstruction or completeness proof.
+    """
+    def __init__(self, old_directory, expanded_directory, dependency_directory, *,
+                 old_manifest_sha256, old_catalogue_sha256,
+                 expanded_manifest_sha256, expanded_catalogue_sha256,
+                 dependency_sha256):
+        self.stack = ExitStack()
+        try:
+            self.old = self.stack.enter_context(CatalogueQueries(
+                old_directory,expected_manifest_sha256=old_manifest_sha256,
+                expected_database_sha256=old_catalogue_sha256))
+            self.expanded = self.stack.enter_context(CatalogueQueries(
+                expanded_directory,expected_manifest_sha256=expanded_manifest_sha256,
+                expected_database_sha256=expanded_catalogue_sha256))
+            self.dependencies = self.stack.enter_context(DependencyQueries(
+                dependency_directory,expected_manifest_sha256=old_manifest_sha256,
+                expected_database_sha256=dependency_sha256,
+                expected_catalogue_sha256=old_catalogue_sha256))
+            keys,self.inventory = verified_append_keys(self.old,self.expanded)
+            self.probes = tuple((mode,host,path) for mode, group in enumerate(
+                (sorted(keys.exact),sorted(keys.folded))) for host,path in group)
+            if len(self.probes) > MAX_PLAN_PROBES:
+                raise CandidateLimit("Multi-key plan probe budget exceeded")
+        except BaseException:
+            self.stack.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self,*exc):
+        self.stack.close()
+
+    def impact_page(self, *, after=0, limit=50):
+        """Merge bounded posting prefixes into a deduplicated global ID page.
+
+        At most (limit+1) IDs per probe. A global continuation is safe since
+        each posting contributes its first limit+1 IDs beyond the same cursor.
+        """
+        bounded_page(after,limit)
+        if after < 0:
+            raise ValueError("Invalid impact cursor")
+        ids = set()
+        for mode,host,path in self.probes:
+            ids.update(r[0] for r in self.dependencies.db.execute(
+                "SELECT ref_id FROM probes WHERE mode=? AND host=? AND path=? "
+                "AND ref_id>? ORDER BY ref_id LIMIT ?",(mode,host,path,after,limit+1)))
+        ordered = sorted(ids)
+        rows = []
+        for ref_id in ordered[:limit]:
+            raw = self.dependencies.db.execute("SELECT raw FROM refs WHERE id=?",(ref_id,)).fetchone()
+            if raw is None:
+                raise ValueError("Missing dependency posting target")
+            reference = json.loads(raw[0])
+            before = observed_resolution(self.old,reference)
+            if any(reference[k] != v for k,v in before.items()):
+                raise ValueError("Stored reference outcome disagrees with old snapshot")
+            after_outcome = observed_resolution(self.expanded,reference)
+            rows.append(dict(id=ref_id,source_identity=reference["source_identity"],
+                             ordinal=reference["ordinal"],before=before,
+                             after=after_outcome,changed=before!=after_outcome))
+        return dict(rows=rows,next_after=ordered[limit-1] if len(ordered)>limit else None,
+                    coverage="indexed-observed-references-only",
+                    complete_dependency_graph=False)

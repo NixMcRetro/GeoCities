@@ -552,3 +552,34 @@ rerun for exact-allowlisted paths. Next Geo28C2: validate added source
 identities and raw URL keys against pinned catalogue snapshots, bounded
 multi-key impact plans, independently recompute resolution and affinity
 for affected references. Scale and clean-build parity remain outstanding.
+
+## Geo28C2 - Verified append snapshot and selective outcome comparison (14th December 2026)
+
+The synthetic plan independently opens pinned old and expanded sealed
+catalogues and the old dependency store bound to its catalogue receipt.
+Archive list and complete retained canonical occurrence rows must be
+an exact prefix in manifest order; additions must belong to new archive
+pins. This deliberately rejects reorder, deletion or any retained row
+change. New raw URL keys are derived from the expanded metadata, not
+caller guesses. This is verified metadata comparison, not independent
+archive-byte ingestion or proof that new source inventories are complete.
+
+Bounded prototype: 100,000 compared members, 128 MiB canonical raw row
+bytes, existing 10,000 added-key/16 MiB key limits, 256 distinct exact
+and folded plan probes. Larger plans fail explicitly rather than truncate.
+Each impact page merges the first limit+1 posting IDs from each probe,
+deduplicates and orders them, then independently recomputes canonical
+candidate tier, source-affinity method, selected stable identity/digest
+and cross-archive flag in both snapshots. Stored old outcome mismatch
+rejects the page. Potential matches may have unchanged outcomes.
+Unclassified references, skipped sources, new documents and global
+presentation/report renumbering remain separate work; no claim of
+complete dependency coverage or incremental output parity. No writes
+to either catalogue, no archive or payload reads by the planner.
+
+Synthetic clean old/expanded builds compare selective outcome changes
+against the complete parser observation for all retained references,
+including a previously successful case-fallback becoming ambiguous,
+same-source conflict, duplicate equal payload, recovered missing,
+directory tier and query exclusions. Checks stable prefix rejection,
+deduplication, keyset continuation and bounds. Targeted CI pending.

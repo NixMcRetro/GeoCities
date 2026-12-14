@@ -10,7 +10,8 @@ from geocities_rebuild.catalogue import (build_catalogue, occurrence_identity,
                                         parse_occurrence_identity)
 from geocities_rebuild.catalogue_queries import (CatalogueQueries, CandidateLimit,
                                                 AddedReferenceKeys, reference_probes,
-                                                build_dependency_store, DependencyQueries)
+                                                build_dependency_store, DependencyQueries,
+                                                SelectivePlan)
 from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
 
@@ -515,3 +516,115 @@ class CatalogueQueriesTest(unittest.TestCase):
                 DependencyQueries(out,**opts)
             self.assertEqual(file_digest(root/"manifest.json"),manifest_pin)
             self.assertEqual(file_digest(cat/"catalogue.sqlite3"),catalogue_pin)
+
+    def test_verified_append_selective_outcomes_match_clean_build(self):
+        from hashlib import sha256
+        from io import BytesIO
+        import tarfile
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            src=base/"sources"
+            src.mkdir()
+            a,b=src/"a.tar.gz",src/"b.tar.gz"
+            entries=[
+                [("example.com/site/index.html",
+                  b'<img src="logo.gif"><img src="MIXED.gif"><img src="missing.gif">'
+                  b'<img src="same.gif"><img src="q.gif?A"><img src="logo.gif">'
+                  b'<a href="dir/">dir</a><a href="mailto:x@example.com">mail</a>'
+                  b'<a href="#local">local</a>'),
+                 ("example.com/site/logo.gif",b"old"),
+                 ("example.com/site/mixed.gif",b"old mixed"),
+                 ("example.com/site/same.gif",b"identical"),
+                 ("example.com/site/q.gif?A",b"query"),
+                 ("example.com/site/dir/index.htm",b"<p>old</p>")],
+                [("example.com/site/logo.gif",b"new conflict"),
+                 ("example.com/site/MIXED.gif",b"new A"),
+                 ("example.com/site/MIXED.gif",b"new B"),
+                 ("example.com/site/missing.gif",b"recovered"),
+                 ("example.com/site/same.gif",b"identical"),
+                 ("example.com/site/q.gif?a",b"other query"),
+                 ("example.com/site/dir/index.html",b"<p>new</p>"),
+                 ("example.com/site/added.html",b'<img src="logo.gif">')]]
+            for path,items in zip((a,b),entries):
+                with tarfile.open(path,"w:gz") as tar:
+                    for name,data in items:
+                        info=tarfile.TarInfo(name)
+                        info.size=len(data)
+                        tar.addfile(info,BytesIO(data))
+            pins=[sha256(p.read_bytes()).hexdigest() for p in (a,b)]
+            old,new=[],[]
+            build(a,base/"old",pins[0],dependency_sink=old.append)
+            build(a,base/"expanded",pins[0],additional=b,
+                  additional_expected=pins[1],dependency_sink=new.append)
+            cat1,cat2=base/"cat1",base/"cat2"
+            build_catalogue(base/"old",cat1)
+            build_catalogue(base/"expanded",cat2)
+            manifest1=file_digest(base/"old"/"manifest.json")
+            manifest2=file_digest(base/"expanded"/"manifest.json")
+            db1=file_digest(cat1/"catalogue.sqlite3")
+            db2=file_digest(cat2/"catalogue.sqlite3")
+            dep=base/"deps"
+            receipt=build_dependency_store(old,cat1,dep,
+                    expected_manifest_sha256=manifest1,expected_catalogue_sha256=db1)
+            options=dict(old_manifest_sha256=manifest1,old_catalogue_sha256=db1,
+                         expanded_manifest_sha256=manifest2,expanded_catalogue_sha256=db2,
+                         dependency_sha256=receipt["database_sha256"])
+            def refs(events):
+                return {(e["source_identity"],e["ordinal"]):e for e in events
+                        if e["event"]=="reference"}
+            old_refs,new_refs=refs(old),refs(new)
+            fields=("tier","method","selected_identity","selected_sha256","cross_archive_only")
+            outcome=lambda e:{k:e[k] for k in fields}
+            expected={key for key,e in old_refs.items()
+                      if outcome(e)!=outcome(new_refs[key])}
+            rows=[]
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                self.assertEqual(plan.inventory["retained_members"],6)
+                self.assertEqual(plan.inventory["added_members"],8)
+                self.assertEqual(plan.inventory["added_archives"],1)
+                cursor=0
+                while cursor is not None:
+                    page=plan.impact_page(after=cursor,limit=2)
+                    self.assertFalse(page["complete_dependency_graph"])
+                    self.assertLessEqual(len(page["rows"]),2)
+                    rows.extend(page["rows"])
+                    cursor=page["next_after"]
+                self.assertEqual(len(plan.dependencies.unclassified_page()["rows"]),1)
+            self.assertEqual(len({r["id"] for r in rows}),len(rows))
+            self.assertEqual([r["id"] for r in rows],sorted(r["id"] for r in rows))
+            actual=set()
+            for r in rows:
+                key=r["source_identity"],r["ordinal"]
+                self.assertEqual(r["before"],outcome(old_refs[key]))
+                self.assertEqual(r["after"],outcome(new_refs[key]))
+                if r["changed"]:
+                    actual.add(key)
+            self.assertEqual(actual,expected)
+            self.assertEqual(len(expected),5)
+            self.assertTrue(any(r["after"]["method"]=="conflicting-candidates" for r in rows))
+            self.assertTrue(any(r["after"]["method"]=="same-source-exact" for r in rows))
+            self.assertTrue(any(not r["changed"] for r in rows))  # identical payload duplicate
+            self.assertNotIn(5,[r["ordinal"] for r in rows])  # query case excluded
+            with patch("geocities_rebuild.catalogue_queries.MAX_PLAN_PROBES",1):
+                with self.assertRaises(CandidateLimit):
+                    SelectivePlan(cat1,cat2,dep,**options)
+            with self.assertRaises(ValueError):
+                SelectivePlan(cat1,cat1,dep,**dict(options,
+                    expanded_manifest_sha256=manifest1,expanded_catalogue_sha256=db1))
+            # A separately sealed but changed retained row must not qualify.
+            manifest=json.loads((base/"expanded"/"manifest.json").read_text())
+            manifest["records"][1]["mtime"]=123
+            altered=base/"altered"
+            altered.mkdir()
+            (altered/"manifest.json").write_text(json.dumps(manifest))
+            (altered/"summary.json").write_bytes((base/"expanded"/"summary.json").read_bytes())
+            cat3=base/"cat3"
+            build_catalogue(altered,cat3)
+            with self.assertRaisesRegex(ValueError,"Retained occurrence"):
+                SelectivePlan(cat1,cat3,dep,**dict(options,
+                    expanded_manifest_sha256=file_digest(altered/"manifest.json"),
+                    expanded_catalogue_sha256=file_digest(cat3/"catalogue.sqlite3")))
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),db1)
+            self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),db2)
