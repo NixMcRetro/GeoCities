@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from geocities_rebuild.catalogue import build_catalogue
 from geocities_rebuild.catalogue_queries import CatalogueQueries, CandidateLimit
-from geocities_rebuild.international_pilot import reference_candidates
+from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
 
 
@@ -68,3 +68,91 @@ class CatalogueQueriesTest(unittest.TestCase):
                     q.missing_page("bad", "x")
                 with self.assertRaises(ValueError):
                     q.missing_page(limit=101)
+
+    def test_scoped_pages_versions_and_replay_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "input"
+            fixture(root, 8, 9)
+            path = root / "manifest.json"
+            m = json.loads(path.read_text())
+            m["archives"].append({"sha256": "c"*64})
+            keys = [b"/site/a.html", b"/site/a.html", b"/site/a.html",
+                    b"/site/a.html?X", b"/site/\xff", b"/site2/a.html",
+                    b"/Site/a.html", b"/site/a.html"]
+            for i, row in enumerate(m["records"]):
+                row.update(path_hex=keys[i].hex(),
+                           presentation=f"r/{i}/{kind(keys[i])}")
+                if i in (0, 2, 4):
+                    row.update(archive_sha256="c"*64,
+                               member_ordinal={0: 8, 2: 1, 4: 4}[i])
+                if i == 7:
+                    row["host"] = "other.example.com"
+            targets = ["https://example.com/missing", "https://outside.example.net/",
+                       "mailto:a@example.com", "https://other.example.com/",
+                       "http://[broken", "https://example.com/",
+                       "https://example.com:1234/", "https://outside.example.net/",
+                       "https://other.example.com/"]
+            for item, target in zip(m["missing"], targets):
+                item["target"] = target
+                item["source_archive_sha256"] = m["records"][item["source_id"]]["archive_sha256"]
+            path.write_text(json.dumps(m))
+            summary_path = root / "summary.json"
+            summary = json.loads(summary_path.read_text())
+            summary["archive_count"] = 2
+            summary_path.write_text(json.dumps(summary))
+            out = base / "db"
+            build_catalogue(root, out)
+            directory = ArchiveDirectory(m["records"], m["missing"])
+            with CatalogueQueries(out) as q:
+                def ids(rows):
+                    return [r["id"] for r in rows]
+                self.assertEqual(ids(q.occurrence_page(
+                    host="example.com", prefix=b"/site/")), [0,1,2,3,4])
+                self.assertEqual(ids(q.occurrence_page(
+                    archive="c"*64, host="example.com", prefix=b"/site/",
+                    after=0, limit=2)), [2,4])
+                self.assertEqual(ids(q.occurrence_page(
+                    host="other.example.com")), [7])
+                self.assertEqual(ids(q.version_page(0, limit=1)), [1])
+                self.assertEqual(ids(q.version_page(0, after=1, limit=1)), [2])
+                self.assertEqual(ids(q.version_page(0, after=2)), [0])
+                self.assertEqual(q.version_page(0, after=0), [])
+                self.assertEqual(ids(q.version_page(3)), [3])
+                for invalid in (3, 7, 999, -1):
+                    with self.assertRaises(ValueError):
+                        q.version_page(0, after=invalid)
+                with self.assertRaises(ValueError):
+                    q.version_page(999)
+                with self.assertRaises(ValueError):
+                    q.occurrence_page(prefix=b"/site/")
+                with self.assertRaises(ValueError):
+                    q.occurrence_page(host="example.com", prefix=b"/site")
+                for row in m["records"]:
+                    replay = directory.replay_link(row)
+                    self.assertEqual(q.replay_row(replay), directory.replay_row(replay))
+                    self.assertIsNone(q.replay_row(replay + "?live=1"))
+                    self.assertIsNone(q.replay_row(replay + "/wrong"))
+                    self.assertIsNone(q.replay_row(replay.replace("/replay/", "/replay/0", 1)))
+                replay = directory.replay_link(m["records"][4])
+                self.assertIn("%FF", replay)
+                self.assertIsNone(q.replay_row(replay.replace("%FF", "%ff")))
+                self.assertIsNone(q.replay_row("https://example.com" + replay))
+                for scope, expected in directory.missing_filters["scope"].items():
+                    cursor = 0
+                    actual = []
+                    for _ in range(12):
+                        page = q.missing_scope_page(scope, after=cursor,
+                                                   limit=1, scan_limit=2)
+                        self.assertLessEqual(page["scanned"], 2)
+                        actual.extend(page["rows"])
+                        cursor = page["next_after"]
+                        if cursor is None:
+                            break
+                    else:
+                        self.fail("Scope pagination did not terminate")
+                    self.assertEqual(actual, expected)
+                with self.assertRaises(ValueError):
+                    q.missing_scope_page("unknown")
+                with self.assertRaises(ValueError):
+                    q.missing_scope_page("Same historical host", scan_limit=1001)
