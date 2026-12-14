@@ -709,3 +709,42 @@ acceptance. Next: independently generate and seal retained presentation
 fixity bound to pinned reconstruction, then verify source/observation
 coverage and selected resolution. Preserve fail-closed handling pending
 explicit policy and parity for unsupported/skipped documents.
+
+
+## Geo29A - Independently sealed retained presentation inventory (15th December 2026)
+
+Synthetic-only seal_presentation_inventory and verify_presentation_inventory
+read the actual retained site independently of renderer callbacks and
+dependency events. Require externally supplied original manifest and sealed
+catalogue SHA-256; verify actual manifest before/after capture, and derive
+canonical occurrence paths and stable identities from the pinned catalogue.
+Include every occurrence presentation plus index.html and missing.html;
+reject missing, extra, unexpected topology and symlink entries. Check static
+asset size/digest against original payload metadata without reading payload
+objects. Deterministic canonical JSON inventory binds manifest, catalogue,
+per-file path/identity/size/digest and total bytes. Write only to a new
+separate output directory, with read-only file and returned independent
+inventory SHA-256. Reopen with all three pins, rescan the site and compare
+exact canonical inventory bytes, return text pins for selective regeneration.
+
+Limits: 10,002 files, 10,000 text sources, 16 MiB/file, 128 MiB aggregate
+presentation bytes, 128 MiB manifest and 4 MiB inventory. Bounded synthetic
+prototype only; the retained native manifest already exceeds the manifest
+cap. Trusted quiescent initial presentation is required; inventory fixity
+does not establish original rendering correctness, parser completeness,
+or protection from concurrent hostile mutation. Not crash-durable
+publication, no native capture or deployment.
+
+[Catalogue fast 49298368450](https://github.com/NixMcRetro/GeoCities/actions/runs/49298368450),
+job 151683752312, at 5e4e7ddd65623b09a1fcc45b1a17b924bbb66675:
+completed success, 21 tests in 1.012 s, actual logs inspected, no observed
+ResourceWarning. New synthetic test verifies six-file retained inventory
+(three text, one asset, two global reports), deterministic capture,
+reopening, seven-file expanded regeneration parity using verified pins,
+wrong pins, modified HTML/CSS/assets/reports, missing files, symlinks,
+extra directories, altered seal and repinned incomplete inventory,
+exclusive/separate output, four byte/count limit cases, unchanged
+manifest and catalogue hashes. No full-suite rerun. Next independently
+reparse retained source payloads and verify complete dependency
+observations, selected outcomes and derived presentation bytes; retain
+fail-closed handling of unsupported/skipped sources pending policy.
