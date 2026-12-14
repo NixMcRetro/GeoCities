@@ -34,11 +34,37 @@ historical replay engine. Active archived scripts are disabled; unresolved
 resources have no live fallback. Do not expose the preview or commit source
 archives, manifests, or private evidence.
 
+## Two-Archive Integration
+
+The `combine` command builds a fresh shared index and derived presentation
+from exactly two authorised gzip TAR working copies. Each archive retains its
+own SHA-256 and member ordinals; global occurrence IDs are presentation-local.
+Conflicting payloads are never silently selected. Identical payload occurrences
+are retained separately. The existing per-archive limits apply independently;
+at least 4 GiB of working space is required for two archives. The first pilot
+workspace remains independent and unchanged.
+
+```sh
+python3 -m geocities_rebuild.international_pilot combine /path/to/first.tar.gz /path/to/second.tar.gz /path/to/new-workspace --sha256 FIRST_TRANSFER_SHA256 --additional-sha256 SECOND_TRANSFER_SHA256
+```
+
+Omit a digest flag only if no independent transfer digest is available; the
+pilot still computes and rechecks each source hash, but this does not establish
+transfer equivalence. The summary reports archive count, per-archive totals,
+resolution methods, references recoverable only from another archive, and
+conflicting keys. Exact matching precedes conservative unique ASCII case
+fallback on query-free paths; query strings are not discarded, and regional
+hostnames are not merged. Differing candidate payloads remain unresolved.
+A cross-archive link does not establish historical capture-time coherence.
+
+The first real combined run is pending operator execution. Use the existing
+private `serve` command to view the new output; do not expose it publicly.
+
 ## Deferred Work
 
-Improve URL resolution and host/site navigation; distinguish archive-injected
+Validate URL resolution and improve host/site navigation; distinguish archive-injected
 references from recoverable resources; validate international rendering;
-integrate additional archive copies and then compare practical private Apache
+verify the first two-archive run, then compare practical private Apache
 serving options. The existing Phase 5E experimental tools and safeguards are
 retained as historical research, not enabled by this release. No Stage D,
 Phase 5F, public deployment, system changes, or unrestricted extraction is
