@@ -64,3 +64,24 @@ construction. Do not create a catalogue until CI and the operational
 capacity gate are satisfied; do not replace the manifest or existing
 preview. Compare aggregate metadata fidelity and resource measurements,
 not private URL or payload data.
+
+## Full-suite recovery (14th December 2026)
+
+[Replacement CI 49268334395](https://github.com/NixMcRetro/GeoCities/actions/runs/49268334395)
+completed successfully on commit 772c9ac0473dc6326df8d0d2dc30d1f9c25869fe.
+356 tests in 149.303 s: 354 passed, two skipped, zero failures or errors.
+One unclosed SQLite connection ResourceWarning was logged; investigate in a
+subsequent test-hygiene change. The decoder limits and fixture assertions
+remain unchanged. The result supports the isolation correction.
+
+Repeat synthetic catalogue: identical input SHA-256 and row counts,
+519,180,288 database bytes, import/index 11.1393 s, total 13.746 s,
+47,320 KiB peak process RSS, exact/case/reason/role/archive indexed sample
+lookups 14/15/24/23/30 microseconds. Row roundtrip and integrity passed.
+Variation between hosted runs is not a controlled performance comparison.
+
+Next gate: read-only native capacity diagnostic of the approved internal
+scratch filesystem, manifest and summary sizes, RAM, inode headroom and
+listener state. Require separate approval before writing the new scratch
+catalogue. Keep current JSON reconstruction and preview untouched. A real
+benchmark is not yet performed.
