@@ -38,4 +38,4 @@ These instructions apply to all contributors and coding agents. Consult
 ## When starting a session
 
 Read `docs/HANDOVER.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
-Inspect the current `main` head, CI, and any relevant pull request state. The former `develop-ubuntu-2604` branch is retained as a historical development checkpoint, not the default working branch. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
+Inspect the current `main` head, CI, and any relevant pull request state. The former `develop-ubuntu-2604` branch is fully merged and no longer needed; it may be deleted without losing its merged history. Use `main` for ordinary development. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
