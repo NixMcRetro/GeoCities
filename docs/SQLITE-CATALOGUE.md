@@ -826,3 +826,45 @@ retained rows plus verified append packet without a clean expanded build;
 selectively regenerate and verify full clean parity. ZIP/7z integration,
 unsupported/skipped policy, interruption-safe publication, scale and
 native integration remain gated.
+
+
+## Geo28E2 - Verified append packet and provisional candidate catalogue (15th December 2026)
+
+verify_append_packet independently reopens a canonical append packet with
+externally pinned retained manifest, catalogue and packet SHA-256. Check
+archive boundaries, unique new archive identities, consecutive occurrence
+and member ordinals, raw names/types, regular/nonregular metadata shape,
+payload paths, size/hash, deduplicated totals, historical URL projection,
+decoded charset metadata and exact directory membership. Reject extra
+entries and symlinks. Original TAR header evidence still depends on the
+pinned extraction; no independent second archive extraction is claimed.
+
+build_append_candidate creates a separate, bounded SQLite candidate from
+the verified packet and sealed retained catalogue, preserving typed and
+raw retained and appended rows. Verify row roundtrip, schema, integrity
+and foreign keys. Distinct GCA1 application ID, candidate.sqlite3 and
+candidate.json marker, database SHA-256, and binding stored in metadata.
+AppendCandidateQueries requires explicit independent pins for retained
+manifest/catalogue, packet and candidate DB. No completed catalogue
+marker, fabricated audit data or ordinary replay interface; empty audit
+tables are not evidence of zero missing resources. Candidate resolver
+supports canonical queries and stable source membership. Candidate DB
+limit 256 MiB plus existing append packet/member/metadata budgets.
+Trusted quiescent scratch only; not crash-durable or native acceptance.
+
+[Catalogue fast 49302418738](https://github.com/NixMcRetro/GeoCities/actions/runs/49302418738),
+job 151697914541, implementation 3ccef16db2f74388fb352704ff65a0ebfc1ea099:
+completed success, 24 tests in 2.761 s, actual logs inspected, no observed
+ResourceWarning. Seven complete typed occurrence rows and two archive rows
+match clean catalogue; seven resolver queries match including conflict,
+folded case, exact query, directory and missing. Clean expanded reconstruction
+and its catalogue deleted before independent extraction and candidate build.
+Append-prefix validation, incorrect independent pins, resealed incorrect
+identity/projection/totals/binding/path, altered payload/database, unexpected
+entries, symlink and existing output rejection passed. Ordinary completed
+catalogue reader rejects candidate; retained catalogue and packet digests
+unchanged. No full-suite rerun. Next Geo28E3 explicitly connect the pinned
+candidate to selective planning/regeneration and verify complete clean
+presentation/audit parity and payload preservation; final catalogue and
+staged publication remain separate gates. ZIP/7z, unsupported/skipped
+policy, scale and native integration remain pending.
