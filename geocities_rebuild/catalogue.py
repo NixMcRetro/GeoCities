@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 from time import perf_counter
 
 CHUNK = 65536
@@ -20,6 +21,10 @@ MAX_VALUE = 8 * 1024**2
 MAX_MANIFEST = 2 * 1024**3
 MAX_ROWS = {"archives": 1000, "records": 500000, "missing": 3000000,
             "source_affine": 3000000}
+CATALOGUE_VERSION = 1
+APPLICATION_ID = 0x47434C31  # GCL1
+MAX_DATABASE = 4 * 1024**3
+MAX_MARKER = 65536
 PIN = re.compile(r"[0-9a-f]{64}\Z")
 SCHEMA = """
 CREATE TABLE metadata(key TEXT PRIMARY KEY, raw TEXT NOT NULL);
@@ -201,10 +206,11 @@ def file_digest(path):
     return h.hexdigest()
 
 
-def add_row(db, section, row, seq, raw):
+def row_values(section, row, seq, raw):
+    """Canonical typed projection shared by the importer and legacy verifier."""
     if section == "archives":
-        db.execute("INSERT INTO archives VALUES (?,?,?)", (pin(row["sha256"]), seq, raw))
-    elif section == "records":
+        return (pin(row["sha256"]), seq, raw)
+    if section == "records":
         oid = natural(row["id"])
         if oid != seq:
             raise ValueError("Occurrence IDs must preserve manifest order")
@@ -219,20 +225,169 @@ def add_row(db, section, row, seq, raw):
         if host is not None and digest is None:
             raise ValueError("Indexed occurrence lacks payload")
         size = natural(row["size"]) if "size" in row else None
-        db.execute("INSERT INTO occurrences VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)",
-                   (oid, pin(row["archive_sha256"]), natural(row["member_ordinal"]),
-                    host, path, path.lower() if path is not None and b"?" not in path else None,
-                    digest, size, year_of(row.get("mtime")), presentation, raw))
-    elif section == "missing":
+        return (oid, pin(row["archive_sha256"]), natural(row["member_ordinal"]),
+                host, path, path.lower() if path is not None and b"?" not in path else None,
+                digest, size, year_of(row.get("mtime")), presentation, None, None, raw)
+    if section == "missing":
         mid = natural(row["id"])
         if mid != seq + 1:
             raise ValueError("Missing reference IDs must preserve manifest order")
-        db.execute("INSERT INTO missing VALUES (?,?,?,?,?,?,?)",
-                   (mid, natural(row["source_id"]), pin(row["source_archive_sha256"]),
-                    row["reason"], row["role"], text_bytes(row["target"]), raw))
-    else:
-        db.execute("INSERT INTO affine VALUES (?,?,?,?)",
-                   (seq, natural(row["source_id"]), natural(row["target_id"]), raw))
+        return (mid, natural(row["source_id"]), pin(row["source_archive_sha256"]),
+                row["reason"], row["role"], text_bytes(row["target"]), raw)
+    if section == "source_affine":
+        return (seq, natural(row["source_id"]), natural(row["target_id"]), raw)
+    raise ValueError("Unknown catalogue section")
+
+
+def add_row(db, section, row, seq, raw):
+    values = row_values(section, row, seq, raw)
+    table, _ = TABLES[section]
+    db.execute("INSERT INTO " + table + " VALUES (" +
+               ",".join("?" for _ in values) + ")", values)
+
+
+def schema_rows(db):
+    return db.execute(
+        "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"
+    ).fetchall()
+
+
+def check_schema(db):
+    # Compare to the trusted implementation, not a database-supplied digest.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        reference.executescript(SCHEMA + INDEXES)
+        if schema_rows(db) != schema_rows(reference):
+            raise ValueError("Unexpected catalogue schema")
+
+
+def read_marker(directory):
+    marker_path = directory / "complete.json"
+    if (marker_path.is_symlink() or not marker_path.is_file() or
+            marker_path.stat().st_size > MAX_MARKER):
+        raise ValueError("Invalid catalogue completion marker")
+    with marker_path.open("rb") as f:
+        data = f.read(MAX_MARKER + 1)
+    if len(data) > MAX_MARKER:
+        raise ValueError("Oversized completion marker")
+    marker = json.loads(data, object_pairs_hook=unique_pairs)
+    if (not isinstance(marker, dict) or marker.get("result") != "PASS" or
+            marker.get("row_roundtrip_verified") is not True or
+            marker.get("sqlite_integrity_verified") is not True):
+        raise ValueError("Invalid catalogue completion marker")
+    pin(marker.get("source_manifest_sha256"))
+    if natural(marker.get("source_manifest_bytes")) > MAX_MANIFEST:
+        raise ValueError("Invalid source manifest size")
+    counts = marker.get("counts")
+    if not isinstance(counts, dict) or set(counts) != set(TABLES):
+        raise ValueError("Invalid catalogue counts")
+    for section, count in counts.items():
+        if natural(count) > MAX_ROWS[section]:
+            raise ValueError("Catalogue count exceeds prototype bound")
+    return marker
+
+
+def verify_legacy_rows(db, manifest, marker, expected_manifest_sha256):
+    """Verify old unsealed v1 against an independently pinned source, read only."""
+    manifest = Path(manifest)
+    expected = pin(expected_manifest_sha256)
+    if (marker["source_manifest_sha256"] != expected or
+            manifest.stat().st_size != marker["source_manifest_bytes"] or
+            file_digest(manifest) != expected):
+        raise ValueError("Legacy manifest pin mismatch")
+    cursors = {section: db.execute("SELECT * FROM " + table + " ORDER BY " + order)
+               for section, (table, order) in TABLES.items()}
+    counts = Counter()
+    metadata_count = 0
+    with manifest.open(encoding="utf-8") as stream:
+        for section, row in Stream(stream).entries():
+            if section == "metadata":
+                key, value = row
+                if db.execute("SELECT raw FROM metadata WHERE key=?", (key,)).fetchone() != (packed(value),):
+                    raise ValueError("Legacy metadata mismatch")
+                metadata_count += 1
+                continue
+            expected_row = row_values(section, row, counts[section], packed(row))
+            if cursors[section].fetchone() != expected_row:
+                raise ValueError("Legacy row or indexed projection mismatch: " + section)
+            counts[section] += 1
+    for section, cursor in cursors.items():
+        if cursor.fetchone() is not None or counts[section] != marker["counts"][section]:
+            raise ValueError("Legacy catalogue count mismatch: " + section)
+    if db.execute("SELECT COUNT(*) FROM metadata").fetchone() != (metadata_count,):
+        raise ValueError("Unexpected legacy metadata")
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("Legacy SQLite integrity check failed")
+    if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise ValueError("Legacy SQLite foreign key check failed")
+    if file_digest(manifest) != expected:
+        raise ValueError("Legacy manifest changed during verification")
+
+
+def open_catalogue(directory, *, legacy_manifest=None,
+                   expected_manifest_sha256=None, expected_database_sha256=None):
+    """Return a checked read-only connection and hold a read transaction.
+
+    Sealed catalogues require schema/header identity and full database fixity
+    against their completion marker. An independent pin is optional but
+    recommended when available. Old unsealed v1 requires its original
+    manifest and an independently supplied manifest SHA-256; no reimport
+    or marker upgrade is performed. Trusted, quiescent local files only:
+    this is not authentication or protection against hostile concurrent
+    filesystem mutation. Caller must close the returned connection.
+    """
+    directory = Path(directory).resolve()
+    marker = read_marker(directory)
+    database = directory / "catalogue.sqlite3"
+    if database.is_symlink() or not database.is_file():
+        raise ValueError("Invalid catalogue database")
+    size = natural(marker.get("database_bytes"))
+    if not 0 < size <= MAX_DATABASE or database.stat().st_size != size:
+        raise ValueError("Catalogue database size mismatch")
+    if expected_manifest_sha256 is not None and (
+            pin(expected_manifest_sha256) != marker["source_manifest_sha256"]):
+        raise ValueError("Catalogue source manifest pin mismatch")
+    version = marker.get("catalogue_version")
+    sealed = type(version) is int and version == CATALOGUE_VERSION
+    if not sealed:
+        if ("catalogue_version" in marker or "database_sha256" in marker or
+                legacy_manifest is None or expected_manifest_sha256 is None):
+            raise ValueError("Unsealed or unsupported catalogue: legacy source and pin required")
+    elif legacy_manifest is not None:
+        raise ValueError("Legacy verification only applies to unsealed catalogues")
+    if sealed:
+        pin(marker.get("database_sha256"))
+    if expected_database_sha256 is not None:
+        pin(expected_database_sha256)
+
+    def reject_sidecars():
+        for suffix in ("-journal", "-wal", "-shm"):
+            sidecar = database.with_name(database.name + suffix)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise ValueError("Unexpected catalogue sidecar")
+
+    reject_sidecars()
+    db = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+    try:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        check_schema(db)  # establishes the read snapshot before hashing
+        header = (db.execute("PRAGMA application_id").fetchone()[0],
+                  db.execute("PRAGMA user_version").fetchone()[0])
+        if header != ((APPLICATION_ID, CATALOGUE_VERSION) if sealed else (0, 0)):
+            raise ValueError("Catalogue header identity mismatch")
+        if sealed or expected_database_sha256 is not None:
+            digest = file_digest(database)
+            if (sealed and digest != marker["database_sha256"] or
+                    expected_database_sha256 is not None and digest != expected_database_sha256):
+                raise ValueError("Catalogue database fixity mismatch")
+        if not sealed:
+            verify_legacy_rows(db, legacy_manifest, marker, expected_manifest_sha256)
+        reject_sidecars()
+        return db
+    except BaseException:
+        db.close()
+        raise
 
 
 def build_catalogue(root, output):
@@ -260,6 +415,8 @@ def build_catalogue(root, output):
         db.execute("PRAGMA journal_mode=DELETE")
         db.execute("PRAGMA max_page_count=1048576")  # 4 GiB at default 4 KiB pages
         db.executescript(SCHEMA)
+        db.execute(f"PRAGMA application_id={APPLICATION_ID}")
+        db.execute(f"PRAGMA user_version={CATALOGUE_VERSION}")
         with db:
             with manifest.open(encoding="utf-8") as stream:
                 for section, row in Stream(stream).entries():
@@ -300,7 +457,7 @@ def build_catalogue(root, output):
             raise ValueError("SQLite foreign key check failed")
         if file_digest(manifest) != original_hash:
             raise ValueError("Manifest changed during import")
-        report = dict(result="PASS", counts={k: counts[k] for k in TABLES},
+        report = dict(result="PASS", catalogue_version=CATALOGUE_VERSION, counts={k: counts[k] for k in TABLES},
                       source_manifest_bytes=size, source_manifest_sha256=original_hash,
                       import_and_index_seconds=round(load_seconds, 4),
                       row_roundtrip_verified=True, sqlite_integrity_verified=True)
@@ -308,17 +465,15 @@ def build_catalogue(root, output):
         db.close()
     os.chmod(database, 0o400)
     report["database_bytes"] = database.stat().st_size
+    report["database_sha256"] = file_digest(database)
     report["total_seconds"] = round(perf_counter() - started, 4)
     (output / "complete.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
 
-def benchmark(output):
+def benchmark(output, **verification):
     """Read-only lookup diagnostics; sample real keys locally, emit no keys."""
-    output = Path(output).resolve()
-    if not (output / "complete.json").is_file():
-        raise ValueError("Catalogue has no completion marker")
-    db = sqlite3.connect((output / "catalogue.sqlite3").as_uri() + "?mode=ro", uri=True)
+    db = open_catalogue(output, **verification)
     try:
         db.execute("PRAGMA query_only=ON")
         queries = {}

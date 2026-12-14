@@ -1,13 +1,16 @@
 """Synthetic-only SQLite catalogue prototype tests."""
 from contextlib import closing
 import json
+import shutil
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from geocities_rebuild.catalogue import build_catalogue, benchmark, Stream
+from geocities_rebuild.catalogue import (build_catalogue, benchmark, Stream,
+                                        open_catalogue, file_digest)
+from geocities_rebuild.catalogue_queries import CatalogueQueries
 
 
 def fixture(root, n=6, m=11):
@@ -85,3 +88,93 @@ class CatalogueTest(unittest.TestCase):
             values=list(Stream(StringIO(data)).entries())
         self.assertEqual(values,[("records",{"a":123456789,"b":"x"*200}),
                                  ("metadata",("regular_payload_bytes",1234567))])
+
+    def test_sealed_reopening_and_same_size_mutation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, out = base/"input", base/"catalogue"
+            fixture(root)
+            report = build_catalogue(root, out)
+            database = out/"catalogue.sqlite3"
+            self.assertEqual(report["catalogue_version"], 1)
+            self.assertEqual(report["database_sha256"], file_digest(database))
+            with CatalogueQueries(out, expected_manifest_sha256=report["source_manifest_sha256"],
+                                  expected_database_sha256=report["database_sha256"]) as q:
+                self.assertEqual(q.occurrence(0)["size"], 1)
+                with self.assertRaises(sqlite3.OperationalError):
+                    q.db.execute("UPDATE occurrences SET size=2 WHERE id=0")
+            with self.assertRaises(ValueError):
+                open_catalogue(out, expected_manifest_sha256="0"*64)
+            with self.assertRaises(ValueError):
+                open_catalogue(out, expected_database_sha256="0"*64)
+            for suffix in ("-journal", "-wal", "-shm"):
+                sidecar = out/("catalogue.sqlite3" + suffix)
+                sidecar.touch()
+                with self.assertRaises(ValueError):
+                    open_catalogue(out)
+                sidecar.unlink()
+            database.chmod(0o600)
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("UPDATE occurrences SET size=2 WHERE id=0")
+            self.assertEqual(database.stat().st_size, report["database_bytes"])
+            with self.assertRaisesRegex(ValueError, "fixity"):
+                CatalogueQueries(out)
+
+    def test_legacy_reopen_full_projection_and_schema_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, out = base/"input", base/"catalogue"
+            fixture(root)
+            report = build_catalogue(root, out)
+            database = out/"catalogue.sqlite3"
+            marker = out/"complete.json"
+            database.chmod(0o600)
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("PRAGMA application_id=0")
+                db.execute("PRAGMA user_version=0")
+            report.pop("catalogue_version")
+            report.pop("database_sha256")
+            marker.write_text(json.dumps(report))
+            verification = dict(legacy_manifest=root/"manifest.json",
+                                expected_manifest_sha256=report["source_manifest_sha256"])
+            original = file_digest(database)
+            with self.assertRaises(ValueError):
+                CatalogueQueries(out)
+            with self.assertRaises(ValueError):
+                CatalogueQueries(out, legacy_manifest=root/"manifest.json")
+            with CatalogueQueries(out, **verification) as q:
+                self.assertEqual(q.occurrence(0)["size"], 1)
+            self.assertEqual(file_digest(database), original)
+            self.assertEqual(json.loads(marker.read_text()), report)
+            for sql in ("UPDATE occurrences SET size=2 WHERE id=0",
+                        "UPDATE metadata SET raw='{}' WHERE key='resolution_counts'",
+                        "UPDATE missing SET reason='changed' WHERE id=1"):
+                damaged = base/("bad-" + str(len(list(base.iterdir()))))
+                shutil.copytree(out, damaged)
+                with closing(sqlite3.connect(damaged/"catalogue.sqlite3")) as db, db:
+                    db.execute(sql)
+                self.assertEqual((damaged/"catalogue.sqlite3").stat().st_size,
+                                 report["database_bytes"])
+                with self.assertRaises(ValueError):
+                    CatalogueQueries(damaged, **verification)
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("DROP INDEX exact_url")
+            with self.assertRaisesRegex(ValueError, "schema"):
+                CatalogueQueries(out, **verification)
+
+    def test_reopen_rejects_marker_downgrade_and_duplicate_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, out = base/"input", base/"catalogue"
+            fixture(root)
+            report = build_catalogue(root, out)
+            marker = out/"complete.json"
+            marker.write_text(json.dumps(report)[:-1] + ',"result":"PASS"}')
+            with self.assertRaises(ValueError):
+                open_catalogue(out)
+            report.pop("catalogue_version")
+            report.pop("database_sha256")
+            marker.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "header identity"):
+                open_catalogue(out, legacy_manifest=root/"manifest.json",
+                               expected_manifest_sha256=report["source_manifest_sha256"])

@@ -5,14 +5,12 @@ Candidate order matches the existing in-memory resolver, including folded
 groups ordered by first exact-path occurrence, not global occurrence ID.
 """
 import json
-from pathlib import Path
-import sqlite3
 import re
 from urllib.parse import urlsplit
 
 from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
                                   reference_candidates)
-from .catalogue import pin, natural
+from .catalogue import pin, natural, open_catalogue
 
 MAX_CANDIDATES = 10000
 MAX_PAGE = 100
@@ -87,18 +85,9 @@ class PresentationReplay:
 
 
 class CatalogueQueries:
-    def __init__(self, directory):
-        directory = Path(directory).resolve()
-        marker = json.loads((directory / "complete.json").read_text())
-        if (marker.get("result") != "PASS" or
-                marker.get("row_roundtrip_verified") is not True or
-                marker.get("sqlite_integrity_verified") is not True or
-                (directory / "catalogue.sqlite3").stat().st_size != marker.get("database_bytes")):
-            raise ValueError("Invalid catalogue completion marker")
-        self.db = sqlite3.connect(
-            (directory / "catalogue.sqlite3").as_uri() + "?mode=ro", uri=True)
+    def __init__(self, directory, **verification):
+        self.db = open_catalogue(directory, **verification)
         try:
-            self.db.execute("PRAGMA query_only=ON")
             self.index = CandidateIndex(self)
             self.folded = CandidateIndex(self, True)
         except BaseException:
