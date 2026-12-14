@@ -1286,3 +1286,185 @@ def verify_presentation_inventory(reconstruction, catalogue_directory, inventory
         raise ValueError("Presentation inventory content mismatch")
     return {row["identity"]: row["sha256"] for row in snapshot["files"]
             if row["path"].endswith(("/page.html", "/style.css")) and row["identity"] is not None}
+
+
+def verify_retained_reparse(reconstruction, catalogue_directory, dependency_directory,
+                            inventory_directory, *, expected_manifest_sha256,
+                            expected_catalogue_sha256, expected_dependency_sha256,
+                            expected_inventory_sha256):
+    """Reparse every retained text payload against independently pinned inputs.
+
+    Independent of stored observations and selective dirty-page decisions,
+    but deliberately shares the canonical parser/resolver implementation.
+    Completeness is relative to that parser, not arbitrary browser behaviour.
+    Synthetic limits and trusted quiescent filesystem assumptions apply.
+    """
+    root = Path(reconstruction).resolve()
+    verification = dict(expected_manifest_sha256=expected_manifest_sha256,
+                        expected_catalogue_sha256=expected_catalogue_sha256)
+    pins = verify_presentation_inventory(root, catalogue_directory, inventory_directory,
+                        **verification, expected_inventory_sha256=expected_inventory_sha256)
+    sources = references = probes_count = input_bytes = output_bytes = 0
+    missing_count = affine_count = 0
+    counts, sites = Counter(), defaultdict(list)
+    missing_report = ['<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>']
+    with CatalogueQueries(catalogue_directory,
+                          expected_manifest_sha256=expected_manifest_sha256,
+                          expected_database_sha256=expected_catalogue_sha256) as catalogue, \
+         DependencyQueries(dependency_directory, **verification,
+                           expected_database_sha256=expected_dependency_sha256) as deps:
+        if deps.unclassified_page(limit=1)["rows"] or deps.skipped_source_page(limit=1)["rows"]:
+            raise ValueError("Retained dependency coverage requires review")
+        ref_rows = iter(deps.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id"))
+        missing_rows = iter(catalogue.db.execute("SELECT raw FROM missing ORDER BY id"))
+        affine_rows = iter(catalogue.db.execute("SELECT raw FROM affine ORDER BY seq"))
+        def compare_audit(rows, expected, label):
+            actual = next(rows, None)
+            if actual is None or json.loads(actual[0]) != expected:
+                raise ValueError("Retained " + label + " audit mismatch")
+
+        def verify_bytes(name, data, digest=None):
+            nonlocal output_bytes
+            output_bytes += len(data)
+            if len(data) > MAX_REGEN_DOCUMENT or output_bytes > MAX_REGEN_BYTES:
+                raise CandidateLimit("Reparse output byte budget exceeded")
+            if digest is None:
+                # Reports have already been checked against the independent seal.
+                with (root / "site" / name).open("rb") as stream:
+                    actual = stream.read(len(data) + 1)
+                if actual != data:
+                    raise ValueError("Retained global presentation mismatch")
+            elif sha256(data).hexdigest() != digest:
+                raise ValueError("Retained derived presentation mismatch")
+
+        for (raw,) in catalogue.db.execute(
+                "SELECT raw FROM occurrences WHERE presentation IS NOT NULL ORDER BY id"):
+            row = json.loads(raw)
+            name = row["presentation"]
+            if not name.endswith(("/page.html", "/style.css")):
+                continue  # Static presentation bytes were verified by the inventory.
+            sources += 1
+            if sources > MAX_DEPENDENCY_SOURCES:
+                raise CandidateLimit("Reparse source budget exceeded")
+            identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
+            css = name.endswith("/style.css")
+            digest, size = pin(row["sha256"]), natural(row["size"])
+            if row.get("presentation_skipped") or size > MAX_TEXT:
+                raise ValueError("Retained skipped text requires review")
+            rel = Path("payloads") / "sha256" / digest[:2] / digest
+            if row["payload"] != rel.as_posix():
+                raise ValueError("Noncanonical retained payload path")
+            obj = root / rel
+            if any((root / p).is_symlink() for p in (rel, *rel.parents) if p != Path(".")) or not obj.is_file():
+                raise ValueError("Invalid retained payload file")
+            if size > MAX_REGEN_DOCUMENT or input_bytes + size > MAX_REGEN_BYTES:
+                raise CandidateLimit("Reparse input byte budget exceeded")
+            with obj.open("rb") as stream:
+                data = stream.read(size + 1)
+            if len(data) != size or sha256(data).hexdigest() != digest:
+                raise ValueError("Retained payload fixity mismatch")
+            input_bytes += size
+            text, encoding, confidence, declared = decode_text(data, row["host"], css)
+            if (encoding, confidence, declared) != (row.get("charset"), row.get("charset_confidence"),
+                                                     row.get("declared_charset")):
+                raise ValueError("Retained decoded source metadata mismatch")
+            base = row["url"]
+            if not css:
+                finder = BaseFinder(); finder.feed(text); finder.close()
+                if finder.base:
+                    try:
+                        base = urljoin(base, finder.base)
+                    except ValueError:
+                        pass
+                sites[row["host"], bytes.fromhex(row["path_hex"]).split(b"/")[1]].append(row)
+            ordinal = 0
+            def rewrite(ref, role):
+                nonlocal ordinal, references, probes_count, missing_count, affine_count
+                ref = ref.strip()
+                ordinal += 1
+                references += 1
+                if references > MAX_DEPENDENCY_REFERENCES:
+                    raise CandidateLimit("Reparse reference budget exceeded")
+                if ref.startswith("#"):
+                    url, status, probes = ref, "local-fragment", None
+                    outcome = dict(tier=status, method=status, selected_identity=None,
+                                   selected_sha256=None, cross_archive_only=False)
+                else:
+                    try:
+                        url = urljoin(base, ref)
+                    except (ValueError, UnicodeError) as exc:
+                        raise ValueError("Unclassified reference requires review") from exc
+                    probes = reference_probes(url, encoding)
+                    if probes is None:
+                        raise ValueError("Unclassified reference requires review")
+                    status = "indexed"
+                    outcome = observed_resolution(catalogue, dict(target=url, charset=encoding,
+                                                                  source_identity=identity))
+                event = dict(event="reference", source_identity=identity, ordinal=ordinal,
+                             ref=ref, target=url, role=role, charset=encoding, **outcome)
+                actual = next(ref_rows, None)
+                if actual is None or actual[:4] != (references, identity, ordinal, status) or json.loads(actual[4]) != event:
+                    raise ValueError("Retained reference observation mismatch")
+                if probes is not None:
+                    for mode, keys in enumerate(probes):
+                        for host, path in keys:
+                            probes_count += 1
+                            if deps.db.execute("SELECT 1 FROM probes WHERE mode=? AND host=? AND path=? AND ref_id=?",
+                                               (mode, host, path, references)).fetchone() is None:
+                                raise ValueError("Retained reference probe mismatch")
+                if status == "local-fragment":
+                    return ref
+                method = outcome["method"]
+                counts[method] += 1
+                if outcome["cross_archive_only"]:
+                    counts["cross-archive-only"] += 1
+                if outcome["selected_identity"] is not None:
+                    target = catalogue.source_member(outcome["selected_identity"])
+                    if target is None or target["sha256"] != outcome["selected_sha256"]:
+                        raise ValueError("Retained selected member mismatch")
+                    if method.startswith("same-source-"):
+                        affine_count += 1
+                        compare_audit(affine_rows, dict(source_id=row["id"], target_id=target["id"],
+                            target=url, role=role, method=method), "affinity")
+                    fragment = urlsplit(url).fragment
+                    return posixpath.relpath(target["presentation"], posixpath.dirname(name)) + (
+                        "#" + fragment if fragment else "")
+                missing_count += 1
+                compare_audit(missing_rows, dict(id=missing_count, source=row["url"], source_id=row["id"],
+                    source_archive_sha256=row["archive_sha256"], target=url, role=role, reason=method), "missing")
+                missing_report.append('<li id="m%d">%s - %s (%s)</li>' %
+                                      (missing_count, escape(row["url"]), escape(url), escape(role)))
+                return "../../missing.html#m" + str(missing_count) if role == "href" else "../../not-captured"
+
+            if css:
+                text = re.sub(r'^\s*@charset\s+["\'][^"\']+["\']\s*;', "", text, flags=re.I)
+                result = '@charset "UTF-8";\n' + rewrite_css(text, rewrite)
+            else:
+                parser = Presentation(rewrite); parser.feed(text); parser.close()
+                result = re.sub(r"(<head\b[^>]*>)", r'\1<meta charset="utf-8">',
+                                "".join(parser.out), count=1, flags=re.I)
+            coverage = deps.db.execute("SELECT payload,kind,coverage,charset,references_count "
+                                       "FROM sources WHERE identity=?", (identity,)).fetchone()
+            if coverage != (digest, "css" if css else "html", "parser-complete", encoding, ordinal):
+                raise ValueError("Retained source observation mismatch")
+            verify_bytes(name, result.encode("utf-8", "replace"), pins[identity])
+        if any(next(rows, None) is not None for rows in (ref_rows, missing_rows, affine_rows)):
+            raise ValueError("Unexpected trailing retained observation or audit rows")
+        if (deps.db.execute("SELECT COUNT(*) FROM sources").fetchone()[0] != sources
+                or deps.db.execute("SELECT COUNT(*) FROM probes").fetchone()[0] != probes_count
+                or sources != len(pins)):
+            raise ValueError("Retained observation membership mismatch")
+        raw_counts = catalogue.db.execute("SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
+        if raw_counts is None or json.loads(raw_counts[0]) != dict(counts):
+            raise ValueError("Retained resolution counts mismatch")
+        body = ['<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>']
+        for (host, key), rows in sorted(sites.items()):
+            body.append("<h2>" + escape(host + "/" + key.decode("utf-8", "replace")) + "</h2><ul>")
+            for row in sorted(rows, key=lambda r: (not bool(re.search(r"/index\.html?(?:\?|$)", r["url"], re.I)), r["url"], r["id"])):
+                body.append('<li><a href="' + row["presentation"] + '">' + escape(row["url"]) + "</a></li>")
+            body.append("</ul>")
+        verify_bytes("index.html", page("GeoCities private directory", "".join(body)).encode("utf-8"))
+        verify_bytes("missing.html", page("Missing resources", "".join(missing_report) + "</ol>").encode("utf-8", "replace"))
+    return dict(sources=sources, references=references, probes=probes_count,
+                missing=missing_count, source_affine=affine_count, resolution_counts=dict(counts),
+                text_payload_bytes=input_bytes, derived_bytes=output_bytes)

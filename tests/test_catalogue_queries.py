@@ -973,3 +973,91 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(verify_presentation_inventory(root, cat1, out, **args), pins)
             self.assertEqual(file_digest(root / "manifest.json"), opts["old_manifest_sha256"])
             self.assertEqual(file_digest(cat1 / "catalogue.sqlite3"), opts["old_catalogue_sha256"])
+
+
+    def test_independent_reparse_rejects_resealed_false_observations(self):
+        import shutil
+        import sqlite3
+        from contextlib import closing
+        from geocities_rebuild.catalogue import file_digest, packed
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, verify_retained_reparse)
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            entries = [[("index.html", b'<head><base href="/site/"><link href="main.css"></head>'
+                         b'<a href="missing.html">missing</a><a href="#local">local</a>'
+                         b'<img src="logo.gif"><img src="logo.gif">'),
+                        ("main.css", b'@import "extra.css"; p {background:url(logo.gif)}'),
+                        ("logo.gif", b"logo"), ("extra.css", b"p {color:red}"),
+                        ("empty.html", b"<p>no refs</p>")],
+                       [("new.html", b"<p>new</p>")]]
+            (cat1, cat2, dep, opts, pins, payload, retained,
+             reads, retained_reads) = self._extended_regeneration_fixture(base, entries)
+            root = base / "old"
+            inv = base / "inv"
+            args = dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                        expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            receipt = seal_presentation_inventory(root, cat1, inv, **args)
+            verification = dict(args, expected_inventory_sha256=receipt["inventory_sha256"],
+                                expected_dependency_sha256=opts["dependency_sha256"])
+            def verify(dependencies=dep, inventory=inv, **override):
+                return verify_retained_reparse(root, cat1, dependencies, inventory,
+                                               **dict(verification, **override))
+            result = verify()
+            self.assertEqual(result["sources"], 4)
+            self.assertEqual(result["references"], 7)
+            self.assertEqual(result["missing"], 1)
+            self.assertGreater(result["probes"], 0)
+            self.assertEqual(result["resolution_counts"],
+                             json.loads((root / "manifest.json").read_text())["resolution_counts"])
+
+            # An internally re-sealed dependency DB can lie about individual
+            # observations even with correct totals and catalogue binding.
+            def alter(name, change, error):
+                directory = base / name
+                shutil.copytree(dep, directory)
+                db = directory / "dependencies.sqlite3"
+                db.chmod(0o600)
+                with closing(sqlite3.connect(db)) as conn, conn:
+                    change(conn)
+                marker = directory / "complete.json"
+                record = json.loads(marker.read_text())
+                record.update(database_sha256=file_digest(db), database_bytes=db.stat().st_size)
+                marker.write_text(packed(record) + "\n")
+                with self.assertRaisesRegex(ValueError, error):
+                    verify(directory, expected_dependency_sha256=record["database_sha256"])
+            def falsify(conn):
+                raw = json.loads(conn.execute("SELECT raw FROM refs WHERE id=4").fetchone()[0])
+                raw["selected_identity"] = next(k for k in pins if k.endswith(":0"))
+                conn.execute("UPDATE refs SET raw=? WHERE id=4", (packed(raw),))
+            alter("false-selection", falsify, "reference observation")
+            alter("missing-fragment", lambda c: c.execute("DELETE FROM refs WHERE id=3"),
+                  "reference observation")
+            alter("missing-probe", lambda c: c.execute("DELETE FROM probes WHERE ref_id=1"),
+                  "reference probe")
+            alter("extra-probe", lambda c: c.execute("INSERT INTO probes VALUES(0,'example.com',?,1)",
+                                                    (b"/invented",)), "membership")
+            alter("wrong-source", lambda c: c.execute("UPDATE sources SET references_count=99 "
+                                                       "WHERE kind='html'"), "source observation")
+
+            # A presentation modified BEFORE sealing can have valid fixity
+            # yet fail semantic reparse. Include both global pages.
+            for i, rel in enumerate(("r/0/page.html", "r/1/style.css", "index.html", "missing.html")):
+                target = root / "site" / rel
+                saved = target.read_bytes()
+                target.write_bytes(saved + b"tampered before capture")
+                bad = base / ("bad-inv-" + str(i))
+                seal = seal_presentation_inventory(root, cat1, bad, **args)
+                with self.assertRaisesRegex(ValueError, "presentation mismatch"):
+                    verify(inventory=bad, expected_inventory_sha256=seal["inventory_sha256"])
+                target.write_bytes(saved)
+            manifest = json.loads((root / "manifest.json").read_text())
+            obj = root / manifest["records"][0]["payload"]
+            saved = obj.read_bytes()
+            obj.write_bytes(saved + b"x")
+            with self.assertRaisesRegex(ValueError, "payload fixity"):
+                verify()
+            obj.write_bytes(saved)
+            self.assertEqual(verify(), result)
+            self.assertEqual(file_digest(dep / "dependencies.sqlite3"), opts["dependency_sha256"])
+            self.assertEqual(file_digest(cat1 / "catalogue.sqlite3"), opts["old_catalogue_sha256"])
