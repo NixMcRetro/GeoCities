@@ -679,3 +679,33 @@ existing seven-file site parity. No full-suite rerun. Geo29 resumes
 with extended CSS/assets/conflict fixtures and independent pin sealing,
 then independent appended metadata extraction and interruption-safe
 publication, scale validation and gated archive integration.
+
+
+## Geo28D3b - Extended synthetic reconstruction parity (15th December 2026)
+
+Expanded synthetic coverage without production changes. The positive
+two-archive fixture compares all 18 site files byte-for-byte, plus missing,
+source_affine and resolution_counts, against a clean expanded reconstruction.
+Covers external CSS, @import, inline CSS, static asset bytes, directory
+indexes, exact query case, conflicting candidates, same-source affinity,
+and cross-archive-only resolution. Two retained text documents regenerated,
+three copied, three retained assets copied, three new text documents and
+five new assets generated. Ten unique payload reads and six retained
+presentation reads; tampered retained asset rejected; catalogue digests
+unchanged. Separate cases verify retained and appended unclassified and
+oversized/skipped document rejection; retained failures emit nothing,
+appended failures do not emit the global reports and any partial sink
+must be discarded. This is rejection coverage, not supported integration
+of those documents.
+
+[Catalogue fast 49297638172](https://github.com/NixMcRetro/GeoCities/actions/runs/49297638172),
+job 151681187208, at 029b58dbf4322f05f18c62336cb80964562cf39f: completed
+success, 20 tests in 1.365 s, both new tests passed in actual logs, no
+observed ResourceWarning. No full-suite rerun; only exact-allowlisted test
+file changed. Expanded catalogue/payloads still derive from the clean
+fixture; no independent incremental archive extraction, sealed retained
+presentation inventory, atomic publication, native ingestion or scale
+acceptance. Next: independently generate and seal retained presentation
+fixity bound to pinned reconstruction, then verify source/observation
+coverage and selected resolution. Preserve fail-closed handling pending
+explicit policy and parity for unsupported/skipped documents.
