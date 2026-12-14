@@ -390,3 +390,51 @@ CI at authoring: [fast 49283336407](https://github.com/NixMcRetro/GeoCities/acti
 [scale 49283336252](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336252),
 [full compatibility 49283336120](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336120).
 All pending/in progress at observation; verify logs before acceptance.
+
+Scale CI 49283336252, job 151631512875, passed at
+07cd9679ff3277c3045f155f6981b518cc889b78 (157 s workflow).
+Fast CI 49283336407 passed (36 s, 13 tests in 1.538 s).
+Dedicated scale: 460,000 committed midpoint entries, 287,272,960 B
+midpoint DB; initial 11.0268 s, resume 21.0206 s, independent verification
+14.6714 s, publication 31.6232 s, sealed reopen/lookup 0.4157 s.
+Stage and published DB each 538,927,104 B; retained unique file bytes
+1,077,854,877, allocated bytes 1,077,866,496. Process peak RSS 41,824 KiB
+(entire benchmark, not isolated staging memory). Five query plans indexed.
+Baseline DB 519,180,288 B; published DB 3.8% larger. Synthetic hosted
+measurements only; excludes transient peak, directory and original corpus
+allocation. Full compatibility 49283336120 remained in progress at this
+observation; verify its result before the next implementation milestone.
+
+## Selective reference impact design (Geo28 / Geo27F)
+
+The present v1 catalogue records missing references and source-affine
+exceptions, not a complete dependency graph. Missing-only reconsideration
+cannot establish global incremental parity: newly added versions can
+change an existing successful resolution or introduce a conflict. Do not
+silently treat absent dependencies as unaffected.
+
+First synthetic implementation should expose a conservative candidate-key
+probe recorder using the existing reference_candidates function with
+empty recording exact/folded lookup facades. This enumerates all eligible
+probe keys, including exact path/query, charset alternate, exact directory
+index and case-folded fallback, without selecting a payload or duplicating
+resolver rules. Compare added archive exact/folded keys to these probes;
+use recorded source charset and stable source-member identity, reject
+unknown charset or unsupported input as explicitly unclassified rather
+than assuming no impact. Use bounded pages/cursors and test against full
+old/new candidate-tier and source-affinity comparisons, including an
+addition that makes a previously successful reference ambiguous, equal
+payload duplicates, encoded raw paths, query-bearing names, directory
+index and folded variants. A conservative superset is acceptable; a
+false negative is not. Distinguish potential impact from changed actual
+resolution. Full reference coverage must later be captured while parsing
+safe derived references or original text as data under explicit approval;
+no archived code execution. Persist versioned dependency records and
+index them by probe key in a future isolated schema; no live migration.
+
+Next after full CI: implement and validate bounded missing-reference
+impact planning first, then extend to all reference outcomes and validate
+incremental results against a clean reconstruction before real archive
+integration. No production resolver changes or archive writes in this
+handover. Native expanded query/legacy reopen and HTTP replay parity are
+separate gates, as are scratch capacity and private Apache approval.
