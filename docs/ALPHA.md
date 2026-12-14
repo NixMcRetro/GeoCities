@@ -176,3 +176,7 @@ serving options. The existing Phase 5E experimental tools and safeguards are
 retained as historical research, not enabled by this release. No Stage D,
 Phase 5F, public deployment, system changes, or unrestricted extraction is
 authorised. Keep the historical branches intact.
+
+### Automated report acceptance
+
+Run `python3 -m geocities_rebuild.international_pilot verify-browse /path/to/completed-workspace` to validate an existing manifest using a temporary loopback HTTP server with an operating-system-assigned port. The command does not replace any running preview, extract archives, or write to the reconstruction. It checks first, second, and last pages, reason filters, sampled archive/role/scope filters, individual IDs, invalid requests, response byte lengths, CSP, and cache policy. Output is aggregate JSON with manifest load/index times, per-request times and sizes, and Linux process peak RSS (includes validation overhead). The 8 MiB diagnostic response budget is not a production server limit. The regression suite uses a large fictional metadata fixture; real manifest results remain separate.

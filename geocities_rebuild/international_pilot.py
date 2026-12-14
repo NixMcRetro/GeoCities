@@ -814,6 +814,8 @@ class ArchiveDirectory:
                         if 1 <= n <= pages:
                             parts.append("<p>" + self.link("/missing/" + str(m["id"]) +
                                          "?page=" + str(n) + "#m" + str(m["id"]), label) + "</p>")
+            elif candidate_page != 1:
+                raise ValueError("No candidate pages for this reference")
         elif candidate_page != 1:
             raise ValueError("No candidate pages for this reference")
         parts.append("</li>")
@@ -1191,6 +1193,126 @@ def serve(root, port, browse=False):
         print(f"Private preview: http://127.0.0.1:{port}/", flush=True)
         server.serve_forever()
 
+def verify_browse(root):
+    """Read-only HTTP acceptance in a temporary loopback server, no fixed port.
+
+    Measure the actual manifest startup and response sizes; report aggregates
+    only. Never open original archives or replace a running preview.
+    """
+    from functools import partial
+    from http.client import HTTPConnection
+    from threading import Thread
+    from time import perf_counter
+    import resource
+
+    if not (root / "summary.json").is_file() or not (root / "site/index.html").is_file():
+        raise ValueError("Incomplete build; refuse to validate")
+    started = perf_counter()
+    with (root / "manifest.json").open(encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    load_seconds = perf_counter() - started
+    started = perf_counter()
+    directory = ArchiveDirectory(manifest["records"], manifest["missing"])
+    index_seconds = perf_counter() - started
+    # Independent reference ordering and membership expectations from manifest.
+    missing = sorted(manifest["missing"], key=lambda row: row["id"])
+    total = len(missing)
+    counts = Counter(row["reason"] for row in missing)
+    report = dict(records=len(manifest["records"]), missing_references=total,
+                  reason_counts=dict(counts), manifest_load_seconds=round(load_seconds, 4),
+                  directory_index_seconds=round(index_seconds, 4), checks={})
+
+    def require(condition, message):
+        if not condition:
+            raise ValueError("Browser validation: " + message)
+
+    handler = partial(BrowseHandler, directory=str(root / "site"),
+                      archive_directory=directory)
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            def get(name, route, expected_status=200, expected_ids=None, marker=None):
+                connection = HTTPConnection("127.0.0.1", server.server_port, timeout=15)
+                try:
+                    before = perf_counter()
+                    connection.request("GET", route)
+                    response = connection.getresponse()
+                    # Reject unexpectedly large responses instead of reading an
+                    # unbounded legacy report. This is a diagnostic budget.
+                    body = response.read(8 * 1024**2 + 1)
+                    elapsed = perf_counter() - before
+                    require(len(body) <= 8 * 1024**2, name + " response exceeds 8 MiB")
+                    require(response.status == expected_status, name + " HTTP status")
+                    require(response.getheader("Content-Length") == str(len(body)),
+                            name + " content length")
+                    require(response.getheader("Content-Security-Policy") == CSP,
+                            name + " CSP")
+                    require(response.getheader("Cache-Control") == "no-store",
+                            name + " cache policy")
+                    if expected_ids is not None:
+                        actual = [int(value) for value in re.findall(rb'<li id="m([0-9]+)"', body)]
+                        require(actual == expected_ids, name + " reference IDs")
+                    if marker is not None:
+                        require(marker.encode("utf-8") in body, name + " report count")
+                    report["checks"][name] = dict(status=response.status, bytes=len(body),
+                                                  seconds=round(elapsed, 4))
+                    return body
+                finally:
+                    connection.close()
+
+            def check_pages(name, route, rows):
+                pages = max(1, (len(rows) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE)
+                for number in sorted({1, min(2, pages), pages}):
+                    query = ("&" if "?" in route else "?") + "page=" + str(number)
+                    start = (number - 1) * MISSING_PAGE_SIZE
+                    expected = [m["id"] for m in rows[start:start + MISSING_PAGE_SIZE]]
+                    body = get(name + "_" + str(number), route + query,
+                               expected_ids=expected,
+                               marker="of " + str(len(rows)) + " matching occurrences")
+                    if number < pages:
+                        require(b">Next</a>" in body, name + " next link")
+                    if number > 1:
+                        require(b">Previous</a>" in body, name + " previous link")
+
+            # The hosts page can legitimately be larger than a report page;
+            # avoid rendering it here. Test only bounded report routes.
+            check_pages("all", "/missing.html", missing)
+            conflicts = [m for m in missing if m["reason"] == "conflicting-candidates"]
+            check_pages("conflicts", "/missing/conflicts", conflicts)
+            for reason in sorted(counts):
+                check_pages("reason_" + reason, "/missing.html?" + urlencode({"reason": reason}),
+                            [m for m in missing if m["reason"] == reason])
+            if missing:
+                # Sample each non-reason filter using the first occurrence.
+                # Names in results remain generic, not private archive data.
+                first = missing[0]
+                for key, field in (("archive", "source_archive_sha256"), ("role", "role")):
+                    value = first[field]
+                    check_pages(key, "/missing.html?" + urlencode({key: value}),
+                                [m for m in missing if m[field] == value])
+                scope = directory.target_scope(first)
+                check_pages("scope", "/missing.html?" + urlencode({"scope": scope}),
+                            [m for m in missing if directory.target_scope(m) == scope])
+                for item, label in ((first, "first"), (missing[-1], "last")):
+                    get("reference_" + label, "/missing/" + str(item["id"]),
+                        expected_ids=[item["id"]])
+                if conflicts:
+                    item = conflicts[0]
+                    get("reference_conflict", "/missing/" + str(item["id"]),
+                        expected_ids=[item["id"]], marker="No automatic selection.")
+            get("invalid_page", "/missing.html?page=0", 400)
+            get("unknown_reference", "/missing/" + str(max([m["id"] for m in missing], default=0) + 1), 404)
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+    # Linux ru_maxrss is KiB, the supported target. Process high-water,
+    # including JSON loading and validation, not an isolated server RSS.
+    report["peak_process_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    report["result"] = "PASS"
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1203,6 +1325,8 @@ def main():
     p.add_argument("base", type=Path); p.add_argument("source", type=Path)
     p.add_argument("output", type=Path); p.add_argument("--sha256", required=True)
     p = sub.add_parser("audit", help="aggregate case and TAR mtime evidence from existing manifest")
+    p.add_argument("output", type=Path)
+    p = sub.add_parser("verify-browse", help="automated read-only HTTP report acceptance")
     p.add_argument("output", type=Path)
     p = sub.add_parser("serve")
     p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
@@ -1219,6 +1343,8 @@ def main():
         manifest = json.loads((args.output / "manifest.json").read_text())
         directory = ArchiveDirectory(manifest["records"], manifest["missing"])
         print(json.dumps(directory.evidence_audit(), indent=2))
+    elif args.command == "verify-browse":
+        print(json.dumps(verify_browse(args.output.resolve()), indent=2))
     else:
         serve(args.output.resolve(), args.port, args.browse)
 

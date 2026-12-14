@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
-                                                  ArchiveDirectory, BrowseHandler, kind)
+                                                  ArchiveDirectory, BrowseHandler, kind, verify_browse)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -525,6 +525,66 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("mtime unavailable", body)
         self.assertIn("1970-01-01T00:00:00Z", body)
+
+    def test_large_missing_report_http_acceptance(self):
+        # Synthetic metadata only: comparable scale, no archive payloads or
+        # real URLs. Test the same CLI helper used on an operator's manifest.
+        import math
+        host = "www.example.com"
+        n_records = 80000
+        n_missing = 600007
+        archives = ["a"*64, "b"*64, "c"*64]
+        records = []
+        for i in range(n_records):
+            path = (b"/conflict.gif" if i < 60 else
+                    ("/site/page%d.html" % i).encode("ascii"))
+            records.append(dict(id=i, host=host, path_hex=path.hex(),
+                                archive_sha256=archives[i % 3], member_ordinal=i,
+                                sha256=("%064x" % (i+1)), charset="utf-8",
+                                presentation=f"r/{i}/{kind(path)}",
+                                url="http://" + host + path.decode("ascii")))
+        missing = []
+        # A conflict has 60 candidates, including multiple distinct same-source
+        # payloads. Include varied roles, sources, reasons and scopes.
+        for i in range(1, n_missing + 1):
+            source = records[60 + i % (n_records - 60)]
+            if i % 1000 == 0:
+                reason, target = "conflicting-candidates", "http://" + host + "/conflict.gif"
+            elif i % 17 == 0:
+                reason, target = "unsupported-url", "mailto:fixture@example.com"
+            elif i % 97 == 0:
+                reason, target = "malformed-url", "http://[broken"
+            else:
+                reason, target = "not-captured", "http://outside.example/missing-%d.gif" % i
+            missing.append(dict(id=i, source_id=source["id"], source=source["url"],
+                                source_archive_sha256=source["archive_sha256"],
+                                target=target, role="src" if i % 2 else "href", reason=reason))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "site").mkdir()
+            (root / "site/index.html").write_text("synthetic")
+            (root / "summary.json").write_text("{}")
+            with (root / "manifest.json").open("w") as stream:
+                json.dump(dict(records=records, missing=missing), stream)
+            # Verify actual candidate pagination, including invalid page.
+            directory = ArchiveDirectory(records, missing)
+            detail = directory.route("/missing/1000")
+            self.assertEqual(detail[0], 200)
+            self.assertEqual(detail[1].count("SHA-256 "), 50)
+            self.assertIn("Next candidates", detail[1])
+            second = directory.route("/missing/1000?page=2")
+            self.assertEqual(second[0], 200)
+            self.assertEqual(second[1].count("SHA-256 "), 10)
+            self.assertEqual(directory.route("/missing/1000?page=3")[0], 400)
+            del directory, records, missing, source
+            result = verify_browse(root)
+            self.assertEqual(result["result"], "PASS")
+            self.assertEqual(result["records"], n_records)
+            self.assertEqual(result["missing_references"], n_missing)
+            self.assertEqual(result["reason_counts"]["conflicting-candidates"], 600)
+            self.assertIn("all_" + str(math.ceil(n_missing / 50)), result["checks"])
+            self.assertLess(max(c["bytes"] for c in result["checks"].values()), 1024**2)
+            print("SYNTHETIC_BROWSE_SCALE " + json.dumps(result, sort_keys=True), flush=True)
 
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
