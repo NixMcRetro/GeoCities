@@ -2298,8 +2298,13 @@ def _sync_directory(path):
 
 
 def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha256,
-                         expected_catalogue_sha256, expected_inventory_sha256):
-    """Verify the isolated reconstruction and its catalogue/presentation seal."""
+                         expected_catalogue_sha256, expected_inventory_sha256,
+                         expected_dependency_sha256=None):
+    """Verify the isolated reconstruction and all explicitly pinned components.
+
+    Legacy protocol 1 receipts remain readable. A dependency-bound stage
+    requires its independent pin, semantic reparse and exact membership.
+    """
     reconstruction=root/"reconstruction"
     catalogue=root/"catalogue"
     inventory=root/"inventory"
@@ -2307,15 +2312,20 @@ def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha
                  summary_sha256=pin(expected_summary_sha256),
                  catalogue_sha256=pin(expected_catalogue_sha256),
                  inventory_sha256=pin(expected_inventory_sha256))
-    if {p.name for p in root.iterdir()} - {
-            "reconstruction","catalogue","inventory","publication.json",".publication.incoming"}:
+    allowed = {"reconstruction","catalogue","inventory","publication.json",".publication.incoming"}
+    components = [
+        (reconstruction, {"manifest.json","summary.json","payloads","site"}),
+        (catalogue, {"catalogue.sqlite3","complete.json"}),
+        (inventory, {"inventory.json"})]
+    if expected_dependency_sha256 is not None:
+        binding["dependency_sha256"] = pin(expected_dependency_sha256)
+        allowed.add("dependencies")
+        components.append((root/"dependencies", {"dependencies.sqlite3","complete.json"}))
+    if {p.name for p in root.iterdir()} - allowed:
         raise ValueError("Unexpected publication root entry")
-    if any(p.is_symlink() or not p.is_dir() for p in (reconstruction,catalogue,inventory)):
+    if any(p.is_symlink() or not p.is_dir() for p,_ in components):
         raise ValueError("Invalid publication component")
-    for component, expected in (
-            (reconstruction, {"manifest.json","summary.json","payloads","site"}),
-            (catalogue, {"catalogue.sqlite3","complete.json"}),
-            (inventory, {"inventory.json"})):
+    for component, expected in components:
         if {p.name for p in component.iterdir()} != expected:
             raise ValueError("Unexpected publication component membership")
     if file_digest(reconstruction/"summary.json")!=binding["summary_sha256"]:
@@ -2357,6 +2367,12 @@ def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha
                 for p in (reconstruction/"payloads").rglob("*")} | {"payloads"}
         if actual!=expected:
             raise ValueError("Publication object membership mismatch")
+    if expected_dependency_sha256 is not None:
+        verify_retained_reparse(reconstruction,catalogue,root/"dependencies",inventory,
+            expected_manifest_sha256=binding["manifest_sha256"],
+            expected_catalogue_sha256=binding["catalogue_sha256"],
+            expected_inventory_sha256=binding["inventory_sha256"],
+            expected_dependency_sha256=binding["dependency_sha256"])
     return binding
 
 
@@ -2381,7 +2397,8 @@ def seal_publication_stage(stage, **pins):
 def _capture_publication_receipt(root, **pins):
     entries=_publication_snapshot(root,sync=True)
     binding=_publication_binding(root,**pins)
-    receipt=dict(protocol=1,kind="synthetic-publication",binding=binding,entries=entries)
+    receipt=dict(protocol=2 if "dependency_sha256" in binding else 1,
+                 kind="synthetic-publication",binding=binding,entries=entries)
     data=(packed(receipt)+"\n").encode("ascii")
     if len(data)>MAX_PUBLICATION_SEAL:
         raise CandidateLimit("Publication seal budget exceeded")
@@ -2454,7 +2471,8 @@ def verify_publication_stage(stage, *, expected_publication_sha256, **pins):
         raise ValueError("Publication seal mismatch")
     entries=_publication_snapshot(root)
     binding=_publication_binding(root,**pins)
-    if data!=(packed(dict(protocol=1,kind="synthetic-publication",
+    if data!=(packed(dict(protocol=2 if "dependency_sha256" in binding else 1,
+                          kind="synthetic-publication",
                           binding=binding,entries=entries))+"\n").encode("ascii"):
         raise ValueError("Publication snapshot mismatch")
     return dict(publication_sha256=expected_publication_sha256,entries=len(entries))

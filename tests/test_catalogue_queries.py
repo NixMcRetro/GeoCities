@@ -1562,3 +1562,143 @@ class CatalogueQueriesTest(unittest.TestCase):
             dest=base/"published"
             self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=False))
             self.assertEqual(verify_publication_stage(dest,**args),receipt)
+
+    def test_two_generation_dependency_bound_publication(self):
+        import shutil
+        import tarfile
+        from io import BytesIO
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue_queries import (
+            extract_appended_tar_batch, build_append_candidate, reconstruct_append_candidate,
+            seal_presentation_inventory, renew_dependency_store, seal_publication_stage,
+            verify_publication_stage, recover_publication_seal, publish_sealed_stage)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            entries=[
+                [("index.html",b'<a href="later.html">later</a><a href="new.html">new</a>'
+                  b'<img src="logo.gif"><a href="absent.html">absent</a>'),
+                 ("style.css",b'p {background:url(third.gif)}'),
+                 ("logo.gif",b"old-logo"),("stable.html",b'<a href="#x">local</a>')],
+                [("new.html",b'<a href="later.html">later</a><img src="logo.gif">'
+                  b'<a href="other-missing.html">other</a>'),
+                 ("logo.gif",b"second-logo"),("copy.gif",b"old-logo")]]
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,entries)
+            old=base/"old"
+            third=base/"sources"/"c.tar.bz2"
+            with tarfile.open(third,"w:bz2") as tar:
+                for name,data in [
+                    ("later.html",b'<img src="logo.gif"><a href="new.html">new</a>'),
+                    ("third.gif",b"third"),("logo.gif",b"third-logo"),
+                    ("duplicate.gif",b"old-logo")]:
+                    info=tarfile.TarInfo("example.com/site/"+name)
+                    info.size=len(data)
+                    tar.addfile(info,BytesIO(data))
+            # Independent existing full-render baseline: clean two-source
+            # build, then legacy BZIP2 extension, which rerenders every page.
+            # Its base-reuse metrics are not corpus-level summary fields.
+            clean=base/"clean-three"
+            build(third,clean,file_digest(third),base=base/"expanded")
+            clean_cat=base/"clean-three-catalogue"
+            build_catalogue(clean,clean_cat)
+            def tree(root):
+                return {p.relative_to(root).as_posix():p.read_bytes()
+                        for p in root.rglob("*") if p.is_file()}
+            def audits(directory):
+                with CatalogueQueries(directory) as q:
+                    return {table:q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+                            for table,order in (("archives","seq"),("occurrences","id"),
+                                                ("missing","id"),("affine","seq"))}
+            expected_site=tree(clean/"site")
+            expected_payloads=tree(clean/"payloads")
+            expected_manifest=json.loads((clean/"manifest.json").read_text())
+            expected_summary=json.loads((clean/"summary.json").read_text())
+            for key in ("reused_base_objects","reused_base_bytes","new_objects",
+                        "new_object_bytes","base_reference_resolution_counts"):
+                del expected_summary[key]
+            expected_audits=audits(clean_cat)
+            for path in (clean,clean_cat,base/"expanded",cat2):
+                shutil.rmtree(path)
+            old_before=tree(old)
+            old_binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                             expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            initial_inventory=base/"initial-inventory"
+            inv=seal_presentation_inventory(old,cat1,initial_inventory,**old_binding)
+            old_pins=dict(old_binding,expected_inventory_sha256=inv["inventory_sha256"],
+                          expected_dependency_sha256=opts["dependency_sha256"])
+
+            def generation(rec,cat,deps,inventory,pins,archive,label):
+                stage=base/(label+"-stage")
+                stage.mkdir()
+                packet=base/(label+"-packet")
+                candidate=base/(label+"-candidate")
+                binding={k:pins[k] for k in ("expected_manifest_sha256","expected_catalogue_sha256")}
+                append=extract_appended_tar_batch([(archive,file_digest(archive))],cat,packet,**binding)
+                append_pins=dict(binding,expected_packet_sha256=append["packet_sha256"])
+                cand=build_append_candidate(cat,packet,candidate,**append_pins)
+                result=reconstruct_append_candidate(rec,cat,deps,inventory,packet,candidate,
+                    stage/"reconstruction",**dict(pins,expected_packet_sha256=append["packet_sha256"],
+                        expected_candidate_sha256=cand["database_sha256"]))
+                final=build_catalogue(stage/"reconstruction",stage/"catalogue")
+                renewed_binding=dict(expected_manifest_sha256=result["manifest_sha256"],
+                    expected_catalogue_sha256=final["database_sha256"])
+                seal=seal_presentation_inventory(stage/"reconstruction",stage/"catalogue",
+                    stage/"inventory",**renewed_binding)
+                renewed_binding["expected_inventory_sha256"]=seal["inventory_sha256"]
+                renewal=renew_dependency_store(stage/"reconstruction",stage/"catalogue",
+                    stage/"inventory",stage/"dependencies",**renewed_binding)
+                renewed_binding["expected_dependency_sha256"]=renewal["database_sha256"]
+                publication_pins=dict(renewed_binding,expected_summary_sha256=result["summary_sha256"])
+                # Dependency-bearing stages cannot be accepted as legacy
+                # protocol 1 or with a pin from a different generation.
+                no_dependency=dict(publication_pins)
+                del no_dependency["expected_dependency_sha256"]
+                with self.assertRaises(ValueError):
+                    seal_publication_stage(stage,**no_dependency)
+                with self.assertRaises(ValueError):
+                    seal_publication_stage(stage,**dict(publication_pins,
+                        expected_dependency_sha256=pins["expected_dependency_sha256"]))
+                self.assertFalse((stage/"publication.json").exists())
+                # Exercise receipt recovery with the newly bound component.
+                with patch("os.rename",side_effect=OSError("receipt interrupted")):
+                    with self.assertRaises(OSError):
+                        seal_publication_stage(stage,**publication_pins)
+                receipt=recover_publication_seal(stage,**publication_pins)
+                self.assertEqual(json.loads((stage/"publication.json").read_text())["protocol"],2)
+                args=dict(publication_pins,expected_publication_sha256=receipt["publication_sha256"])
+                dest=base/(label+"-published")
+                database=stage/"dependencies"/"dependencies.sqlite3"
+                saved=database.read_bytes()
+                database.chmod(0o600);database.write_bytes(saved+b"x")
+                with self.assertRaises(ValueError):
+                    publish_sealed_stage(stage,dest,**args)
+                database.write_bytes(saved);database.chmod(0o400)
+                self.assertFalse(dest.exists())
+                self.assertEqual(verify_publication_stage(stage,**args),receipt)
+                self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=False))
+                self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=True))
+                self.assertEqual(verify_publication_stage(dest,**args),receipt)
+                return dest,renewed_binding,result
+
+            first,first_pins,first_result=generation(old,cat1,dep,initial_inventory,old_pins,
+                base/"sources"/"b.tar.gz","first")
+            first_before=tree(first)
+            first_rows=json.loads((first/"reconstruction"/"manifest.json").read_text())["records"]
+            second,second_pins,second_result=generation(first/"reconstruction",first/"catalogue",
+                first/"dependencies",first/"inventory",first_pins,third,"second")
+            reconstructed=second/"reconstruction"
+            self.assertEqual(tree(reconstructed/"site"),expected_site)
+            self.assertEqual(tree(reconstructed/"payloads"),expected_payloads)
+            self.assertEqual(json.loads((reconstructed/"manifest.json").read_text()),expected_manifest)
+            self.assertEqual(json.loads((reconstructed/"summary.json").read_text()),expected_summary)
+            self.assertEqual(audits(second/"catalogue"),expected_audits)
+            self.assertEqual(expected_manifest["records"][:len(first_rows)],first_rows)
+            self.assertEqual(first_result["members"],7)
+            self.assertEqual(second_result["members"],11)
+            self.assertNotEqual(first_pins["expected_dependency_sha256"],
+                                second_pins["expected_dependency_sha256"])
+            self.assertEqual(tree(first),first_before)
+            self.assertEqual(tree(old),old_before)
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+            self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
+
