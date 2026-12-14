@@ -1159,16 +1159,20 @@ class CatalogueQueriesTest(unittest.TestCase):
 
             # An internally re-sealed dependency DB can lie about individual
             # observations even with correct totals and catalogue binding.
-            def alter(name, change, error):
+            def alter(name, change, error, *, repin_counts=False):
                 directory = base / name
                 shutil.copytree(dep, directory)
                 db = directory / "dependencies.sqlite3"
                 db.chmod(0o600)
                 with closing(sqlite3.connect(db)) as conn, conn:
                     change(conn)
+                    counts = dict(sources=conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0],
+                                  references=conn.execute("SELECT COUNT(*) FROM refs").fetchone()[0])
                 marker = directory / "complete.json"
                 record = json.loads(marker.read_text())
                 record.update(database_sha256=file_digest(db), database_bytes=db.stat().st_size)
+                if repin_counts:
+                    record.update(counts)
                 marker.write_text(packed(record) + "\n")
                 with self.assertRaisesRegex(ValueError, error):
                     verify(directory, expected_dependency_sha256=record["database_sha256"])
@@ -1177,8 +1181,10 @@ class CatalogueQueriesTest(unittest.TestCase):
                 raw["selected_identity"] = next(k for k in pins if k.endswith(":0"))
                 conn.execute("UPDATE refs SET raw=? WHERE id=4", (packed(raw),))
             alter("false-selection", falsify, "reference observation")
+            alter("missing-fragment-count", lambda c: c.execute("DELETE FROM refs WHERE id=3"),
+                  "count or capacity profile mismatch")
             alter("missing-fragment", lambda c: c.execute("DELETE FROM refs WHERE id=3"),
-                  "reference observation")
+                  "reference observation", repin_counts=True)
             alter("missing-probe", lambda c: c.execute("DELETE FROM probes WHERE ref_id=1"),
                   "reference probe")
             alter("extra-probe", lambda c: c.execute("INSERT INTO probes VALUES(0,'example.com',?,1)",
