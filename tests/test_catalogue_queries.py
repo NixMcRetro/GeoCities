@@ -2090,9 +2090,9 @@ print(json.dumps(result, sort_keys=True), flush=True)
             args=dict(packet_pins,expected_candidate_sha256=cand["database_sha256"],
                       expected_dependency_sha256=opts["dependency_sha256"],
                       expected_inventory_sha256=initial["inventory_sha256"])
-            def integrate(output):
+            def integrate(output,**options):
                 return cq.reconstruct_append_candidate(base/"old",cat1,dep,base/"old-inventory",
-                    packet,candidate,output,**args)
+                    packet,candidate,output,**args,**options)
             with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
                 result=integrate(stage/"reconstruction")
                 self.assertEqual(scan.call_count,1)
@@ -2235,4 +2235,75 @@ print(json.dumps(result, sort_keys=True), flush=True)
                 write()
             self.assertEqual(list(base.iterdir()),[base/"manifest.json"])
             self.assertEqual((base/"manifest.json").read_bytes(),data)
+
+    def test_disk_audit_spool_streamed_report_and_count_only_integration(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        from tempfile import TemporaryFile
+        from geocities_rebuild.international_pilot import page
+        from html import escape
+        with TemporaryFile(mode="w+b") as f:
+            used=0
+            def charge(n):
+                nonlocal used
+                used+=n
+                if used>4096:
+                    raise cq.CandidateLimit("test audit cap")
+            rows=cq._AuditSpool(f,charge)
+            row=dict(id=1,source="http://example.com/é",target="a<&",role="href")
+            rows.append(row)
+            self.assertEqual(list(rows),[row])
+            self.assertEqual(list(rows),[row])
+            expected=page("Missing resources",
+                '<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>'+
+                '<li id="m1">%s - %s (href)</li>'%(escape(row["source"]),escape(row["target"]))+
+                '</ol>').encode("utf-8")
+            self.assertEqual(b"".join(cq._missing_report_chunks(rows)),expected)
+            with self.assertRaisesRegex(cq.CandidateLimit,"test audit cap"):
+                rows.append(dict(id=2,target="x"*4096))
+            self.assertEqual(len(rows),1)
+            self.assertEqual(list(rows),[row])
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<a href="absent.html">missing</a><img src="old.gif"><img src="new.gif">'),
+                 ("old.gif",b"old")],
+                [("new.gif",b"new"),("added.html",b'<a href="another.html">missing</a>')]])
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            inv=cq.seal_presentation_inventory(base/"old",cat1,base/"inventory",**binding)
+            source=base/"sources"/"b.tar.gz"
+            packet,candidate=base/"packet",base/"candidate"
+            receipt=cq.extract_appended_archive_batch([(source,file_digest(source))],cat1,packet,**binding)
+            pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+            cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+            args=dict(pp,expected_candidate_sha256=cand["database_sha256"],
+                      expected_dependency_sha256=opts["dependency_sha256"],
+                      expected_inventory_sha256=inv["inventory_sha256"])
+            def build(output,**options):
+                return cq.reconstruct_append_candidate(base/"old",cat1,dep,base/"inventory",
+                    packet,candidate,output,**args,**options)
+            legacy=build(base/"legacy")
+            streamed=build(base/"streamed",return_audit_rows=False)
+            self.assertEqual(streamed["missing_count"],len(legacy["missing"]))
+            self.assertEqual(streamed["source_affine_count"],len(legacy["source_affine"]))
+            self.assertEqual(streamed["missing_count"],2)
+            self.assertNotIn("missing",streamed)
+            self.assertNotIn("source_affine",streamed)
+            def tree(root):
+                return {p.relative_to(root).as_posix():file_digest(p)
+                        for p in root.rglob("*") if p.is_file()}
+            self.assertEqual(tree(base/"legacy"),tree(base/"streamed"))
+            self.assertEqual(tree(base/"streamed"/"site"),tree(base/"expanded"/"site"))
+            expected=json.loads((base/"expanded"/"manifest.json").read_text())
+            actual=json.loads((base/"streamed"/"manifest.json").read_text())
+            self.assertEqual(actual,expected)
+            self.assertEqual(set(p.name for p in (base/"streamed").iterdir()),
+                             {"site","payloads","manifest.json","summary.json"})
+            final=build_catalogue(base/"streamed",base/"final")
+            pins=dict(expected_manifest_sha256=streamed["manifest_sha256"],
+                      expected_catalogue_sha256=final["database_sha256"])
+            sealed=cq.seal_presentation_inventory(base/"streamed",base/"final",base/"new-inv",**pins)
+            cq.renew_dependency_store(base/"streamed",base/"final",base/"new-inv",base/"renewed",
+                **dict(pins,expected_inventory_sha256=sealed["inventory_sha256"]))
 

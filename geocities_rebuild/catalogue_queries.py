@@ -1013,7 +1013,46 @@ MAX_REGEN_BYTES = 128 * 1024**2
 MAX_REGEN_DOCUMENT = 16 * 1024**2
 
 
-def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pins=None):
+class _AuditSpool:
+    """Private rewindable audit rows, ordered as emitted, shared byte budget."""
+    def __init__(self, stream, charge):
+        self.stream, self.charge = stream, charge
+        self.count=0
+    def append(self,row):
+        from .catalogue import MAX_VALUE
+        data=(json.dumps(row,ensure_ascii=True,separators=(",",":"),
+                         allow_nan=False)+"\n").encode("ascii")
+        if len(data)-1>MAX_VALUE:
+            raise CandidateLimit("Audit row value budget exceeded")
+        self.charge(len(data))
+        self.stream.seek(0,2)
+        self.stream.write(data)
+        self.count+=1
+    def __len__(self):
+        return self.count
+    def __iter__(self):
+        self.stream.seek(0)
+        for _ in range(self.count):
+            line=self.stream.readline()
+            if not line.endswith(b"\n"):
+                raise ValueError("Incomplete scratch audit row")
+            yield json.loads(line)
+        if self.stream.read(1):
+            raise ValueError("Unexpected scratch audit row")
+
+
+def _missing_report_chunks(missing):
+    """Exact legacy report bytes, without concatenating the whole document."""
+    yield (page("Missing resources","")[:-len("</body></html>")] +
+        '<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>').encode("utf-8")
+    for m in missing:
+        yield ('<li id="m%d">%s - %s (%s)</li>' %
+               (m["id"],escape(m["source"]),escape(m["target"]),escape(m["role"]))).encode("utf-8","replace")
+    yield b"</ol></body></html>"
+
+
+def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pins=None,
+                    _audit_rows=None, _emit_chunks=None):
     """Synthetic-only selective renderer, using callbacks rather than paths.
 
     The expanded catalogue is metadata input, not a source of rendered pages,
@@ -1041,7 +1080,8 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
         raise ValueError("Retained text digest inventory membership mismatch")
     pending = iter(groupby(plan.retained_projection(),key=lambda r:r["source_identity"]))
     current = next(pending,None)
-    missing, affine, sites = [], [], defaultdict(list)
+    missing, affine = ([],[]) if _audit_rows is None else _audit_rows
+    sites = defaultdict(list)
     counts, operations = Counter(), Counter()
     total_input = total_output = reference_count = 0
 
@@ -1213,10 +1253,19 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
             body+='<li><a href="'+row["presentation"]+'">'+escape(row["url"])+"</a></li>"
         body+="</ul>"
     write("index.html",page("GeoCities private directory",body).encode("utf-8"))
-    report='<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>'
-    for m in missing:
-        report+='<li id="m%d">%s - %s (%s)</li>'%(m["id"],escape(m["source"]),escape(m["target"]),escape(m["role"]))
-    write("missing.html",page("Missing resources",report+"</ol>").encode("utf-8","replace"))
+    def report_chunks():
+        nonlocal total_output
+        report_bytes=0
+        for chunk in _missing_report_chunks(missing):
+            report_bytes+=len(chunk)
+            total_output+=len(chunk)
+            if report_bytes>MAX_REGEN_DOCUMENT or total_output>MAX_REGEN_BYTES:
+                raise CandidateLimit("Regeneration output budget exceeded")
+            yield chunk
+    if _emit_chunks is None:
+        emit("missing.html",b"".join(report_chunks()))
+    else:
+        _emit_chunks("missing.html",report_chunks())
     return dict(operations=dict(operations),missing=missing,source_affine=affine,
                 resolution_counts=dict(counts),input_bytes=total_input,output_bytes=total_output)
 
@@ -1405,7 +1454,18 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
     sources = references = probes_count = input_bytes = output_bytes = 0
     missing_count = affine_count = 0
     counts, sites = Counter(), defaultdict(list)
-    missing_report = ['<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>']
+    # Accumulate only the expected digest/length of the global missing report.
+    # Independently reconstruct each entry in parser order below.
+    missing_hash=sha256()
+    missing_bytes=0
+    def missing_chunk(data):
+        nonlocal missing_bytes
+        missing_bytes+=len(data)
+        if missing_bytes>MAX_REGEN_DOCUMENT:
+            raise CandidateLimit("Reparse missing report byte budget exceeded")
+        missing_hash.update(data)
+    missing_chunk((page("Missing resources","")[:-len("</body></html>")] +
+        '<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>').encode("utf-8"))
     with CatalogueQueries(catalogue_directory,
                           expected_manifest_sha256=expected_manifest_sha256,
                           expected_database_sha256=expected_catalogue_sha256) as catalogue, \
@@ -1538,8 +1598,8 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                 missing_count += 1
                 compare_audit(missing_rows, dict(id=missing_count, source=row["url"], source_id=row["id"],
                     source_archive_sha256=row["archive_sha256"], target=url, role=role, reason=method), "missing")
-                missing_report.append('<li id="m%d">%s - %s (%s)</li>' %
-                                      (missing_count, escape(row["url"]), escape(url), escape(role)))
+                missing_chunk(('<li id="m%d">%s - %s (%s)</li>' %
+                               (missing_count, escape(row["url"]), escape(url), escape(role))).encode("utf-8","replace"))
                 return "../../missing.html#m" + str(missing_count) if role == "href" else "../../not-captured"
 
             if css:
@@ -1570,7 +1630,13 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                 body.append('<li><a href="' + row["presentation"] + '">' + escape(row["url"]) + "</a></li>")
             body.append("</ul>")
         verify_bytes("index.html", page("GeoCities private directory", "".join(body)).encode("utf-8"))
-        verify_bytes("missing.html", page("Missing resources", "".join(missing_report) + "</ol>").encode("utf-8", "replace"))
+        missing_chunk(b"</ol></body></html>")
+        output_bytes+=missing_bytes
+        if output_bytes>MAX_REGEN_BYTES:
+            raise CandidateLimit("Reparse output byte budget exceeded")
+        report=root/"site"/"missing.html"
+        if report.stat().st_size!=missing_bytes or file_digest(report)!=missing_hash.hexdigest():
+            raise ValueError("Retained global presentation mismatch")
     return (dict(sources=sources, references=references, probes=probes_count,
                  missing=missing_count, source_affine=affine_count, resolution_counts=dict(counts),
                  text_payload_bytes=input_bytes, derived_bytes=output_bytes), pins)
@@ -2652,8 +2718,13 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
                                  inventory_directory, packet_directory, candidate_directory,
                                  output, *, expected_manifest_sha256, expected_catalogue_sha256,
                                  expected_dependency_sha256, expected_inventory_sha256,
-                                 expected_packet_sha256, expected_candidate_sha256):
+                                 expected_packet_sha256, expected_candidate_sha256,
+                                 return_audit_rows=True):
     """Build an isolated synthetic reconstruction from verified append evidence.
+
+    Set return_audit_rows=False for bounded-memory audit handling and counts
+    only. The default retains the existing list-returning interface. Both
+    modes write identical manifest and report bytes via private scratch rows.
 
     No clean expanded inputs, hardlinks, native publication, or archive
     execution. A failed output is incomplete and must be discarded.
@@ -2669,7 +2740,9 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         raise ValueError("Integration output must be separate")
     if output.exists():
         raise FileExistsError(output)
-    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + MAX_APPEND_RAW_BYTES:
+    if type(return_audit_rows) is not bool:
+        raise ValueError("Expected boolean audit return option")
+    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + 2*MAX_APPEND_RAW_BYTES:
         raise ValueError("Insufficient integration scratch capacity")
     binding = dict(expected_manifest_sha256=expected_manifest_sha256,
                    expected_catalogue_sha256=expected_catalogue_sha256)
@@ -2684,7 +2757,8 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
                    packet_sha256=expected_packet_sha256,
                    candidate_sha256=expected_candidate_sha256,
                    dependency_sha256=expected_dependency_sha256)
-    with CandidateSelectivePlan(catalogue,candidate,deps,**options) as plan:
+    from tempfile import TemporaryFile
+    with CandidateSelectivePlan(catalogue,candidate,deps,**options) as plan, ExitStack() as scratch:
         # Independently compare the complete appended candidate rows against
         # the verified packet, even when both have externally supplied pins.
         retained = packet["retained_members"]
@@ -2762,7 +2836,21 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
             target.parent.mkdir(parents=True,exist_ok=True)
             with target.open("xb") as f:
                 f.write(data)
-        result=regenerate_site(plan,read_payload,read_retained,emit,retained_text_pins=pins)
+        def emit_chunks(name,chunks):
+            target=output/"site"/name
+            with target.open("xb") as f:
+                for chunk in chunks:
+                    f.write(chunk)
+        audit_bytes=0
+        def charge_audit(size):
+            nonlocal audit_bytes
+            audit_bytes+=size
+            if audit_bytes>MAX_APPEND_RAW_BYTES:
+                raise CandidateLimit("Scratch audit byte budget exceeded")
+        audit_rows=tuple(_AuditSpool(scratch.enter_context(
+            TemporaryFile(mode="w+b",dir=output.parent)),charge_audit) for _ in range(2))
+        result=regenerate_site(plan,read_payload,read_retained,emit,retained_text_pins=pins,
+            _audit_rows=audit_rows,_emit_chunks=emit_chunks)
         # Aggregate conflicts in the pinned SQLite catalogue instead of
         # retaining every historical key and its digest set in Python.
         conflicting_keys=plan.expanded.db.execute(
@@ -2790,6 +2878,12 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         # Summary is written last; this is not a publication receipt.
         with (output/"summary.json").open("x",encoding="ascii") as f:
             f.write(packed(summary)+"\n")
+        if return_audit_rows:
+            for name in ("missing","source_affine"):
+                result[name]=list(result[name])
+        else:
+            result["missing_count"]=len(result.pop("missing"))
+            result["source_affine_count"]=len(result.pop("source_affine"))
     return dict(manifest_sha256=manifest_sha256,
                 summary_sha256=file_digest(output/"summary.json"),
                 members=members,distinct_payloads=len(stored),

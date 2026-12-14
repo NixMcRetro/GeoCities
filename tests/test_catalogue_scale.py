@@ -239,7 +239,7 @@ class CatalogueScaleTest(unittest.TestCase):
                 expected_dependency_sha256=dep["database_sha256"])
             def integrate(output):
                 return reconstruct_append_candidate(old,old_cat,old_dep,old_inv,
-                    packet,candidate,output,**integration_pins)
+                    packet,candidate,output,**integration_pins,return_audit_rows=False)
 
             # Explicit rejection before creating output when available scratch
             # or probe budget is insufficient. No claim of a hard disk quota.
@@ -261,7 +261,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertEqual(json.loads((rec/"summary.json").read_text()),expected_summary)
             self.assertEqual(audits(published/"catalogue"),expected_audits)
             self.assertEqual(result["members"],537)
-            self.assertEqual(len(result["missing"]),512)
+            self.assertEqual(result["missing_count"],512)
             self.assertEqual(result["operations"],dict(regenerated_text=128,copied_text=384,
                                 copied_assets=1,new_assets=8,new_text=16))
             self.assertEqual(renewed["references"],1696)
@@ -279,7 +279,7 @@ class CatalogueScaleTest(unittest.TestCase):
             # from the incremental total but reported separately.
             import resource
             report=dict(retained_members=513,appended_members=24,final_members=537,
-                reference_observations=renewed["references"],missing=len(result["missing"]),
+                reference_observations=renewed["references"],missing=result["missing_count"],
                 operations=result["operations"],seconds=timing,inventory_scans=inventory_scans,
                 clean_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("clean_")),6),
                 incremental_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("incremental_")),6),
