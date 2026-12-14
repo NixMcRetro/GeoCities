@@ -287,5 +287,5 @@ class CatalogueScaleTest(unittest.TestCase):
                 clean_published_footprint=clean_size,incremental_published_footprint=footprint(published),
                 packet_footprint=footprint(packet),candidate_footprint=footprint(candidate),
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
-            print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(report,sort_keys=True),flush=True)
+            print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
 

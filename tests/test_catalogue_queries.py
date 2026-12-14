@@ -2358,3 +2358,68 @@ print(json.dumps(result, sort_keys=True), flush=True)
             self.assertEqual(b"".join(cq._directory_report_chunks(db,0)),
                 page("GeoCities private directory",body.split("<h2>")[0]).encode("utf-8"))
 
+    def test_bounded_source_spool_reset_and_renewal_refusal(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        from tempfile import TemporaryFile
+        with TemporaryFile(mode="w+b") as f:
+            spool=cq._SourceSpool(f)
+            first=dict(ordinal=1,target="example",requires_render=False)
+            second=dict(ordinal=2,target="elsewhere",requires_render=True)
+            spool.append(first)
+            limit=spool.bytes
+            with patch.object(cq,"MAX_SOURCE_SPOOL_BYTES",limit):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Per-source scratch"):
+                    spool.append(second)
+                self.assertEqual(spool.bytes,limit)
+                self.assertEqual(list(spool),[first])
+            spool.reset()
+            self.assertEqual(spool.bytes,0)
+            self.assertEqual(len(spool),0)
+            self.assertEqual(list(spool),[])
+            spool.append(second)
+            self.assertEqual(list(spool),[second])
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<a href="absent.html">missing</a><img src="new.gif">'*20),
+                 ("stable.html",b'<a href="#local">local</a>')],
+                [("new.gif",b"new")]])
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            inv=cq.seal_presentation_inventory(base/"old",cat1,base/"inventory",**binding)
+            source=base/"sources"/"b.tar.gz"
+            packet,candidate=base/"packet",base/"candidate"
+            receipt=cq.extract_appended_archive_batch([(source,file_digest(source))],cat1,packet,**binding)
+            pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+            cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+            args=dict(pp,expected_candidate_sha256=cand["database_sha256"],
+                      expected_dependency_sha256=opts["dependency_sha256"],
+                      expected_inventory_sha256=inv["inventory_sha256"])
+            def integrate(output):
+                return cq.reconstruct_append_candidate(base/"old",cat1,dep,base/"inventory",
+                    packet,candidate,output,**args,return_audit_rows=False)
+            with patch.object(cq,"MAX_SOURCE_SPOOL_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Per-source scratch"):
+                    integrate(base/"limited")
+            self.assertFalse((base/"limited"/"summary.json").exists())
+            result=integrate(base/"streamed")
+            self.assertEqual(result["missing_count"],20)
+            self.assertEqual(result["operations"]["regenerated_text"],1)
+            self.assertEqual(result["operations"]["copied_text"],1)
+            expected=json.loads((base/"expanded"/"manifest.json").read_text())
+            actual=json.loads((base/"streamed"/"manifest.json").read_text())
+            self.assertEqual(actual,expected)
+            final=build_catalogue(base/"streamed",base/"final")
+            pins=dict(expected_manifest_sha256=result["manifest_sha256"],
+                      expected_catalogue_sha256=final["database_sha256"])
+            sealed=cq.seal_presentation_inventory(base/"streamed",base/"final",base/"new-inv",**pins)
+            pins["expected_inventory_sha256"]=sealed["inventory_sha256"]
+            with patch.object(cq,"MAX_SOURCE_SPOOL_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Per-source scratch"):
+                    cq.renew_dependency_store(base/"streamed",base/"final",base/"new-inv",
+                        base/"limited-renewal",**pins)
+            self.assertFalse((base/"limited-renewal").exists())
+            renewed=cq.renew_dependency_store(base/"streamed",base/"final",base/"new-inv",
+                base/"renewed",**pins)
+            self.assertEqual(renewed["references"],41)

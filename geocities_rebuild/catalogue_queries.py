@@ -1041,6 +1041,27 @@ class _AuditSpool:
             raise ValueError("Unexpected scratch audit row")
 
 
+MAX_SOURCE_SPOOL_BYTES = 128 * 1024**2
+
+
+class _SourceSpool(_AuditSpool):
+    """Reusable private scratch for one source, with bounded encoded bytes."""
+    def __init__(self, stream):
+        super().__init__(stream,self._charge)
+        self.bytes=0
+
+    def _charge(self,size):
+        if self.bytes+size>MAX_SOURCE_SPOOL_BYTES:
+            raise CandidateLimit("Per-source scratch byte budget exceeded")
+        self.bytes+=size
+
+    def reset(self):
+        self.stream.seek(0)
+        self.stream.truncate()
+        self.count=0
+        self.bytes=0
+
+
 def _missing_report_chunks(missing):
     """Exact legacy report bytes, without concatenating the whole document."""
     yield (page("Missing resources","")[:-len("</body></html>")] +
@@ -1100,7 +1121,17 @@ def _directory_report_chunks(db, expected_pages):
 
 
 def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pins=None,
-                    _audit_rows=None, _emit_chunks=None):
+                    _audit_rows=None, _emit_chunks=None, _scratch_dir=None):
+    """Render using private bounded per-source scratch; no persistent spool."""
+    from tempfile import TemporaryFile
+    with TemporaryFile(mode="w+b",dir=_scratch_dir) as scratch:
+        return _regenerate_site(plan,read_payload,read_retained,emit,
+            retained_text_pins=retained_text_pins,_audit_rows=_audit_rows,
+            _emit_chunks=_emit_chunks,projection=_SourceSpool(scratch))
+
+
+def _regenerate_site(plan, read_payload, read_retained, emit, *,
+                     retained_text_pins, _audit_rows, _emit_chunks, projection):
     """Synthetic-only selective renderer, using callbacks rather than paths.
 
     The expanded catalogue is metadata input, not a source of rendered pages,
@@ -1199,21 +1230,24 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
             operations["copied_assets" if old else "new_assets"]+=1
             continue
         identity=occurrence_identity(row["archive_sha256"],row["member_ordinal"])
-        projected=[]
+        projection.reset()
+        dirty=not old
         if old:
             coverage=plan.dependencies.db.execute(
                 "SELECT coverage,references_count FROM sources WHERE identity=?",(identity,)).fetchone()
             if coverage is None or coverage[0] not in ("parser-complete","skipped-text-limit"):
                 raise ValueError("Missing retained source coverage")
             if current is not None and current[0]==identity:
-                projected=list(current[1])
+                for item in current[1]:
+                    projection.append(item)
+                    dirty=dirty or item["requires_render"]
                 current=next(pending,None)
-            if len(projected)!=coverage[1]:
+            if len(projection)!=coverage[1]:
                 raise ValueError("Retained source projection count mismatch")
         css=name.endswith("/style.css")
         if row.get("presentation_skipped") or row["size"]>MAX_TEXT:
             if (row.get("presentation_skipped")!="text size limit" or row["size"]<=MAX_TEXT
-                    or (old and (coverage!=("skipped-text-limit",0) or projected))):
+                    or (old and (coverage!=("skipped-text-limit",0) or len(projection)))):
                 raise ValueError("Skipped text metadata requires review")
             placeholder=page("Preserved, not rendered",
                 "<p>Text exceeds pilot rendering limit.</p>").encode("utf-8")
@@ -1228,9 +1262,8 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
             raise ValueError("Unexpected skipped source coverage")
         if not css:
             directory_pages+=1
-        dirty=not old or any(r["requires_render"] for r in projected)
         if not dirty:
-            for item in projected:
+            for item in projection:
                 audit(row,item["target"],item["role"],item["after"])
                 if item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
                     raise ValueError("Retained missing numbering mismatch")
@@ -1252,6 +1285,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
                 except ValueError:
                     pass
         pos=0
+        projected=iter(projection)
         def rewrite(ref,role):
             nonlocal pos
             ref=ref.strip()
@@ -1270,9 +1304,9 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
                     outcome=observed_resolution(plan.expanded,dict(target=url,charset=encoding,
                                                            source_identity=identity))
             if old:
-                if pos>=len(projected):
+                item=next(projected,None)
+                if item is None:
                     raise ValueError("Additional retained parser reference")
-                item=projected[pos]
                 if (item["ref"],item["role"],item["target"],item["charset"],item["after"])!=(
                         ref,role,url,encoding,outcome):
                     raise ValueError("Retained parser projection mismatch")
@@ -1288,7 +1322,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
             parser=Presentation(rewrite); parser.feed(text); parser.close()
             result=re.sub(r"(<head\b[^>]*>)",r'\1<meta charset="utf-8">',
                           "".join(parser.out),count=1,flags=re.I)
-        if old and pos!=len(projected):
+        if old and (pos!=len(projection) or next(projected,None) is not None):
             raise ValueError("Missing retained parser references")
         write(name,result.encode("utf-8","replace"))
         operations["regenerated_text" if old else "new_text"]+=1
@@ -1721,7 +1755,7 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
     # Invalid current site bytes may cost scratch work, never acceptance.
     _read_pinned_inventory(inventory, expected_inventory_sha256)
 
-    def observations():
+    def observations(events):
         sources = references = payload_bytes = event_bytes = 0
         with CatalogueQueries(catalogue, expected_manifest_sha256=expected_manifest_sha256,
                               expected_database_sha256=expected_catalogue_sha256) as q:
@@ -1775,9 +1809,9 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
                             pass
                 yield dict(event="source-start", source_identity=identity,
                            payload_sha256=digest, kind="css" if css else "html")
-                # Buffer one source only. Bound event bytes while the parser
-                # invokes the callback, before handing them to the store.
-                events = []
+                # Parser callbacks cannot yield; spool one source on disk
+                # and enforce existing event and aggregate limits as well.
+                events.reset()
                 def observe(ref, role):
                     nonlocal references, event_bytes
                     ref = ref.strip()
@@ -1820,7 +1854,10 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
     # passes. An exception must not leave a completed store at output.
     with TemporaryDirectory(prefix=".dependency-renewal-", dir=output.parent) as tmp:
         staged = Path(tmp) / "dependencies"
-        receipt = build_dependency_store(observations(), catalogue, staged, **binding)
+        from tempfile import TemporaryFile
+        with TemporaryFile(mode="w+b",dir=tmp) as spool, closing(
+                observations(_SourceSpool(spool))) as events:
+            receipt = build_dependency_store(events, catalogue, staged, **binding)
         verification = verify_retained_reparse(root, catalogue, staged, inventory, **binding,
             expected_inventory_sha256=expected_inventory_sha256,
             expected_dependency_sha256=receipt["database_sha256"])
@@ -2795,7 +2832,7 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         raise FileExistsError(output)
     if type(return_audit_rows) is not bool:
         raise ValueError("Expected boolean audit return option")
-    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + 2*MAX_APPEND_RAW_BYTES:
+    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + 2*MAX_APPEND_RAW_BYTES + MAX_SOURCE_SPOOL_BYTES:
         raise ValueError("Insufficient integration scratch capacity")
     binding = dict(expected_manifest_sha256=expected_manifest_sha256,
                    expected_catalogue_sha256=expected_catalogue_sha256)
@@ -2903,7 +2940,7 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         audit_rows=tuple(_AuditSpool(scratch.enter_context(
             TemporaryFile(mode="w+b",dir=output.parent)),charge_audit) for _ in range(2))
         result=regenerate_site(plan,read_payload,read_retained,emit,retained_text_pins=pins,
-            _audit_rows=audit_rows,_emit_chunks=emit_chunks)
+            _audit_rows=audit_rows,_emit_chunks=emit_chunks,_scratch_dir=output.parent)
         # Aggregate conflicts in the pinned SQLite catalogue instead of
         # retaining every historical key and its digest set in Python.
         conflicting_keys=plan.expanded.db.execute(
