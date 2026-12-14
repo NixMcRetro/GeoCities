@@ -785,3 +785,44 @@ ingestion. Next: independent appended archive metadata and payload
 extraction, append-only identity validation, clean reconstruction parity,
 staged publication and recovery, realistic capacity validation. Unsupported
 or skipped documents remain fail-closed pending policy and parity.
+
+
+## Geo28E1 - Independent appended TAR batch extraction (15th December 2026)
+
+Synthetic-only extract_appended_tar_batch reads independently pinned
+GZIP, BZIP2 and XZ TAR sources into a new isolated append packet bound
+to the retained manifest and catalogue digests. Determine appended
+IDs from retained catalogue count; reject retained or duplicate archive
+pins. Preserve source-member ordinals, raw names, TAR metadata, unindexed
+regular payloads, nonregular metadata and distinct occurrences. Never
+materialise member names or symlinks as filesystem paths. Store payloads
+under canonical SHA-256 paths; compare duplicate bytes and verify each
+stored object from disk. Recheck source fixity after extraction. Derive
+historical URL keys and text decoding metadata independently, with skipped
+text markers where applicable. Emit canonical append.json last and return
+its independent digest. No retained object copying, archive mutation,
+expanded catalogue construction, presentation rendering or publication.
+
+Synthetic limits: eight archives, 128 MiB compressed bytes, 128 MiB
+regular payload bytes, 256 MiB decompressed stream, 16 MiB metadata
+packet, and 100000 total retained plus appended members. Scratch capacity
+check precedes output. Logical limits, not hard decompressor or parser
+memory bounds; trusted quiescent scratch only. Failed partial output must
+be discarded; no crash durability or independent packet reopening yet.
+
+[Catalogue fast 49300819000](https://github.com/NixMcRetro/GeoCities/actions/runs/49300819000),
+job 151692323686, implementation d17741488524599cbb118361b89f8ab7d3eee46d:
+completed success, 23 tests in 1.166 s, actual logs inspected, no observed
+ResourceWarning. GZIP fixture compares five appended rows and four unique
+payloads exactly with clean reconstruction, deleting the clean expanded
+directory before extraction. Three-archive GZIP/BZIP2/XZ fixture preserves
+13 member occurrences, archive boundaries, nonregular and unsafe/unindexed
+metadata without link materialisation. Rejection of empty batch, wrong
+pin, repeated/retained archive, existing output and six capacity limits
+passed. Retained catalogue and source hashes unchanged. No full-suite
+rerun. Next: independently reopen and validate packet membership, payloads,
+metadata and binding; construct a separate candidate catalogue from
+retained rows plus verified append packet without a clean expanded build;
+selectively regenerate and verify full clean parity. ZIP/7z integration,
+unsupported/skipped policy, interruption-safe publication, scale and
+native integration remain gated.
