@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from geocities_rebuild.catalogue import (build_catalogue, occurrence_identity,
                                         parse_occurrence_identity)
-from geocities_rebuild.catalogue_queries import CatalogueQueries, CandidateLimit
+from geocities_rebuild.catalogue_queries import (CatalogueQueries, CandidateLimit,
+                                                AddedReferenceKeys, reference_probes)
 from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
 
@@ -321,3 +322,101 @@ class CatalogueQueriesTest(unittest.TestCase):
                     parse_occurrence_identity(bad)
             with self.assertRaises(ValueError):
                 occurrence_identity("a"*64, True)
+
+    def test_conservative_reference_probes(self):
+        host = "example.com"
+        old = [(b"/logo.gif", "a"), (b"/same.gif", "a"),
+               (b"/dir/index.htm", "a"), (b"/q.html?A", "a")]
+        additions = [(b"/Logo.gif", "b"), (b"/same.gif", "a"),
+                     (b"/dir/index.html", "b"), (b"/caf\xe9.html", "c"),
+                     (b"/q.html?a", "b"), (b"/raw\xff", "c"),
+                     (b"/conflict.gif", "a"), (b"/conflict.gif", "b")]
+        def indexes(entries):
+            exact, folded = defaultdict(list), defaultdict(list)
+            for i, (path, digest) in enumerate(entries):
+                exact[host, path].append(dict(id=i, sha256=digest,
+                                             archive_sha256="a" if i < len(old) else "b"))
+            for (h, path), rows in exact.items():
+                if b"?" not in path:
+                    folded[h, path.lower()].extend(rows)
+            return exact, folded
+        before, after = indexes(old), indexes(old + additions)
+        added = AddedReferenceKeys((host, path) for path, _ in additions)
+        cases = [
+            ("/Logo.gif", "potential-impact"), ("/LOGO.gif", "potential-impact"),
+            ("/same.gif", "potential-impact"), ("/dir/", "potential-impact"),
+            ("/DIR/", "potential-impact"), ("/caf%C3%A9.html", "potential-impact"),
+            ("/q.html?a", "potential-impact"), ("/q.html?A", "no-probe-match"),
+            ("/raw%FF", "potential-impact"), ("/conflict.gif", "potential-impact"),
+            ("/not-found", "no-probe-match"),
+        ]
+        for path, expected in cases:
+            with self.subTest(path=path):
+                url = "https://" + host + path
+                a = reference_candidates(url, "latin-1", *before)
+                b = reference_candidates(url, "latin-1", *after)
+                classification = added.classify(url, "latin-1")
+                self.assertEqual(classification, expected)
+                if a != b:
+                    self.assertEqual(classification, "potential-impact")
+        # Existing exact success gains a conflicting candidate; a same-payload
+        # duplicate also affects the candidate set, even if selection is unchanged.
+        conflict = AddedReferenceKeys([(host, b"/logo.gif")])
+        self.assertEqual(conflict.classify("https://" + host + "/logo.gif", "utf-8"),
+                         "potential-impact")
+        for url, encoding in (("mailto:a@example.com", "utf-8"),
+                              ("http://[broken", "utf-8"),
+                              ("https://example.com/", None),
+                              ("https://example.com/", "not-a-codec"),
+                              ("https://example.com/", "base64_codec")):
+            self.assertIsNone(reference_probes(url, encoding))
+            self.assertEqual(added.classify(url, encoding), "unclassified")
+        with patch("geocities_rebuild.catalogue_queries.MAX_IMPACT_KEYS", 1):
+            with self.assertRaises(CandidateLimit):
+                AddedReferenceKeys([(host, b"/a"), (host, b"/a")])
+        with patch("geocities_rebuild.catalogue_queries.MAX_IMPACT_BYTES", 1):
+            with self.assertRaises(CandidateLimit):
+                AddedReferenceKeys([(host, b"/a")])
+        for key in (("EXAMPLE.COM", b"/a"), (host, "/a"), (host, b"a")):
+            with self.assertRaises(ValueError):
+                AddedReferenceKeys([key])
+
+    def test_missing_impact_pages_keep_unknowns_and_stable_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "input"
+            fixture(root, 3, 5)
+            path = root / "manifest.json"
+            m = json.loads(path.read_text())
+            m["records"][0]["charset"] = "latin-1"
+            m["records"][1]["charset"] = "utf-8"
+            targets = ["/caf%C3%A9.html", "/unrelated", "/unknown",
+                       "/q.html?x", "/dir/"]
+            for row, target in zip(m["missing"], targets):
+                row["target"] = "https://example.com" + target
+            path.write_text(json.dumps(m))
+            out = base / "db"
+            build_catalogue(root, out)
+            keys = AddedReferenceKeys([
+                ("example.com", b"/caf\xe9.html"),
+                ("example.com", b"/q.html?x"),
+                ("example.com", b"/dir/index.htm")])
+            cursor, rows = 0, []
+            with CatalogueQueries(out) as q:
+                while cursor is not None:
+                    result = q.missing_impact_page(keys, after=cursor, limit=2)
+                    self.assertEqual(result["coverage"], "missing-only")
+                    self.assertFalse(result["complete_dependency_graph"])
+                    self.assertLessEqual(result["scanned"], 2)
+                    rows.extend(result["rows"])
+                    cursor = result["next_after"]
+                with self.assertRaises(ValueError):
+                    q.missing_impact_page(keys, limit=101)
+                with self.assertRaises(ValueError):
+                    q.missing_impact_page(keys, after=-1)
+            self.assertEqual([r["id"] for r in rows], list(range(1, 6)))
+            self.assertEqual([r["classification"] for r in rows],
+                             ["potential-impact", "no-probe-match", "unclassified",
+                              "potential-impact", "potential-impact"])
+            self.assertEqual([r["source_identity"] for r in rows],
+                             ["a"*64 + ":" + str(i % 3) for i in range(5)])

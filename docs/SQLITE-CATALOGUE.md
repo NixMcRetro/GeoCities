@@ -438,3 +438,28 @@ incremental results against a clean reconstruction before real archive
 integration. No production resolver changes or archive writes in this
 handover. Native expanded query/legacy reopen and HTTP replay parity are
 separate gates, as are scratch capacity and private Apache approval.
+
+## Geo28A - Full compatibility verification and impact-planner pilot (14th December 2026)
+
+[Full compatibility 49283336120](https://github.com/NixMcRetro/GeoCities/actions/runs/49283336120)
+completed successfully (job 151631512763). Actual logs: 366 tests in
+359.485 s, 364 passed, two skipped, zero failures/errors. Geo27E3 full
+compatibility accepted.
+
+The first read-only impact planner records every eligible exact/folded
+lookup by running the existing resolver against empty recording facades.
+It classifies caller-supplied addition keys against one page of existing
+missing references using recorded source charset and stable source-member
+identity. Unknown charset and unsupported/malformed URLs are unclassified.
+Returns every scanned row, including no-probe-match, with a missing-only
+coverage flag. Limits: 100 rows/page, 10,000 input keys, 16 MiB aggregate
+key bytes, 64 KiB UTF-8 reference, 128-character encoding name. These
+are input budgets, not hard process-memory or scratch quotas. Caller must
+keep the same snapshot and added-key set across pages; supplied additions
+are not independently verified or proven exhaustive. No live migration,
+payload access, actual selection or complete dependency graph. Synthetic
+tests compare old/new candidate tiers and cover duplicate payloads,
+raw encoding, query exclusions, directory indexes, folded variants,
+unclassified rows and stable-source pagination. Targeted CI pending.
+Full dependency capture, actual source-affinity parity, independently
+verified addition keys and clean-build comparison remain separate gates.

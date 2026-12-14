@@ -4,6 +4,7 @@ No replay serving, schema writes, payload reads or candidate selection.
 Candidate order matches the existing in-memory resolver, including folded
 groups ordered by first exact-path occurrence, not global occurrence ID.
 """
+import codecs
 import json
 import re
 from urllib.parse import urlsplit
@@ -25,6 +26,84 @@ SCOPES = frozenset(("Same historical host", "Other indexed host",
 
 class CandidateLimit(RuntimeError):
     """An oversized candidate set must not silently become a missing URL."""
+
+
+# Per-call limits, not physical memory or SQLite page-cache quotas.
+MAX_IMPACT_KEYS = 10000
+MAX_IMPACT_BYTES = 16 * 1024 * 1024
+MAX_REFERENCE_BYTES = 65536
+
+
+class ProbeIndex:
+    """Record every lookup while deliberately returning no candidates."""
+    def __init__(self):
+        self.keys = set()
+
+    def get(self, key, default=None):
+        self.keys.add(key)
+        return default
+
+
+def reference_probes(url, encoding):
+    """Conservative exact/folded probe sets from the canonical resolver.
+
+    Unknown encodings and unsupported/malformed inputs are unclassified,
+    not evidence of no impact. The empty indexes prevent early tier exits.
+    """
+    if not isinstance(url, str) or not isinstance(encoding, str):
+        return None
+    if not encoding or len(encoding) > 128 or len(url) > MAX_REFERENCE_BYTES:
+        return None
+    try:
+        if len(url.encode("utf-8")) > MAX_REFERENCE_BYTES:
+            return None
+        codecs.lookup(encoding)
+        # Reject codecs that cannot encode text (e.g. base64_codec).
+        "".encode(encoding)
+    except (LookupError, UnicodeError, TypeError, ValueError):
+        return None
+    exact, folded = ProbeIndex(), ProbeIndex()
+    _, reason = reference_candidates(url, encoding, exact, folded)
+    if reason != "not-captured":
+        return None
+    return exact.keys, folded.keys
+
+
+class AddedReferenceKeys:
+    """Bounded caller-supplied exact keys for an additions-only impact trial.
+
+    Duplicate keys still count against the input budget. No payloads,
+    source archive reads, or claims that supplied keys are exhaustive.
+    """
+    def __init__(self, keys):
+        exact, folded = set(), set()
+        total = 0
+        for count, key in enumerate(keys, 1):
+            if count > MAX_IMPACT_KEYS:
+                raise CandidateLimit("Added-key count budget exceeded")
+            if not isinstance(key, tuple) or len(key) != 2:
+                raise ValueError("Expected (host, raw path) key")
+            host, path = key
+            if (not isinstance(host, str) or not host or not host.isascii()
+                    or host != host.lower() or not isinstance(path, bytes)
+                    or not path.startswith(b"/")):
+                raise ValueError("Expected lowercase ASCII host and raw absolute path")
+            total += len(host) + len(path)
+            if total > MAX_IMPACT_BYTES:
+                raise CandidateLimit("Added-key byte budget exceeded")
+            exact.add(key)
+            if b"?" not in path:
+                folded.add((host, path.lower()))
+        self.exact, self.folded = frozenset(exact), frozenset(folded)
+
+    def classify(self, url, encoding):
+        probes = reference_probes(url, encoding)
+        if probes is None:
+            return "unclassified"
+        exact, folded = probes
+        if self.exact.intersection(exact) or self.folded.intersection(folded):
+            return "potential-impact"
+        return "no-probe-match"
 
 
 class CandidateIndex:
@@ -270,6 +349,31 @@ class CatalogueQueries:
                 not row["presentation"].endswith(("/page.html", "/style.css"))):
             raise ValueError("Unknown or non-text presentation")
         return PresentationReplay(self).rewrite_presentation(row, text)
+
+    def missing_impact_page(self, added, *, after=0, limit=50):
+        """Classify one bounded missing-reference page, not the full graph.
+
+        Return every scanned row, including unclassified rows. A cursor is
+        local to this sealed snapshot and the same supplied added-key set.
+        No candidate selection, mutation, or actual resolution claim.
+        """
+        bounded_page(after, limit)
+        if after < 0 or not isinstance(added, AddedReferenceKeys):
+            raise ValueError("Invalid impact cursor or added-key set")
+        rows = []
+        for mid, raw, source_raw in self.db.execute(
+                "SELECT m.id,m.raw,o.raw FROM missing m "
+                "JOIN occurrences o ON o.id=m.source "
+                "WHERE m.id>? ORDER BY m.id LIMIT ?", (after, limit)):
+            item, source = json.loads(raw), json.loads(source_raw)
+            rows.append(dict(id=mid, source_identity=occurrence_identity(
+                source["archive_sha256"], source["member_ordinal"]),
+                target=item["target"], role=item["role"], reason=item["reason"],
+                classification=added.classify(item["target"], source.get("charset"))))
+        return dict(rows=rows, scanned=len(rows),
+                    next_after=rows[-1]["id"] if len(rows) == limit else None,
+                    coverage="missing-only", complete_dependency_graph=False)
+
 
     def missing_scope_page(self, scope, *, after=0, limit=50,
                            scan_limit=MAX_SCOPE_SCAN):
