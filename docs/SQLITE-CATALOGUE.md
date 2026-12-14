@@ -321,3 +321,9 @@ Single trusted quiescent operator only. No N100 or real archive changes.
 Implementation 98c74ae891a4025f0b13e2f04d67623222ddff4d; targeted
 [CI 49280606876](https://github.com/NixMcRetro/GeoCities/actions/runs/49280606876)
 was in progress at documentation authoring; acceptance requires logs.
+
+CI result: 49280606876 completed successfully, job 151622130654, at
+98c74ae891a4025f0b13e2f04d67623222ddff4d. Workflow elapsed 60 s;
+11 tests passed in 0.269 s, including process-exit/prefix recovery.
+No observed ResourceWarning in retrieved test logs. Synthetic prototype
+accepted; native, independent final readback and publication remain open.
