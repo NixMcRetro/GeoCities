@@ -143,3 +143,26 @@ The targeted workflow elapsed time was 83.6% lower than the preceding
 hardware timings. Initial simultaneous validation of all four workflows
 was intentional; routine allowlisted changes have narrower path triggers.
 No full coverage removed. Native query parity remains the next gate.
+
+## Native query parity (14th December 2026)
+
+Operator-reported N100 diagnostic completed PASS using the three verified
+Git blobs at 6a30c1e11de49b94b120c9d1b63d0b8a2543cd30, streamed into a
+single read-only Python process without SCP or a new remote scratch
+allocation. The previous incomplete transfer was not treated as success.
+The existing v1 catalogue was reopened, not reimported. Source manifest
+SHA-256 matched before and after; no payloads were read.
+
+- 77,519 indexed occurrences, 73,954 exact keys, 604,346 missing references.
+- All 54 case groups (39 equivalent, 15 conflicting; 120 occurrences).
+- 1,014 sampled exact keys, occurrence lookups and candidate-tier comparisons each.
+- All 483 recorded conflicts reproduced; no conflicting payload selected.
+- 17 first and 17 last missing-reference keyset pages; member-year totals
+  and 17 first year pages matched the streamed manifest reference.
+- 3,632 recorded check-counter increments; 14.349 s total; 358,584 KiB peak
+  RSS including the independent in-memory reference, not SQLite-only memory.
+
+This is bounded native metadata query parity, not exhaustive exact-key or
+HTTP replay parity. Stronger catalogue reopening fixity, scoped query and
+version pagination, replay integration, resumable ingestion and selective
+reference invalidation remain outstanding. Existing preview unchanged.
