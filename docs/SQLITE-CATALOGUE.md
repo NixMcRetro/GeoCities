@@ -199,3 +199,25 @@ completed successfully at ef9e73e5ef6efdbb9b7c9970079b75dec0ea0f01:
 25 s workflow elapsed, five tests passed in 0.093 s, including both
 query parity and scope/version/replay identity tests. No ResourceWarning
 in retrieved test logs. No full-suite or native rerun for this change.
+
+## Derived presentation rewrite adapter (14th December 2026)
+
+The v1 catalogue can rewrite caller-provided derived HTML/CSS using the
+existing ArchiveDirectory rewriter and a request-local SQLite occurrence
+lookup facade. Canonical presentation names are checked against the raw
+historical key, kind, source digest and member ordinal. Previously chosen
+versions, local fragments and missing-reference links are preserved;
+external references handled by the existing rewriter remain blocked.
+No original content is read, no filesystem path is translated, and no
+HTTP server is introduced. Input is capped at 32 MiB UTF-8 and distinct
+presentation lookups at 10,000; this is not a hard memory/output bound or
+an independent sanitizer/security review.
+
+[Catalogue fast CI 49277486540](https://github.com/NixMcRetro/GeoCities/actions/runs/49277486540)
+passed at 56b02b61675b2abdaa39d0af44a197c199d46399: 27 s workflow elapsed,
+six tests in 0.122 s, including HTML/CSS rewrite parity, source-specific
+conflicting occurrences, malformed identifiers, raw query/non-UTF8 keys,
+missing links, input and lookup limits. No ResourceWarning observed in
+retrieved test logs. No full-suite rerun or native HTTP parity claimed.
+Next strengthen reopening fixity and extend replay integration before any
+preview replacement.
