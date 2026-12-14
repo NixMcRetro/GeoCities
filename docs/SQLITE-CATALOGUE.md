@@ -868,3 +868,47 @@ candidate to selective planning/regeneration and verify complete clean
 presentation/audit parity and payload preservation; final catalogue and
 staged publication remain separate gates. ZIP/7z, unsupported/skipped
 policy, scale and native integration remain pending.
+
+
+## Geo28E3 - Independent end-to-end incremental reconstruction (15th December 2026)
+
+CandidateSelectivePlan explicitly adapts the separately sealed GCA1
+candidate to existing selective planning. reconstruct_append_candidate
+reopens the independently pinned packet, verifies retained reparse and
+presentation inventory, checks the candidate's appended typed rows
+against the packet and verifies the retained prefix. Copy original payloads
+into a separate scratch tree, validate size/hash, compare duplicate bytes
+across archives, preserve canonical object paths and occurrence records.
+No hardlinks. Selectively regenerate affected text, copy verified retained
+presentations, generate missing/affinity/counter audits and both reports.
+Write manifest in importer-compatible archive/occurrence/audit section
+order, with a minimal importer summary last. This is isolated synthetic
+output, not an interruption-safe native publication or full operational
+summary. Existing importer can construct a final independent catalogue.
+
+[Initial catalogue fast 49303060306](https://github.com/NixMcRetro/GeoCities/actions/runs/49303060306)
+at b3be335188527170ed44068b14b9a1693d9fedbf reached final import after
+site/payload/manifest parity but failed with immediate foreign-key checks
+because globally sorted JSON put audit rows before referenced records.
+Fixed manifest serialization order at 41d0ceaee6f10e449e9ad19aabf5ca254effbe12.
+
+[Catalogue fast 49303237328](https://github.com/NixMcRetro/GeoCities/actions/runs/49303237328),
+job 151700829384, corrected commit: completed success, 25 tests in 1.309 s;
+actual logs inspected, no observed ResourceWarning. Clean expanded tree
+and catalogue removed before extraction; independently produced 19 site
+files and 16 distinct original payloads match byte-for-byte, complete
+manifest content and 17 occurrence records match, and final typed
+archive/occurrence/missing/affinity rows match. Two retained texts
+regenerated, three copied, three retained assets copied, six new assets
+and three new texts; both global reports regenerated. Cross-archive
+duplicate payload preserved once without collapsing occurrences. Retained
+tree and retained/candidate/dependency/packet digests unchanged; wrong
+candidate pin, existing/nested output, and tampered original static
+payload with unchanged presentation rejected. Failed output has no
+summary. Logical integration payload cap 128 MiB plus previous synthetic
+limits; scratch preflight, no hard memory guarantee. Retained verification
+reparses all text and copies all original objects, so no native speedup
+claim. No full-suite rerun or native use. Next Geo29C staged publication,
+recovery and fault injection, full operational summary and dependency
+renewal; unsupported/skipped policy, ZIP/7z, scale and native integration
+remain gated.
