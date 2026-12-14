@@ -912,3 +912,52 @@ claim. No full-suite rerun or native use. Next Geo29C staged publication,
 recovery and fault injection, full operational summary and dependency
 renewal; unsupported/skipped policy, ZIP/7z, scale and native integration
 remain gated.
+
+
+## Geo29C1-C2 - Synthetic staged publication and receipt recovery (15th December 2026)
+
+seal_publication_stage verifies independent manifest, summary, catalogue
+and presentation inventory pins, original payload fixity and object
+membership, and seals a deterministic full tree inventory. Flush regular
+files and directories, write and flush an exclusive incoming receipt,
+rename receipt and synchronise directories. publish_sealed_stage verifies
+the independent publication pin and all components, then renames a
+verified stage to a separate sibling destination and flushes the parent.
+No overwrite or live pointer change. Recovery retries from a sealed stage
+before rename or independently verifies the destination after rename.
+Ambiguous/absent states fail closed.
+
+recover_publication_seal explicitly handles partial receipt writes and
+interrupted receipt rename/synchronisation. Recompute receipt from
+independently pinned completed components; if previous receipt pin is
+available it must match. Without it, this is fresh trusted capture, not
+authentication of an unknown earlier snapshot. Reject inconsistent
+completed receipts without overwrite. Remove only the reserved incoming
+file after verification. Require exact reconstruction/catalogue/inventory
+component membership, reject symlinks, hardlinks and special files.
+
+[Geo29C1 catalogue fast 49304480067](https://github.com/NixMcRetro/GeoCities/actions/runs/49304480067)
+job 151705158387, commit 766bd86eebd59a6ee6f04215fd42a0283e23fca0:
+completed success, 26 tests in 1.338 s. Unsealed/tampered stages and existing
+destination rejected; injected failures before and after directory rename,
+repeated recovery and original reconstruction preservation passed.
+
+[Geo29C2 catalogue fast 49305359123](https://github.com/NixMcRetro/GeoCities/actions/runs/49305359123)
+job 151708236780, commit 2df54830126e629ef80ef9b10d10def31ceedf0d:
+completed success, 27 tests in 2.413 s. Actual logs inspected for both
+runs; no observed ResourceWarning. Receipt rename failure, partial
+incoming receipt, wrong pin, changed summary, extra component file,
+inconsistent completed receipt, both receipt states present, receipt
+symlink/hardlink, and failure after receipt rename before directory
+synchronisation tested; recovery and verified publication passed.
+
+Single trusted writer, quiescent local filesystem and sibling paths;
+no concurrent-writer guarantee or actual power-loss testing. Fault
+injection is exception-based, not process termination. No partial build
+resume. Synthetic publication caps 22000 entries, 1 GiB file bytes,
+8 MiB seal plus earlier component caps. No dependency renewal or live
+publication yet. No full-suite rerun or native acceptance. Next Geo29C3:
+full operational summary and renewed independently verifiable dependency
+inventory, then extend publication binding for renewed dependencies and
+test a second incremental generation. Native capacity, unsupported/skipped
+policy, ZIP/7z and remaining archive integration remain gated.
