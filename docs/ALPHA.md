@@ -87,6 +87,28 @@ allocated-space measurements and exclude presentation files and metadata.
 The existing decompression, occurrence and free-space limits are unchanged.
 A failed build has no completed summary and must not be served.
 
+## Read-Only Historical Directory
+
+Start the same preview server with `--browse` against an existing completed
+workspace. No archive is read or extracted and no presentation file is changed.
+
+```sh
+python3 -m geocities_rebuild.international_pilot serve /path/to/completed-workspace --browse --port 8769
+```
+
+The home page lists original hostnames, then top-level directory groups and
+HTML URL keys. These groups are not yet a verified neighbourhood/site taxonomy.
+The `/history/<host>/<path>` entry alias resolves exact member path bytes
+(case-sensitive), including encoded query-bearing filenames. Exact directory
+index candidates may also be offered. Multiple occurrences, even with identical
+raw payloads, present an explicit source/member choice because their derived
+links may differ. A unique occurrence redirects to its existing numbered
+presentation URL. The browser still uses numbered internal replay links:
+persistent readable addresses throughout navigation are a later improvement.
+The original index and missing-resource report remain available. The service
+continues to bind only to loopback and serve the derived site with its existing
+restrictive headers.
+
 ## CI and Development
 
 Routine Markdown-only edits skip CI. Changes confined to
@@ -107,7 +129,7 @@ current self-contained pilot; reassess the allowlist if its dependencies grow.
 
 Validate URL resolution and improve host/site navigation; distinguish archive-injected
 references from recoverable resources; validate international rendering;
-validate content-addressed storage on the bounded archives, then compare practical private Apache
+validate the historical directory and evolve readable internal replay paths, then compare practical private Apache
 serving options. The existing Phase 5E experimental tools and safeguards are
 retained as historical research, not enabled by this release. No Stage D,
 Phase 5F, public deployment, system changes, or unrestricted extraction is

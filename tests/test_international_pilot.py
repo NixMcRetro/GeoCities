@@ -7,7 +7,8 @@ import tarfile
 import tempfile
 import unittest
 
-from geocities_rebuild.international_pilot import build, historical_key, decode_text, equal_files
+from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
+                                                  ArchiveDirectory, BrowseHandler, kind)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -202,6 +203,83 @@ class InternationalPilotTest(unittest.TestCase):
             right.write_bytes(b"a" * (1024 * 1024) + b"y")
             self.assertFalse(equal_files(left, right))
             self.assertTrue(equal_files(left, left))
+
+    def test_historical_directory_and_entry_aliases(self):
+        from functools import partial
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from http.client import HTTPConnection
+        def occurrence(i, host, path, source, digest):
+            return dict(id=i, host=host, path_hex=path.hex(), archive_sha256=source*64,
+                        member_ordinal=i, sha256=digest*64,
+                        presentation=f"r/{i}/{kind(path)}",
+                        url="http://" + host + path.decode("ascii"))
+        host = "ar.example.com"
+        rows = [occurrence(0, host, b"/Site/index.htm", "a", "1"),
+                occurrence(1, host, b"/Site/index.htm", "b", "2"),
+                occurrence(2, host, b"/Site/page.html?x=A", "a", "3"),
+                occurrence(3, host, b"/Site/page.html?x=a", "a", "4"),
+                occurrence(4, "br.example.com", b"/Site/index.htm", "b", "5"),
+                occurrence(5, host, b"/Site/literal%3F.html", "a", "6")]
+        directory = ArchiveDirectory(rows)
+        self.assertEqual(directory.route("/history/ar.example.com/Site/page.html?x=A"),
+                         (302, "/r/2/page.html"))
+        self.assertEqual(directory.route("/history/ar.example.com/Site/page.html%3Fx%3Da"),
+                         (302, "/r/3/page.html"))
+        self.assertEqual(directory.route("/history/ar.example.com/Site/literal%253F.html"),
+                         (302, "/r/5/page.html"))
+        self.assertEqual(directory.route("/history/br.example.com/Site/"),
+                         (302, "/r/4/page.html"))
+        self.assertEqual(directory.route("/history/ar.example.com/site/index.htm")[0], 404)
+        self.assertEqual(directory.route("/history/ar.example.com/Site/page.html?x=B")[0], 404)
+        self.assertEqual(directory.route("/history/ar.example.com/../outside")[0], 404)
+        self.assertEqual(directory.route("https://example.com/")[0], 400)
+        status, body = directory.route("/history/ar.example.com/Site/index.htm")
+        self.assertEqual(status, 200)
+        self.assertIn('/r/0/page.html', body)
+        self.assertIn('/r/1/page.html', body)
+        self.assertIn("aaaaaaaaaaaa", body)
+        self.assertIn("bbbbbbbbbbbb", body)
+        self.assertIn("ar.example.com", directory.route("/")[1])
+        self.assertIn("br.example.com", directory.route("/")[1])
+        self.assertIn("/browse/ar.example.com/Site", directory.route("/browse/ar.example.com")[1])
+        self.assertIn("/history/ar.example.com/Site/page.html%3Fx%3DA",
+                      directory.route("/browse/ar.example.com/Site")[1])
+        self.assertIsNone(directory.route("/r/0/page.html"))
+        with self.assertRaises(ValueError):
+            ArchiveDirectory([dict(rows[0], presentation="../../manifest.json")])
+        # Real HTTP GET/HEAD and redirects use the existing static handler and
+        # the same security headers; no archive or raw store is exposed.
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp) / "site"
+            (site / "r/2").mkdir(parents=True)
+            (site / "r/2/page.html").write_text("<p>fixture</p>")
+            handler = partial(BrowseHandler, directory=str(site), archive_directory=directory)
+            with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                    try:
+                        conn.request("GET", "/history/ar.example.com/Site/page.html?x=A")
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 302)
+                        self.assertEqual(response.getheader("Location"), "/r/2/page.html")
+                        self.assertIn("script-src 'none'", response.getheader("Content-Security-Policy"))
+                        self.assertEqual(response.read(), b"")
+                        conn.request("GET", "/r/2/page.html")
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.read(), b"<p>fixture</p>")
+                        conn.request("HEAD", "/browse/")
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.read(), b"")
+                    finally:
+                        conn.close()
+                finally:
+                    server.shutdown()
+                    thread.join()
 
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))

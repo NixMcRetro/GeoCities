@@ -10,6 +10,7 @@ import gzip
 from hashlib import sha256
 from html import escape
 from html.parser import HTMLParser
+from io import BytesIO
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -463,11 +464,177 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
         return None
 
-def serve(root, port):
+class ArchiveDirectory:
+    """Read-only navigation over a completed, bounded occurrence manifest."""
+
+    def __init__(self, records):
+        if len(records) > 2 * MAX_ENTRIES:
+            raise ValueError("Directory occurrence limit exceeded")
+        self.index = defaultdict(list)
+        self.groups = defaultdict(lambda: defaultdict(set))
+        for row in records:
+            if "presentation" not in row:
+                continue
+            host = row["host"]
+            path = bytes.fromhex(row["path_hex"])
+            oid = row["id"]
+            if (type(oid) is not int or oid < 0 or
+                    historical_key(host.encode("ascii") + path) != (host, path) or
+                    row["presentation"] != f"r/{oid}/{kind(path)}" or
+                    not re.fullmatch(r"[0-9a-f]{64}", row["archive_sha256"])):
+                raise ValueError("Invalid presentation occurrence in manifest")
+            self.index[host, path].append(row)
+            if row["presentation"].endswith("/page.html"):
+                stem = path.partition(b"?")[0]
+                group = stem.split(b"/")[1]
+                self.groups[host][group].add(path)
+
+    @staticmethod
+    def history_link(host, path):
+        # Encode the complete member path, including literal query separators.
+        return "/history/" + host + quote_from_bytes(path, safe="/")
+
+    @staticmethod
+    def browse_link(host, group=None):
+        return "/browse/" + host + ("/" + quote_from_bytes(group, safe="")
+                                    if group is not None else "")
+
+    @staticmethod
+    def link(url, label):
+        return '<a href="' + escape(url, quote=True) + '">' + escape(label) + '</a>'
+
+    @staticmethod
+    def document(title, body):
+        return page(title, '<nav><a href="/browse/">Hosts</a> | '
+                    '<a href="/index.html">Original directory</a> | '
+                    '<a href="/missing.html">Missing resources</a></nav>'
+                    '<h1>' + escape(title) + '</h1>' + body)
+
+    def hosts_page(self):
+        items = []
+        for host, groups in sorted(self.groups.items()):
+            items.append("<li>" + self.link(self.browse_link(host), host) +
+                         f" - {len(groups):,} directory groups</li>")
+        return self.document("GeoCities - Historical directory",
+                             "<p>Choose an original hostname. Groups are top-level "
+                             "historical paths, not verified individual websites.</p><ul>" +
+                             "".join(items) + "</ul>")
+
+    def host_page(self, host):
+        groups = self.groups.get(host)
+        if groups is None:
+            return None
+        items = []
+        for group, paths in sorted(groups.items()):
+            items.append("<li>" + self.link(self.browse_link(host, group),
+                                          group.decode("utf-8", "replace")) +
+                         f" - {len(paths):,} HTML URL keys</li>")
+        return self.document(host, "<ul>" + "".join(items) + "</ul>")
+
+    def group_page(self, host, group):
+        paths = self.groups.get(host, {}).get(group)
+        if paths is None:
+            return None
+        items = []
+        def order(path):
+            return (not bool(re.search(rb"/index\.html?(?:\?|$)", path, re.I)), path)
+        for path in sorted(paths, key=order):
+            rows = self.index[host, path]
+            items.append("<li>" + self.link(self.history_link(host, path),
+                                          historic_url(host, path)) +
+                         (f" - {len(rows)} occurrences" if len(rows) > 1 else "") + "</li>")
+        return self.document(host + "/" + group.decode("utf-8", "replace"),
+                             "<ul>" + "".join(items) + "</ul>")
+
+    def lookup(self, host, path):
+        rows = self.index.get((host, path), [])
+        if not rows and b"?" not in path:
+            prefix = path.rstrip(b"/") + b"/"
+            rows = [row for name in (b"index.html", b"index.htm", b"Index.html", b"INDEX.HTM")
+                    for row in self.index.get((host, prefix + name), [])]
+        return rows
+
+    def variants_page(self, host, path, rows):
+        items = []
+        for row in sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"], r["id"])):
+            label = ("Source " + row["archive_sha256"][:12] +
+                     ", member " + str(row["member_ordinal"]))
+            items.append("<li>" + self.link("/" + row["presentation"], label) +
+                         " - " + escape(row["sha256"][:16]) +
+                         " - " + escape(row["url"]) + "</li>")
+        return self.document(historic_url(host, path),
+                             "<p>Multiple occurrences or index candidates are available. "
+                             "Choose a source-specific version. Capture dates are unknown.</p><ul>" +
+                             "".join(items) + "</ul>")
+
+    def route(self, request):
+        """Return (status, body or redirect location), or None for static replay."""
+        try:
+            u = urlsplit(request)
+            if u.scheme or u.netloc:
+                return 400, self.document("Invalid request", "")
+            if u.path in ("/", "/browse", "/browse/"):
+                return 200, self.hosts_page()
+            if u.path.startswith("/browse/"):
+                host, sep, group = u.path[len("/browse/"):].partition("/")
+                host = host.lower()
+                body = self.group_page(host, unquote_to_bytes(group)) if sep and group else self.host_page(host)
+            elif u.path.startswith("/history/"):
+                host, sep, rest = u.path[len("/history/"):].partition("/")
+                if not sep:
+                    return 404, self.document("Historical path not captured", "")
+                host = host.lower()
+                path = b"/" + unquote_to_bytes(rest)
+                # A normal query-bearing address is accepted as well as the
+                # lossless path-encoded alias. Do not strip or fold queries.
+                if u.query:
+                    path += b"?" + u.query.encode("utf-8")
+                rows = self.lookup(host, path)
+                if len(rows) == 1:
+                    return 302, "/" + rows[0]["presentation"]
+                body = self.variants_page(host, path, rows) if rows else None
+            else:
+                return None
+        except (ValueError, UnicodeError):
+            return 400, self.document("Invalid request", "")
+        if body is None:
+            return 404, self.document("Historical path not captured", "<p>No live fallback.</p>")
+        return 200, body
+
+
+class BrowseHandler(Handler):
+    def __init__(self, *args, archive_directory, **kwargs):
+        self.archive_directory = archive_directory
+        super().__init__(*args, **kwargs)
+
+    def send_head(self):
+        result = self.archive_directory.route(self.path)
+        if result is None:
+            return super().send_head()
+        status, value = result
+        self.send_response(status)
+        if status == 302:
+            self.send_header("Location", value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        data = value.encode("utf-8", "replace")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        return BytesIO(data)
+
+
+def serve(root, port, browse=False):
     from functools import partial
     if not (root/"summary.json").is_file() or not (root/"site"/"index.html").is_file():
         raise ValueError("Incomplete build; refuse to serve")
-    with ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(root/"site"))) as server:
+    handler = partial(Handler, directory=str(root/"site"))
+    if browse:
+        manifest = json.loads((root/"manifest.json").read_text())
+        directory = ArchiveDirectory(manifest["records"])
+        handler = partial(BrowseHandler, directory=str(root/"site"), archive_directory=directory)
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Private preview: http://127.0.0.1:{port}/", flush=True)
         server.serve_forever()
 
@@ -481,6 +648,7 @@ def main():
     p.add_argument("output", type=Path); p.add_argument("--sha256"); p.add_argument("--additional-sha256")
     p = sub.add_parser("serve")
     p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--browse", action="store_true", help="read-only historical directory and entry aliases")
     args = parser.parse_args()
     if args.command == "build":
         build(args.source, args.output, args.sha256)
@@ -488,7 +656,7 @@ def main():
         build(args.source, args.output, args.sha256, additional=args.additional,
               additional_expected=args.additional_sha256)
     else:
-        serve(args.output.resolve(), args.port)
+        serve(args.output.resolve(), args.port, args.browse)
 
 if __name__ == "__main__":
     main()
