@@ -293,3 +293,31 @@ CI for this addition is pending at authoring.
 identity across reorder and append. No ResourceWarning observed in
 retrieved logs. Synthetic identity acceptance only; transaction restart,
 production archive append and native replay parity remain open.
+
+## Resumable metadata staging prototype (14th December 2026)
+
+The separate stage.sqlite3 namespace uses GCS1/protocol 1, the existing
+v1 metadata tables, and a singleton transaction checkpoint binding the
+independent manifest and summary SHA-256, manifest size and expected
+counts. Exclusive creation and explicit resume are distinct operations.
+Each transaction commits rows with its processed-entry checkpoint;
+DELETE rollback journal and FULL synchronous mode are used. Batches
+are limited to 1,000 rows and 16 MiB canonical raw row data, not physical
+journal allocation or process memory. Restart streams from the start,
+compares every committed typed projection and verifies prefix counts
+before inserting new rows. No unverified byte-offset seek or reinsertion.
+At EOF the stage checks counts, layout, source/reference invariants,
+SQLite integrity, foreign keys and both input hashes. Completed stages
+can be reverified. A stage is never a published catalogue: no complete.json
+or catalogue.sqlite3 is created. Final independent readback, publication,
+physical quota and archive integration remain separate milestones.
+
+The synthetic test exits the worker before and after its second batch
+commit, resumes and compares all catalogue tables with a clean stage;
+it also exercises explicit resume, tampered prefix rejection, wrong pins,
+repeat completion and unchanged inputs. This tests process interruption,
+not physical power loss or hostile/multi-writer filesystem operation.
+Single trusted quiescent operator only. No N100 or real archive changes.
+Implementation 98c74ae891a4025f0b13e2f04d67623222ddff4d; targeted
+[CI 49280606876](https://github.com/NixMcRetro/GeoCities/actions/runs/49280606876)
+was in progress at documentation authoring; acceptance requires logs.
