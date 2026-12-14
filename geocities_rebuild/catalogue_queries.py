@@ -2117,10 +2117,10 @@ def _publication_snapshot(directory, *, sync=False):
                 pending.append(item)
                 entries.append(dict(path=rel,kind="directory"))
             elif stat.S_ISREG(mode):
-                if rel in ("publication.json", ".publication.incoming"):
-                    continue
                 if item.stat().st_nlink != 1:
                     raise ValueError("Publication hardlink not allowed")
+                if rel in ("publication.json", ".publication.incoming"):
+                    continue
                 size = item.stat().st_size
                 total += size
                 if total > MAX_PUBLICATION_BYTES:
@@ -2172,6 +2172,12 @@ def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha
         raise ValueError("Unexpected publication root entry")
     if any(p.is_symlink() or not p.is_dir() for p in (reconstruction,catalogue,inventory)):
         raise ValueError("Invalid publication component")
+    for component, expected in (
+            (reconstruction, {"manifest.json","summary.json","payloads","site"}),
+            (catalogue, {"catalogue.sqlite3","complete.json"}),
+            (inventory, {"inventory.json"})):
+        if {p.name for p in component.iterdir()} != expected:
+            raise ValueError("Unexpected publication component membership")
     if file_digest(reconstruction/"summary.json")!=binding["summary_sha256"]:
         raise ValueError("Publication summary pin mismatch")
     verify_presentation_inventory(reconstruction,catalogue,inventory,
@@ -2228,12 +2234,23 @@ def seal_publication_stage(stage, **pins):
     incoming=root/".publication.incoming"
     if marker.exists() or marker.is_symlink() or incoming.exists() or incoming.is_symlink():
         raise FileExistsError("Publication receipt already exists")
+    data, count = _capture_publication_receipt(root, **pins)
+    return _write_publication_receipt(root, data, count)
+
+
+def _capture_publication_receipt(root, **pins):
     entries=_publication_snapshot(root,sync=True)
     binding=_publication_binding(root,**pins)
     receipt=dict(protocol=1,kind="synthetic-publication",binding=binding,entries=entries)
     data=(packed(receipt)+"\n").encode("ascii")
     if len(data)>MAX_PUBLICATION_SEAL:
         raise CandidateLimit("Publication seal budget exceeded")
+    return data,len(entries)
+
+
+def _write_publication_receipt(root,data,count):
+    import os
+    incoming,marker=root/".publication.incoming",root/"publication.json"
     with incoming.open("xb") as f:
         f.write(data)
         f.flush()
@@ -2241,7 +2258,47 @@ def seal_publication_stage(stage, **pins):
     os.rename(incoming,marker)
     _sync_directory(root)
     _sync_directory(root.parent)
-    return dict(publication_sha256=sha256(data).hexdigest(),entries=len(entries))
+    return dict(publication_sha256=sha256(data).hexdigest(),entries=count)
+
+
+def recover_publication_seal(stage, *, expected_publication_sha256=None, **pins):
+    """Explicit recovery of an interrupted receipt write, not a partial build.
+
+    Recompute the receipt from independently pinned completed components.
+    If a previous independent receipt pin is available it must also match.
+    Without it, this is a fresh capture of trusted quiescent components,
+    not authentication of an unknown earlier snapshot. Never overwrite a
+    completed but inconsistent receipt. Only discard the reserved incoming
+    file after successful validation; never remove reconstruction data.
+    """
+    import os
+    root=Path(stage)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid publication stage")
+    marker,incoming=root/"publication.json",root/".publication.incoming"
+    for path in (marker,incoming):
+        if path.is_symlink() or (path.exists() and (
+                not path.is_file() or path.stat().st_nlink!=1
+                or path.stat().st_size>MAX_PUBLICATION_SEAL)):
+            raise ValueError("Invalid publication receipt recovery file")
+    if marker.exists() and incoming.exists():
+        raise ValueError("Ambiguous receipt recovery state")
+    data,count=_capture_publication_receipt(root,**pins)
+    digest=sha256(data).hexdigest()
+    if expected_publication_sha256 is not None and digest!=pin(expected_publication_sha256):
+        raise ValueError("Recovered publication seal mismatch")
+    if marker.exists():
+        with marker.open("rb") as f:
+            if f.read(MAX_PUBLICATION_SEAL+1)!=data:
+                raise ValueError("Existing publication receipt mismatch")
+            os.fsync(f.fileno())
+        _sync_directory(root)
+        _sync_directory(root.parent)
+        return dict(publication_sha256=digest,entries=count)
+    if incoming.exists():
+        incoming.unlink()
+        _sync_directory(root)
+    return _write_publication_receipt(root,data,count)
 
 
 def verify_publication_stage(stage, *, expected_publication_sha256, **pins):

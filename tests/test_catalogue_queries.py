@@ -1424,3 +1424,93 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=True))
             self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),opts["expanded_catalogue_sha256"])
             self.assertEqual(file_digest(base/"expanded"/"manifest.json"),opts["expanded_manifest_sha256"])
+
+
+    def test_publication_receipt_recovery_fault_boundaries(self):
+        import os
+        import shutil
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, seal_publication_stage,
+            recover_publication_seal, verify_publication_stage, publish_sealed_stage)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<a href="new.html">new</a>')],
+                [("new.html",b"<p>new</p>")]])
+            stage=base/"stage";stage.mkdir()
+            shutil.copytree(base/"expanded",stage/"reconstruction")
+            shutil.copytree(cat2,stage/"catalogue")
+            rec=stage/"reconstruction"
+            binding=dict(expected_manifest_sha256=opts["expanded_manifest_sha256"],
+                         expected_catalogue_sha256=opts["expanded_catalogue_sha256"])
+            inv=seal_presentation_inventory(rec,stage/"catalogue",stage/"inventory",**binding)
+            pins=dict(binding,expected_summary_sha256=file_digest(rec/"summary.json"),
+                      expected_inventory_sha256=inv["inventory_sha256"])
+            marker=stage/"publication.json"
+            incoming=stage/".publication.incoming"
+            # A process terminated before rename may leave a complete or
+            # partial incoming receipt. It is not an acceptance marker.
+            with patch("os.rename",side_effect=OSError("receipt rename interrupted")):
+                with self.assertRaises(OSError):
+                    seal_publication_stage(stage,**pins)
+            self.assertTrue(incoming.is_file())
+            self.assertFalse(marker.exists())
+            incoming.write_bytes(b'{"partial":')
+            with self.assertRaisesRegex(ValueError,"Incomplete"):
+                verify_publication_stage(stage,expected_publication_sha256="f"*64,**pins)
+            with self.assertRaisesRegex(ValueError,"seal mismatch"):
+                recover_publication_seal(stage,expected_publication_sha256="f"*64,**pins)
+            self.assertEqual(incoming.read_bytes(),b'{"partial":')
+            # Recovery validates before removing anything.
+            summary=rec/"summary.json"
+            original=summary.read_bytes();summary.write_bytes(original+b"x")
+            with self.assertRaisesRegex(ValueError,"summary pin"):
+                recover_publication_seal(stage,**pins)
+            self.assertTrue(incoming.exists())
+            summary.write_bytes(original)
+            extra=rec/"unexpected";extra.write_bytes(b"x")
+            with self.assertRaisesRegex(ValueError,"component membership"):
+                recover_publication_seal(stage,**pins)
+            extra.unlink()
+            receipt=recover_publication_seal(stage,**pins)
+            args=dict(pins,expected_publication_sha256=receipt["publication_sha256"])
+            self.assertFalse(incoming.exists())
+            self.assertEqual(verify_publication_stage(stage,**args),receipt)
+            self.assertEqual(recover_publication_seal(stage,**args),receipt)
+            saved=marker.read_bytes()
+            marker.write_bytes(saved+b"x")
+            with self.assertRaisesRegex(ValueError,"Existing publication receipt mismatch"):
+                recover_publication_seal(stage,**pins)
+            self.assertEqual(marker.read_bytes(),saved+b"x")
+            marker.write_bytes(saved)
+            incoming.write_bytes(b"partial")
+            with self.assertRaisesRegex(ValueError,"Ambiguous"):
+                recover_publication_seal(stage,**pins)
+            incoming.unlink()
+            marker.unlink()
+            incoming.symlink_to(summary)
+            with self.assertRaisesRegex(ValueError,"Invalid publication receipt recovery"):
+                recover_publication_seal(stage,**pins)
+            incoming.unlink()
+            os.link(summary,incoming)
+            with self.assertRaisesRegex(ValueError,"Invalid publication receipt recovery"):
+                recover_publication_seal(stage,**pins)
+            incoming.unlink()
+            # Crash after receipt rename but before the final directory
+            # synchronisation. Use the actual rename and fail only afterwards.
+            from geocities_rebuild import catalogue_queries as module
+            sync=module._sync_directory
+            def interrupted_sync(path):
+                if marker.exists():
+                    raise OSError("receipt directory sync interrupted")
+                sync(path)
+            with patch.object(module,"_sync_directory",side_effect=interrupted_sync):
+                with self.assertRaisesRegex(OSError,"receipt directory sync"):
+                    seal_publication_stage(stage,**pins)
+            self.assertTrue(marker.exists())
+            self.assertFalse(incoming.exists())
+            self.assertEqual(recover_publication_seal(stage,**args),receipt)
+            dest=base/"published"
+            self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=False))
+            self.assertEqual(verify_publication_stage(dest,**args),receipt)
