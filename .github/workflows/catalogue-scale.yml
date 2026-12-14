@@ -30,6 +30,6 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run large streaming catalogue fixture
         run: python3 -m unittest discover -s tests -p 'test_catalogue_scale.py' -v

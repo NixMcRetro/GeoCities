@@ -38,7 +38,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile reconstruction pilot and tests
         run: python3 -m py_compile geocities_rebuild/international_pilot.py tests/test_international_pilot.py
       - name: Run targeted reconstruction tests
