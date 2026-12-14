@@ -60,6 +60,22 @@ A cross-archive link does not establish historical capture-time coherence.
 The first real combined run is pending operator execution. Use the existing
 private `serve` command to view the new output; do not expose it publicly.
 
+## CI and Development
+
+Routine Markdown-only edits skip CI. Changes confined to
+`geocities_rebuild/international_pilot.py` and its matching test module run
+the fast Ubuntu 26.04 regression workflow, without the specialist decoder
+dependencies or independent 7-Zip fixture generator. All other non-Markdown
+changes trigger the full compatibility workflow; workflow changes also
+exercise the fast path. Mixed changes cannot opt out of the full suite by
+including pilot or Markdown changes. The full suite also runs weekly and
+can be dispatched manually before major milestones.
+
+Each workflow cancels superseded push/PR runs independently; a docs or
+pilot-only commit cannot cancel an outstanding full-suite run. All existing
+tests remain in the repository. These routing rules are specific to the
+current self-contained pilot; reassess the allowlist if its dependencies grow.
+
 ## Deferred Work
 
 Validate URL resolution and improve host/site navigation; distinguish archive-injected

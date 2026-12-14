@@ -1,14 +1,29 @@
 name: Ubuntu 26.04 compatibility
 
+# Full suite for all non-documentation changes outside the isolated TAR pilot.
+# A separate fast workflow covers that exact allowlist.
 on:
   push:
-    branches:
-      - develop-ubuntu-2604
-      - main
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'geocities_rebuild/international_pilot.py'
+      - 'tests/test_international_pilot.py'
   pull_request:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'geocities_rebuild/international_pilot.py'
+      - 'tests/test_international_pilot.py'
+  schedule:
+    - cron: '23 18 * * 0'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

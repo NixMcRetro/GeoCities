@@ -1,0 +1,45 @@
+name: GeoCities reconstruction - fast
+
+# Only the self-contained standard-library TAR pilot is on the fast path.
+# Shared modules, other tests, or workflows also trigger the full suite.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'geocities_rebuild/international_pilot.py'
+      - 'tests/test_international_pilot.py'
+      - '.github/workflows/reconstruction-fast.yml'
+      - '.github/workflows/compatibility.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'geocities_rebuild/international_pilot.py'
+      - 'tests/test_international_pilot.py'
+      - '.github/workflows/reconstruction-fast.yml'
+      - '.github/workflows/compatibility.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  pilot:
+    name: Ubuntu 26.04 TAR pilot regression
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.04
+    timeout-minutes: 10
+    steps:
+      - name: Install minimal standard-library runtime
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Compile reconstruction pilot and tests
+        run: python3 -m py_compile geocities_rebuild/international_pilot.py tests/test_international_pilot.py
+      - name: Run targeted reconstruction tests
+        run: python3 -m unittest discover -s tests -p 'test_international_pilot.py' -v
