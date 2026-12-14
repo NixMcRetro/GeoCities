@@ -1147,3 +1147,142 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
     write("missing.html",page("Missing resources",report+"</ol>").encode("utf-8","replace"))
     return dict(operations=dict(operations),missing=missing,source_affine=affine,
                 resolution_counts=dict(counts),input_bytes=total_input,output_bytes=total_output)
+
+
+# Separate, bounded fixity inventory of a trusted, completed presentation.
+MAX_PRESENTATION_FILES = 10002
+MAX_PRESENTATION_INVENTORY = 4 * 1024**2
+MAX_PRESENTATION_MANIFEST = 128 * 1024**2
+
+
+def _presentation_snapshot(reconstruction, catalogue_directory, *,
+                           expected_manifest_sha256, expected_catalogue_sha256):
+    """Read actual site bytes, independently of the renderer/dependency stream.
+
+    Trusted quiescent directories only; no payload access or semantic proof of
+    initial derived bytes. Reject symlinks, extras and unexpected topology.
+    """
+    from os import scandir
+    manifest_pin = pin(expected_manifest_sha256)
+    catalogue_pin = pin(expected_catalogue_sha256)
+    root = Path(reconstruction).resolve()
+    manifest = root / "manifest.json"
+    site = root / "site"
+    if (manifest.is_symlink() or not manifest.is_file()
+            or manifest.stat().st_size > MAX_PRESENTATION_MANIFEST
+            or file_digest(manifest) != manifest_pin):
+        raise ValueError("Presentation manifest fixity or budget mismatch")
+    if site.is_symlink() or not site.is_dir():
+        raise ValueError("Invalid presentation site directory")
+    files = {"index.html": (None, None, None), "missing.html": (None, None, None)}
+    text_count = 0
+    with CatalogueQueries(catalogue_directory,
+                          expected_manifest_sha256=manifest_pin,
+                          expected_database_sha256=catalogue_pin) as catalogue:
+        for (raw,) in catalogue.db.execute(
+                "SELECT raw FROM occurrences WHERE presentation IS NOT NULL ORDER BY id"):
+            if len(files) >= MAX_PRESENTATION_FILES:
+                raise CandidateLimit("Presentation file count budget exceeded")
+            row = json.loads(raw)
+            name = row["presentation"]
+            if name != f'r/{row["id"]}/{kind(bytes.fromhex(row["path_hex"]))}' or name in files:
+                raise ValueError("Noncanonical or duplicate presentation path")
+            identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
+            is_text = name.endswith(("/page.html", "/style.css"))
+            text_count += int(is_text)
+            if text_count > MAX_DEPENDENCY_SOURCES:
+                raise CandidateLimit("Presentation text source budget exceeded")
+            files[name] = (identity, None if is_text else pin(row["sha256"]),
+                           None if is_text else natural(row["size"]))
+    dirs = {parent.as_posix() for name in files for parent in Path(name).parents
+            if parent != Path(".")}
+    seen_files, seen_dirs = set(), set()
+    pending = [("", site)]
+    while pending:
+        prefix, directory = pending.pop()
+        with scandir(directory) as entries:
+            for entry in entries:
+                name = prefix + entry.name
+                if entry.is_symlink():
+                    raise ValueError("Symlink in presentation site")
+                if entry.is_dir(follow_symlinks=False) and name in dirs:
+                    seen_dirs.add(name)
+                    pending.append((name + "/", Path(entry.path)))
+                elif entry.is_file(follow_symlinks=False) and name in files:
+                    seen_files.add(name)
+                else:
+                    raise ValueError("Unexpected presentation site entry")
+    if seen_files != set(files) or seen_dirs != dirs:
+        raise ValueError("Presentation site membership mismatch")
+    total = 0
+    rows = []
+    for name, (identity, digest, size) in sorted(files.items()):
+        path = site / name
+        # The topology scan above and these checks assume no concurrent mutation.
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Invalid presentation file")
+        with path.open("rb") as stream:
+            data = stream.read(min(MAX_REGEN_DOCUMENT, MAX_REGEN_BYTES - total) + 1)
+        total += len(data)
+        if len(data) > MAX_REGEN_DOCUMENT or total > MAX_REGEN_BYTES:
+            raise CandidateLimit("Presentation byte budget exceeded")
+        actual = sha256(data).hexdigest()
+        if digest is not None and (actual != digest or len(data) != size):
+            raise ValueError("Presentation asset fixity mismatch")
+        rows.append(dict(path=name, identity=identity, bytes=len(data), sha256=actual))
+    if file_digest(manifest) != manifest_pin:
+        raise ValueError("Presentation manifest changed during capture")
+    return dict(protocol=1, manifest_sha256=manifest_pin, catalogue_sha256=catalogue_pin,
+                total_bytes=total, files=rows)
+
+
+def seal_presentation_inventory(reconstruction, catalogue_directory, output, *,
+                                expected_manifest_sha256, expected_catalogue_sha256):
+    """Create a new inventory only; retain its returned SHA-256 independently."""
+    root, catalogue, output = (Path(p).resolve() for p in
+                               (reconstruction, catalogue_directory, output))
+    if any(output == p or output in p.parents or p in output.parents
+           for p in (root, catalogue)):
+        raise ValueError("Presentation inventory output must be separate")
+    if output.exists():
+        raise FileExistsError(output)
+    snapshot = _presentation_snapshot(root, catalogue,
+                    expected_manifest_sha256=expected_manifest_sha256,
+                    expected_catalogue_sha256=expected_catalogue_sha256)
+    data = (packed(snapshot) + "\n").encode("ascii")
+    if len(data) > MAX_PRESENTATION_INVENTORY:
+        raise CandidateLimit("Presentation inventory byte budget exceeded")
+    output.mkdir(mode=0o700)
+    inventory = output / "inventory.json"
+    with inventory.open("xb") as stream:
+        stream.write(data)
+    inventory.chmod(0o400)
+    return dict(inventory_sha256=sha256(data).hexdigest(),
+                files=len(snapshot["files"]), total_bytes=snapshot["total_bytes"])
+
+
+def verify_presentation_inventory(reconstruction, catalogue_directory, inventory_directory, *,
+                                  expected_manifest_sha256, expected_catalogue_sha256,
+                                  expected_inventory_sha256):
+    """Verify independent seal AND current site; return renderer text pins.
+
+    A digest alone does not authenticate initially generated text or prove
+    parser coverage. No publication, recovery, native or concurrent safety
+    claim; a failed or partial inventory has no independent acceptance pin.
+    """
+    expected = pin(expected_inventory_sha256)
+    directory = Path(inventory_directory)
+    inventory = directory / "inventory.json"
+    if directory.is_symlink() or inventory.is_symlink() or not inventory.is_file():
+        raise ValueError("Invalid presentation inventory")
+    with inventory.open("rb") as stream:
+        data = stream.read(MAX_PRESENTATION_INVENTORY + 1)
+    if len(data) > MAX_PRESENTATION_INVENTORY or sha256(data).hexdigest() != expected:
+        raise ValueError("Presentation inventory seal mismatch")
+    snapshot = _presentation_snapshot(reconstruction, catalogue_directory,
+                    expected_manifest_sha256=expected_manifest_sha256,
+                    expected_catalogue_sha256=expected_catalogue_sha256)
+    if (packed(snapshot) + "\n").encode("ascii") != data:
+        raise ValueError("Presentation inventory content mismatch")
+    return {row["identity"]: row["sha256"] for row in snapshot["files"]
+            if row["path"].endswith(("/page.html", "/style.css")) and row["identity"] is not None}

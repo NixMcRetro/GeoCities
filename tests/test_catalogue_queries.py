@@ -880,3 +880,96 @@ class CatalogueQueriesTest(unittest.TestCase):
                     self.assertEqual(retained_reads, [])
                 self.assertNotIn("index.html", emitted)
                 self.assertNotIn("missing.html", emitted)
+
+
+    def test_independent_presentation_inventory_seal_and_reopen(self):
+        from hashlib import sha256
+        from geocities_rebuild.catalogue import file_digest, packed
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, verify_presentation_inventory)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            entries = [[("index.html", b'<link href="main.css" rel="stylesheet">'),
+                        ("main.css", b'p {background:url(logo.gif)}'),
+                        ("logo.gif", b"asset"),
+                        ("clean.html", b"<p>clean</p>")],
+                       [("new.html", b"<p>new</p>")]]
+            (cat1, cat2, dep, opts, pins, payload, retained,
+             reads, retained_reads) = self._extended_regeneration_fixture(base, entries)
+            root = base / "old"
+            out = base / "inventory"
+            verification = dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                                expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            receipt = seal_presentation_inventory(root, cat1, out, **verification)
+            self.assertEqual(receipt["files"], 6)
+            self.assertEqual(receipt["total_bytes"], sum(
+                p.stat().st_size for p in (root / "site").rglob("*") if p.is_file()))
+            args = dict(verification, expected_inventory_sha256=receipt["inventory_sha256"])
+            self.assertEqual(verify_presentation_inventory(root, cat1, out, **args), pins)
+            # Two independent captures are deterministic; no dependency events
+            # or caller pins are needed to build the inventory.
+            self.assertEqual(seal_presentation_inventory(root, cat1, base / "again",
+                                                         **verification), receipt)
+            with SelectivePlan(cat1, cat2, dep, **opts) as plan:
+                generated = {}
+                regenerate_site(plan, payload, retained, generated.__setitem__,
+                    retained_text_pins=verify_presentation_inventory(root, cat1, out, **args))
+            oracle = base / "expanded" / "site"
+            self.assertEqual(generated, {p.relative_to(oracle).as_posix(): p.read_bytes()
+                                        for p in oracle.rglob("*") if p.is_file()})
+            with self.assertRaises(FileExistsError):
+                seal_presentation_inventory(root, cat1, out, **verification)
+            with self.assertRaises(ValueError):
+                seal_presentation_inventory(root, cat1, root / "inside", **verification)
+            for key in args:
+                with self.subTest(pin=key), self.assertRaises(ValueError):
+                    verify_presentation_inventory(root, cat1, out, **dict(args, **{key: "f"*64}))
+            for rel in ("r/0/page.html", "r/1/style.css", "r/2/asset.gif", "missing.html", "index.html"):
+                target = root / "site" / rel
+                original = target.read_bytes()
+                target.write_bytes(original + b"x")
+                with self.subTest(tamper=rel), self.assertRaises(ValueError):
+                    verify_presentation_inventory(root, cat1, out, **args)
+                target.write_bytes(original)
+            target = root / "site" / "r/3/page.html"
+            original = target.read_bytes()
+            target.unlink()
+            with self.assertRaisesRegex(ValueError, "membership"):
+                verify_presentation_inventory(root, cat1, out, **args)
+            target.symlink_to(root / "site" / "index.html")
+            with self.assertRaisesRegex(ValueError, "Symlink"):
+                verify_presentation_inventory(root, cat1, out, **args)
+            target.unlink()
+            target.write_bytes(original)
+            extra = root / "site" / "extra"
+            extra.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected"):
+                verify_presentation_inventory(root, cat1, out, **args)
+            extra.rmdir()
+            inv = out / "inventory.json"
+            saved = inv.read_bytes()
+            inv.chmod(0o600)
+            inv.write_bytes(saved + b" ")
+            with self.assertRaisesRegex(ValueError, "seal mismatch"):
+                verify_presentation_inventory(root, cat1, out, **args)
+            # Even an independently repinned malformed inventory cannot pass
+            # exact canonical reconstruction comparison.
+            changed = json.loads(saved)
+            changed["files"].pop()
+            forged = (packed(changed) + "\n").encode("ascii")
+            inv.write_bytes(forged)
+            with self.assertRaisesRegex(ValueError, "content mismatch"):
+                verify_presentation_inventory(root, cat1, out, **dict(args,
+                    expected_inventory_sha256=sha256(forged).hexdigest()))
+            inv.write_bytes(saved)
+            for constant in ("MAX_PRESENTATION_FILES", "MAX_PRESENTATION_INVENTORY",
+                             "MAX_REGEN_DOCUMENT", "MAX_REGEN_BYTES"):
+                failed = base / constant
+                with patch("geocities_rebuild.catalogue_queries." + constant, 1):
+                    with self.assertRaises(CandidateLimit):
+                        seal_presentation_inventory(root, cat1, failed, **verification)
+                self.assertFalse(failed.exists())
+            self.assertEqual(verify_presentation_inventory(root, cat1, out, **args), pins)
+            self.assertEqual(file_digest(root / "manifest.json"), opts["old_manifest_sha256"])
+            self.assertEqual(file_digest(cat1 / "catalogue.sqlite3"), opts["old_catalogue_sha256"])
