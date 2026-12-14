@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from geocities_rebuild.catalogue import build_catalogue
+from geocities_rebuild.catalogue import (build_catalogue, occurrence_identity,
+                                        parse_occurrence_identity)
 from geocities_rebuild.catalogue_queries import CatalogueQueries, CandidateLimit
 from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
@@ -238,3 +239,85 @@ class CatalogueQueriesTest(unittest.TestCase):
                         0, '<img src="../2/asset.gif"><img src="../2/asset.gif">'),
                         directory.rewrite_presentation(m["records"][0],
                         '<img src="../2/asset.gif"><img src="../2/asset.gif">'))
+
+    def test_stable_source_member_identity_across_reorder_and_append(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base/"input"
+            fixture(root, 5, 5)
+            path = root/"manifest.json"
+            m = json.loads(path.read_text())
+            m["archives"].append({"sha256": "c"*64})
+            for i, row in enumerate(m["records"]):
+                raw_path = b"/same.gif" if i < 3 else b"/other.gif"
+                row.update(path_hex=raw_path.hex(), presentation=f"r/{i}/asset.gif")
+                if i == 1:
+                    row.update(archive_sha256="c"*64, member_ordinal=0)
+                if i == 4:
+                    for field in ("host", "path_hex", "presentation", "sha256", "size"):
+                        row.pop(field)
+            for item in m["missing"]:
+                item["source_archive_sha256"] = m["records"][item["source_id"]]["archive_sha256"]
+            # The unindexed member cannot be a missing-reference source.
+            m["missing"] = m["missing"][:4]
+            summary = json.loads((root/"summary.json").read_text())
+            summary.update(archive_count=2, missing_references=4)
+            path.write_text(json.dumps(m))
+            (root/"summary.json").write_text(json.dumps(summary))
+            out = base/"first"
+            build_catalogue(root, out)
+            def identity(row):
+                return occurrence_identity(row["archive_sha256"], row["member_ordinal"])
+            tokens = [identity(r) for r in m["records"]]
+            with CatalogueQueries(out) as q:
+                self.assertEqual(q.source_member(tokens[4]), m["records"][4])
+                self.assertIsNone(q.occurrence(4))
+                self.assertEqual([identity(r) for r in q.stable_version_page(tokens[0])],
+                                 [tokens[0], tokens[2], tokens[1]])
+                first = q.stable_version_page(tokens[0], limit=1)
+                cursor = identity(first[-1])
+                replay = ArchiveDirectory.replay_link(first[0])
+                for bad in (tokens[3], tokens[4], "f"*64 + ":0"):
+                    with self.assertRaises(ValueError):
+                        q.stable_version_page(tokens[0], after=bad)
+                self.assertIsNone(q.source_member("f"*64 + ":0"))
+            # Independent rebuilt synthetic snapshot: reorder all old members,
+            # append another same-payload occurrence and remap local references.
+            old = m["records"]
+            order = [4, 2, 1, 0, 3]
+            remap = {old_id: new_id for new_id, old_id in enumerate(order)}
+            m["records"] = [dict(old[i], id=j) for j, i in enumerate(order)]
+            for row in m["records"]:
+                if row.get("host") is not None:
+                    row["presentation"] = f'r/{row["id"]}/asset.gif'
+            m["archives"].append({"sha256": "d"*64})
+            extra = dict(old[0], id=5, archive_sha256="d"*64,
+                         member_ordinal=0, presentation="r/5/asset.gif")
+            m["records"].append(extra)
+            for item in m["missing"]:
+                item["source_id"] = remap[item["source_id"]]
+            m["archives"].reverse()
+            summary.update(archive_count=3, entries=6)
+            root2 = base/"input2"
+            root2.mkdir()
+            (root2/"manifest.json").write_text(json.dumps(m))
+            (root2/"summary.json").write_text(json.dumps(summary))
+            out2 = base/"second"
+            build_catalogue(root2, out2)
+            with CatalogueQueries(out2) as q:
+                for i, token in enumerate(tokens):
+                    self.assertEqual(q.source_member(token)["id"], remap[i])
+                self.assertEqual(q.replay_row(replay)["id"], remap[0])
+                self.assertEqual([identity(r) for r in q.stable_version_page(
+                    tokens[0], after=cursor)], [tokens[2], tokens[1], identity(extra)])
+                self.assertEqual(len({r["sha256"] for r in q.stable_version_page(tokens[0])}), 1)
+                self.assertEqual(len(q.stable_version_page(tokens[0])), 4)
+            self.assertEqual(parse_occurrence_identity("a"*64 + ":9223372036854775807"),
+                             ("a"*64, 2**63-1))
+            for bad in (None, True, "A"*64 + ":0", "a"*64 + ":00",
+                        "a"*64 + ":-1", "a"*64 + ":9223372036854775808",
+                        "a"*64 + ":0\n", "a"*64 + ":1.0"):
+                with self.assertRaises(ValueError):
+                    parse_occurrence_identity(bad)
+            with self.assertRaises(ValueError):
+                occurrence_identity("a"*64, True)

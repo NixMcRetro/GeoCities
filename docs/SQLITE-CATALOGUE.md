@@ -257,3 +257,33 @@ marker keys and marker downgrade were rejected. No ResourceWarning in
 retrieved test logs. A follow-up extends the existing large synthetic
 fixture with sealed reopen and legacy verification timings; full and
 scale CI results must be checked separately. No native measurement yet.
+
+Scale [CI 49278276607](https://github.com/NixMcRetro/GeoCities/actions/runs/49278276607)
+and full [CI 49278276511](https://github.com/NixMcRetro/GeoCities/actions/runs/49278276511)
+passed at d9ca883c06787d13d7461840564563e23cc96350. The dedicated scale
+run took 64 s; full workflow 265 s, 362 tests in 238.972 s (360 passed,
+2 skipped). Both generated identical 519,180,288-byte sealed databases
+with SHA-256 5aa51ebf87c846059dea0d0825b57b810a05b778efffa042c3881732721f96db.
+Dedicated scale measurements: 120,000 occurrences, 800,000 missing,
+11.4245 s import/index, 14.3506 s complete import, 0.3414 s sealed
+reopen/lookup, 9.0547 s legacy verification, 40,996 KiB peak RSS; all
+five query plans indexed. Full-run equivalents 14.0459, 16.9381,
+0.3434, 9.0564 s and 47,644 KiB (process peak, not isolated reopen RAM).
+Hosted synthetic results, not native hardware estimates.
+
+## Stable source-member identity (14th December 2026)
+
+Canonical token is the exact lowercase archive SHA-256, colon, and
+canonical decimal member ordinal (0 through signed SQLite 64-bit max).
+It uses the existing unique (archive, ordinal) key, not payload digest,
+URL, presentation name, or manifest-local integer ID. The established
+source member numbering convention must remain fixed. Non-indexed
+members retain identities too. Replay paths preserve the same source
+identity, and stable exact-version cursors validate the source member
+against the same exact host/raw key. Reorder/append may change local IDs;
+identities remain stable. Cursors do not guarantee an unchanged snapshot:
+new versions sorting before an old cursor require a fresh scan. No schema
+migration, ingestion checkpoint, production append or archive access yet.
+Synthetic rebuild/reorder/append fixture verifies stable tokens and replay
+paths, remapped local IDs, equal-payload duplicates and malformed cursors.
+CI for this addition is pending at authoring.

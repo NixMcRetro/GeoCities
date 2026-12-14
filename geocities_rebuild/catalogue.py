@@ -177,6 +177,25 @@ def natural(value):
     return value
 
 
+def occurrence_identity(archive, ordinal):
+    """Stable source-member token, independent of manifest-local row IDs.
+
+    The archive pin denotes exact source bytes and the ordinal uses the
+    established source member numbering convention. Equal payload hashes
+    or historical URL keys never collapse distinct source members.
+    """
+    return pin(archive) + ":" + str(natural(ordinal))
+
+
+def parse_occurrence_identity(token):
+    if not isinstance(token, str):
+        raise ValueError("Expected source-member identity")
+    match = re.fullmatch(r"([0-9a-f]{64}):(0|[1-9][0-9]{0,18})", token)
+    if not match:
+        raise ValueError("Invalid source-member identity")
+    return match[1], natural(int(match[2]))
+
+
 def text_bytes(value):
     if not isinstance(value, str):
         raise ValueError("Expected string")

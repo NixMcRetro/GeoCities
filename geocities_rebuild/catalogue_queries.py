@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
                                   reference_candidates)
-from .catalogue import pin, natural, open_catalogue
+from .catalogue import (pin, natural, open_catalogue, occurrence_identity,
+                        parse_occurrence_identity)
 
 MAX_CANDIDATES = 10000
 MAX_PAGE = 100
@@ -111,6 +112,44 @@ class CatalogueQueries:
         return json.loads(row[0]) if row else None
 
 
+    def source_member(self, identity):
+        """Return any preserved source member, even without an indexed URL."""
+        archive, ordinal = parse_occurrence_identity(identity)
+        row = self.db.execute(
+            "SELECT raw FROM occurrences WHERE archive=? AND ordinal=?",
+            (archive, ordinal)).fetchone()
+        if row is None:
+            return None
+        value = json.loads(row[0])
+        if occurrence_identity(value["archive_sha256"],
+                               value["member_ordinal"]) != identity:
+            raise ValueError("Inconsistent source-member identity")
+        return value
+
+    def stable_version_page(self, identity, *, after=None, limit=50):
+        """Exact URL versions with source-member cursors independent of local IDs.
+
+        Cursors retain identity across append/reorder, but are not a snapshot
+        guarantee: new versions ordered before a cursor require a fresh scan.
+        """
+        bounded_page(-1, limit)
+        source = self.source_member(identity)
+        if source is None or source.get("host") is None:
+            raise ValueError("Unknown indexed source member")
+        key = source["host"], bytes.fromhex(source["path_hex"])
+        where, args = "host=? AND path=?", list(key)
+        if after is not None:
+            anchor = self.source_member(after)
+            if (anchor is None or anchor.get("host") != key[0] or
+                    bytes.fromhex(anchor["path_hex"]) != key[1]):
+                raise ValueError("Continuation belongs to a different exact key")
+            where += " AND (archive,ordinal)>(?,?)"
+            args.extend(parse_occurrence_identity(after))
+        rows = [json.loads(r[0]) for r in self.db.execute(
+            "SELECT raw FROM occurrences WHERE " + where +
+            " ORDER BY archive,ordinal LIMIT ?", (*args, limit))]
+        return rows
+
     def occurrence_page(self, *, archive=None, host=None, prefix=None,
                         after=-1, limit=50):
         """Exact host and raw directory prefix; no case folding or site inference."""
@@ -181,12 +220,9 @@ class CatalogueQueries:
         ordinal = int(match[2])
         if ordinal >= 2**63:
             return None
-        row = self.db.execute(
-            "SELECT raw FROM occurrences WHERE archive=? AND ordinal=? "
-            "AND host IS NOT NULL", (match[1], ordinal)).fetchone()
-        if row is None:
+        value = self.source_member(occurrence_identity(match[1], ordinal))
+        if value is None or value.get("host") is None:
             return None
-        value = json.loads(row[0])
         return value if ArchiveDirectory.replay_link(value) == request else None
 
 
