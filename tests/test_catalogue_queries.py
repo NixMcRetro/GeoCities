@@ -2307,3 +2307,54 @@ print(json.dumps(result, sort_keys=True), flush=True)
             cq.renew_dependency_store(base/"streamed",base/"final",base/"new-inv",base/"renewed",
                 **dict(pins,expected_inventory_sha256=sealed["inventory_sha256"]))
 
+    def test_streamed_directory_report_order_and_membership(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.international_pilot import page
+        from contextlib import closing
+        from collections import defaultdict
+        from html import escape
+        import re
+        import sqlite3
+        # Raw non-UTF8 site bytes, index preference, duplicate URL identity
+        # ties, Unicode ordering and skipped sources.
+        fixtures=[
+            ("b.example",b"/site/z.html","http://b.example/site/z.html",False,"page.html"),
+            ("a.example",b"/\xff/z.html","http://a.example/%FF/z.html",False,"page.html"),
+            ("a.example",b"/a/z.html","http://a.example/a/z.html",False,"page.html"),
+            ("a.example",b"/a/index.html","http://a.example/a/index.html",False,"page.html"),
+            ("a.example",b"/a/INDEX.HTM","http://a.example/a/INDEX.HTM?x",False,"page.html"),
+            ("a.example",b"/a/index.html","http://a.example/a/index.html",False,"page.html"),
+            ("a.example",b"/a/skip.html","http://a.example/a/skip.html",True,"page.html"),
+            ("a.example",b"/a/a.css","http://a.example/a/a.css",False,"style.css"),
+            ("a.example",b"/a/extra.html","http://a.example/a/é<&.html",False,"page.html"),
+            ("a.example",b"/alone.html","http://a.example/alone.html",False,"page.html"),
+        ]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE occurrences(id INTEGER PRIMARY KEY,host TEXT,path BLOB,presentation TEXT,raw TEXT)")
+            groups=defaultdict(list)
+            for oid,(host,path,url,skipped,name) in enumerate(fixtures):
+                presentation=f"r/{oid}/{name}"
+                row=dict(id=oid,url=url,host=host,path_hex=path.hex(),presentation=presentation)
+                if skipped:
+                    row["presentation_skipped"]="text size limit"
+                db.execute("INSERT INTO occurrences VALUES (?,?,?,?,?)",
+                           (oid,host,path,presentation,json.dumps(row)))
+                if not skipped and name=="page.html":
+                    groups[host,path.split(b"/")[1]].append(row)
+            count=sum(map(len,groups.values()))
+            body='<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
+            for (host,key),rows in sorted(groups.items()):
+                body+="<h2>"+escape(host+"/"+key.decode("utf-8","replace"))+"</h2><ul>"
+                for row in sorted(rows,key=lambda r:(not bool(re.search(r"/index\.html?(?:\?|$)",r["url"],re.I)),r["url"],r["id"])):
+                    body+='<li><a href="'+row["presentation"]+'">'+escape(row["url"])+"</a></li>"
+                body+="</ul>"
+            chunks=list(cq._directory_report_chunks(db,count))
+            self.assertEqual(b"".join(chunks),page("GeoCities private directory",body).encode("utf-8"))
+            self.assertGreater(len(chunks),count)
+            for wrong in (count-1,count+1):
+                with self.assertRaisesRegex(ValueError,"Directory page membership"):
+                    list(cq._directory_report_chunks(db,wrong))
+            db.execute("DELETE FROM occurrences")
+            self.assertEqual(b"".join(cq._directory_report_chunks(db,0)),
+                page("GeoCities private directory",body.split("<h2>")[0]).encode("utf-8"))
+

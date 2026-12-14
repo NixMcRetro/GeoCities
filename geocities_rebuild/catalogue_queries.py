@@ -1051,6 +1051,54 @@ def _missing_report_chunks(missing):
     yield b"</ol></body></html>"
 
 
+def _directory_report_chunks(db, expected_pages):
+    """Stream ordered directory entries from pinned occurrence metadata.
+
+    SQLite sorts compact projected keys, not full occurrence objects.
+    Raw site bytes and UTF-8 URL bytes preserve Python's legacy ordering;
+    the index-page priority uses exactly the legacy Unicode regex.
+    SQLite's internal sorting scratch is not a hard process-memory bound.
+    """
+    def site(path):
+        return path.split(b"/",2)[1]
+    def url(raw):
+        row=json.loads(raw)
+        return None if row.get("presentation_skipped") else row["url"].encode("utf-8","surrogatepass")
+    def priority(value):
+        if value is None:
+            return 1
+        return int(not bool(re.search(r"/index\.html?(?:\?|$)",value.decode("utf-8","surrogatepass"),re.I)))
+    db.create_function("_directory_site",1,site,deterministic=True)
+    db.create_function("_directory_url",1,url,deterministic=True)
+    db.create_function("_directory_priority",1,priority,deterministic=True)
+    yield (page("GeoCities private directory","")[:-len("</body></html>")] +
+        '<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>').encode("utf-8")
+    count=0
+    previous=None
+    with closing(db.execute(
+            "SELECT host,_directory_site(path) AS site,_directory_url(raw) AS url,id,presentation "
+            "FROM occurrences WHERE substr(presentation,-10)='/page.html' AND _directory_url(raw) IS NOT NULL "
+            "ORDER BY host,site,_directory_priority(_directory_url(raw)),url,id")) as rows:
+        for host,key,url_bytes,oid,presentation in rows:
+            count+=1
+            if count>expected_pages or count>MAX_DEPENDENCY_SOURCES:
+                raise ValueError("Directory page membership mismatch")
+            group=(host,key)
+            if group!=previous:
+                if previous is not None:
+                    yield b"</ul>"
+                yield ("<h2>"+escape(host+"/"+key.decode("utf-8","replace"))+"</h2><ul>").encode("utf-8")
+                previous=group
+            if presentation!=f"r/{oid}/page.html":
+                raise ValueError("Noncanonical directory presentation")
+            yield ('<li><a href="'+presentation+'">'+escape(url_bytes.decode("utf-8","surrogatepass"))+"</a></li>").encode("utf-8")
+    if count!=expected_pages:
+        raise ValueError("Directory page membership mismatch")
+    if previous is not None:
+        yield b"</ul>"
+    yield b"</body></html>"
+
+
 def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pins=None,
                     _audit_rows=None, _emit_chunks=None):
     """Synthetic-only selective renderer, using callbacks rather than paths.
@@ -1081,7 +1129,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
     pending = iter(groupby(plan.retained_projection(),key=lambda r:r["source_identity"]))
     current = next(pending,None)
     missing, affine = ([],[]) if _audit_rows is None else _audit_rows
-    sites = defaultdict(list)
+    directory_pages=0
     counts, operations = Counter(), Counter()
     total_input = total_output = reference_count = 0
 
@@ -1179,7 +1227,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
         if old and coverage[0]!="parser-complete":
             raise ValueError("Unexpected skipped source coverage")
         if not css:
-            sites[row["host"],bytes.fromhex(row["path_hex"]).split(b"/")[1]].append(row)
+            directory_pages+=1
         dirty=not old or any(r["requires_render"] for r in projected)
         if not dirty:
             for item in projected:
@@ -1246,26 +1294,22 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
         operations["regenerated_text" if old else "new_text"]+=1
     if current is not None:
         raise ValueError("Unconsumed retained projection")
-    body='<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
-    for (host,key),rows in sorted(sites.items()):
-        body+="<h2>"+escape(host+"/"+key.decode("utf-8","replace"))+"</h2><ul>"
-        for row in sorted(rows,key=lambda r:(not bool(re.search(r"/index\.html?(?:\?|$)",r["url"],re.I)),r["url"],r["id"])):
-            body+='<li><a href="'+row["presentation"]+'">'+escape(row["url"])+"</a></li>"
-        body+="</ul>"
-    write("index.html",page("GeoCities private directory",body).encode("utf-8"))
-    def report_chunks():
+    def report_chunks(chunks):
         nonlocal total_output
         report_bytes=0
-        for chunk in _missing_report_chunks(missing):
+        for chunk in chunks:
             report_bytes+=len(chunk)
             total_output+=len(chunk)
             if report_bytes>MAX_REGEN_DOCUMENT or total_output>MAX_REGEN_BYTES:
                 raise CandidateLimit("Regeneration output budget exceeded")
             yield chunk
-    if _emit_chunks is None:
-        emit("missing.html",b"".join(report_chunks()))
-    else:
-        _emit_chunks("missing.html",report_chunks())
+    for name,chunks in (("index.html",_directory_report_chunks(plan.expanded.db,directory_pages)),
+                        ("missing.html",_missing_report_chunks(missing))):
+        bounded=report_chunks(chunks)
+        if _emit_chunks is None:
+            emit(name,b"".join(bounded))
+        else:
+            _emit_chunks(name,bounded)
     return dict(operations=dict(operations),missing=missing,source_affine=affine,
                 resolution_counts=dict(counts),input_bytes=total_input,output_bytes=total_output)
 
@@ -1453,7 +1497,8 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                         **verification, expected_inventory_sha256=expected_inventory_sha256)
     sources = references = probes_count = input_bytes = output_bytes = 0
     missing_count = affine_count = 0
-    counts, sites = Counter(), defaultdict(list)
+    counts = Counter()
+    directory_pages=0
     # Accumulate only the expected digest/length of the global missing report.
     # Independently reconstruct each entry in parser order below.
     missing_hash=sha256()
@@ -1544,7 +1589,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                         base = urljoin(base, finder.base)
                     except ValueError:
                         pass
-                sites[row["host"], bytes.fromhex(row["path_hex"]).split(b"/")[1]].append(row)
+                directory_pages+=1
             ordinal = 0
             def rewrite(ref, role):
                 nonlocal ordinal, references, probes_count, missing_count, affine_count
@@ -1623,13 +1668,21 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
         raw_counts = catalogue.db.execute("SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
         if raw_counts is None or json.loads(raw_counts[0]) != dict(counts):
             raise ValueError("Retained resolution counts mismatch")
-        body = ['<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>']
-        for (host, key), rows in sorted(sites.items()):
-            body.append("<h2>" + escape(host + "/" + key.decode("utf-8", "replace")) + "</h2><ul>")
-            for row in sorted(rows, key=lambda r: (not bool(re.search(r"/index\.html?(?:\?|$)", r["url"], re.I)), r["url"], r["id"])):
-                body.append('<li><a href="' + row["presentation"] + '">' + escape(row["url"]) + "</a></li>")
-            body.append("</ul>")
-        verify_bytes("index.html", page("GeoCities private directory", "".join(body)).encode("utf-8"))
+        # Derive the expected directory from pinned rows after independently
+        # checking the original text payloads and observed source coverage.
+        directory_hash=sha256()
+        directory_bytes=0
+        for chunk in _directory_report_chunks(catalogue.db,directory_pages):
+            directory_bytes+=len(chunk)
+            if directory_bytes>MAX_REGEN_DOCUMENT:
+                raise CandidateLimit("Reparse directory report byte budget exceeded")
+            directory_hash.update(chunk)
+        output_bytes+=directory_bytes
+        if output_bytes>MAX_REGEN_BYTES:
+            raise CandidateLimit("Reparse output byte budget exceeded")
+        directory=root/"site"/"index.html"
+        if directory.stat().st_size!=directory_bytes or file_digest(directory)!=directory_hash.hexdigest():
+            raise ValueError("Retained global presentation mismatch")
         missing_chunk(b"</ol></body></html>")
         output_bytes+=missing_bytes
         if output_bytes>MAX_REGEN_BYTES:
