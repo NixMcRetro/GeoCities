@@ -643,5 +643,15 @@ These are logical bounds, not hard process memory limits.
 Synthetic fixture compares every generated site file and audit field
 against a clean expanded reconstruction; verifies payload reads only for
 dirty and new text, rejects incorrect payload bytes and tiny byte budget.
-Targeted CI pending. No native use until full integration and independent
+Targeted CI passed (below). No native use until full integration and independent
 fixity, larger-scale and interruption verification.
+
+[Catalogue fast 49295768206](https://github.com/NixMcRetro/GeoCities/actions/runs/49295768206),
+job 151674633195, at e0c71563137482aa7d0a9c8aa24710220e20e5e1: 32 s workflow,
+18 tests in 0.798 s, all passed, no observed ResourceWarning. The extended
+fixture matched all seven site files byte-for-byte and all three audit
+fields; two retained text pages regenerated, two copied and one appended
+page generated; only three payload reads. Bad payload and aggregate budget
+rejection passed. No full-suite rerun. Next expand fixture coverage for
+CSS/assets/affinity/conflicts, unsupported and skipped sources, independent
+retained presentation fixity and metadata extraction before integration.
