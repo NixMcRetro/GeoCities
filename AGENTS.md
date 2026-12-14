@@ -18,7 +18,7 @@ These instructions apply to all contributors and coding agents. Consult
 1. **Never** format, repartition, reboot, upgrade, install an OS on, change services on, or change networking of the N100 without a specific, prior approval. Preserve any NIX AI Auto and other existing services.
 2. Never mount or write to the external SSD, remove historical archive data, or perform an irreversible migration without prior approval and a backup/recovery plan.
 3. Treat originals as immutable. Do not execute preserved GeoCities website code or unreviewed legacy scripts. Several archived scripts use recursive deletion and mutating filename/merge commands.
-4. Keep `main`, `2022-archived` and all other historical branches intact. Work on reviewable branches, keep PRs in draft until ready, and do not merge or push to `main` without explicit approval.
+4. From 14th December 2026, the owner authorises ordinary direct development commits to `main`, which is the active branch. Use small, reviewable commits and check CI after changes. Keep `2022-archived`, `WIP-Ubuntu-22.04`, and all other historical and recovery branches intact. Use a separate branch or PR for high-risk or disruptive changes. No force-pushes, history rewrites, or destructive changes without separate approval. This standing authorisation applies to repository development only, not deployment or other operational gates.
 5. Do not download source collections or large datasets as a convenience. Request approval for all original archive downloads and downloads **over 100 MB**. Explain expected bandwidth/disk impact before installing packages or starting a substantial operation.
 6. Before privileged commands, deletions, system changes or writing outside the working tree, explain the specific commands, effects, risks and rollback, and ask permission.
 7. Never commit secrets, API keys, personal credentials, actual archive dumps, databases, private evidence or real archive inventories/manifests. GitHub is the primary public technical record; private evidence stays separate.
@@ -32,10 +32,10 @@ These instructions apply to all contributors and coding agents. Consult
 - Make processing resumable and provenance-preserving; explicit checksums, immutable source manifests, dry-run plans and conflict quarantine precede any mutation.
 - No automatic deduplication that discards conflicting file variants.
 - Prefer safe, isolated static presentation of historic sites over exposing the old Python 2/Twisted proxy.
-- Ensure workflows pass on Ubuntu 26.04 before recommending a PR for merge.
+- Run relevant tests before committing where practical and verify Ubuntu 26.04 CI after each development push to `main`. Investigate failures promptly; do not treat a failed or pending run as passing.
 - Document changes, limitations, verified test results, storage requirements and proposed next actions in GitHub.
 
 ## When starting a session
 
 Read `docs/HANDOVER.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
-Inspect the current repository and relevant pull request state. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
+Inspect the current `main` head, CI, and any relevant pull request state. The former `develop-ubuntu-2604` branch is retained as a historical development checkpoint, not the default working branch. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
