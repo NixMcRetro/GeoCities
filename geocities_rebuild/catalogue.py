@@ -1,0 +1,358 @@
+"""Isolated, read-only-manifest SQLite catalogue prototype (standard library).
+
+No payload or archive reads, no replay changes. A successful import creates a
+new catalogue in a separate scratch directory; never overwrites a database.
+"""
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+from time import perf_counter
+
+CHUNK = 65536
+MAX_VALUE = 8 * 1024**2
+MAX_MANIFEST = 2 * 1024**3
+MAX_ROWS = {"archives": 1000, "records": 500000, "missing": 3000000,
+            "source_affine": 3000000}
+PIN = re.compile(r"[0-9a-f]{64}\Z")
+SCHEMA = """
+CREATE TABLE metadata(key TEXT PRIMARY KEY, raw TEXT NOT NULL);
+CREATE TABLE archives(pin TEXT PRIMARY KEY, seq INTEGER UNIQUE NOT NULL, raw TEXT NOT NULL);
+CREATE TABLE occurrences(
+ id INTEGER PRIMARY KEY, archive TEXT NOT NULL REFERENCES archives(pin),
+ ordinal INTEGER NOT NULL, host TEXT, path BLOB, folded BLOB, digest TEXT,
+ size INTEGER, year INTEGER, presentation TEXT, capture_date TEXT,
+ http_last_modified TEXT, raw TEXT NOT NULL, UNIQUE(archive, ordinal));
+CREATE TABLE missing(
+ id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES occurrences(id),
+ archive TEXT NOT NULL REFERENCES archives(pin), reason TEXT NOT NULL,
+ role TEXT NOT NULL, target BLOB NOT NULL, raw TEXT NOT NULL);
+CREATE TABLE affine(
+ seq INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES occurrences(id),
+ target INTEGER NOT NULL REFERENCES occurrences(id), raw TEXT NOT NULL);
+"""
+INDEXES = """
+CREATE INDEX exact_url ON occurrences(host,path,id) WHERE host IS NOT NULL;
+CREATE INDEX folded_url ON occurrences(host,folded,id) WHERE folded IS NOT NULL;
+CREATE INDEX payload_digest ON occurrences(digest) WHERE digest IS NOT NULL;
+CREATE INDEX member_year ON occurrences(year,id) WHERE host IS NOT NULL;
+CREATE INDEX missing_reason ON missing(reason,id);
+CREATE INDEX missing_role ON missing(role,id);
+CREATE INDEX missing_archive ON missing(archive,id);
+CREATE INDEX missing_target ON missing(target,id);
+CREATE INDEX missing_source ON missing(source,id);
+CREATE INDEX affine_target ON affine(target,seq);
+"""
+TABLES = {"archives": ("archives", "seq"), "records": ("occurrences", "id"),
+          "missing": ("missing", "id"), "source_affine": ("affine", "seq")}
+
+
+def packed(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False)
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+class Stream:
+    """Bounded incremental parser for the pilot's top-level JSON object.
+
+    Arrays are streamed one element at a time. Only a single bounded JSON
+    value plus one read chunk is retained. Other top-level values are bounded.
+    """
+    def __init__(self, stream):
+        self.stream = stream
+        self.buffer = ""
+        self.pos = 0
+        self.eof = False
+        self.decoder = json.JSONDecoder(object_pairs_hook=unique_pairs)
+
+    def more(self):
+        if self.pos:
+            self.buffer = self.buffer[self.pos:]
+            self.pos = 0
+        chunk = self.stream.read(CHUNK)
+        self.buffer += chunk
+        self.eof = not chunk
+
+    def peek(self):
+        while True:
+            while self.pos < len(self.buffer) and self.buffer[self.pos] in " \r\n\t":
+                self.pos += 1
+            if self.pos < len(self.buffer):
+                return self.buffer[self.pos]
+            if self.eof:
+                return ""
+            self.more()
+
+    def take(self, expected):
+        if self.peek() != expected:
+            raise ValueError("Unexpected JSON delimiter")
+        self.pos += 1
+
+    def value(self):
+        self.peek()
+        # Compact consumed input before repeatedly attempting a large value.
+        self.buffer = self.buffer[self.pos:]
+        self.pos = 0
+        while True:
+            try:
+                value, end = self.decoder.raw_decode(self.buffer)
+                # A number at a chunk edge may have more digits or an exponent.
+                # Require a visible delimiter or EOF before accepting a value.
+                if end < len(self.buffer) and self.buffer[end] in " \r\n\t,]}:" or self.eof:
+                    if end > MAX_VALUE:
+                        raise ValueError("JSON value exceeds prototype limit")
+                    self.pos = end
+                    return value
+            except json.JSONDecodeError:
+                pass
+            if self.eof or len(self.buffer) > MAX_VALUE:
+                raise ValueError("Malformed or oversized JSON value")
+            self.more()
+
+    def entries(self):
+        self.take("{")
+        seen = set()
+        if self.peek() != "}":
+            while True:
+                key = self.value()
+                if not isinstance(key, str) or key in seen:
+                    raise ValueError("Invalid or duplicate manifest field")
+                seen.add(key)
+                self.take(":")
+                if key in MAX_ROWS:
+                    self.take("[")
+                    count = 0
+                    if self.peek() != "]":
+                        while True:
+                            count += 1
+                            if count > MAX_ROWS[key]:
+                                raise ValueError("Prototype row budget exceeded: " + key)
+                            row = self.value()
+                            if not isinstance(row, dict):
+                                raise ValueError("Expected manifest row")
+                            yield key, row
+                            if self.peek() != ",":
+                                break
+                            self.take(",")
+                    self.take("]")
+                else:
+                    yield "metadata", (key, self.value())
+                if self.peek() != ",":
+                    break
+                self.take(",")
+        self.take("}")
+        if self.peek() or not set(MAX_ROWS).issubset(seen):
+            raise ValueError("Incomplete or trailing manifest data")
+
+
+def pin(value):
+    if not isinstance(value, str) or not PIN.fullmatch(value):
+        raise ValueError("Invalid digest")
+    return value
+
+
+def natural(value):
+    if type(value) is not int or not 0 <= value < 2**63:
+        raise ValueError("Invalid integer identity")
+    return value
+
+
+def text_bytes(value):
+    if not isinstance(value, str):
+        raise ValueError("Expected string")
+    return value.encode("utf-8", "surrogatepass")
+
+
+def year_of(value):
+    if type(value) not in (int, float):
+        return None
+    try:
+        return datetime.fromtimestamp(value, timezone.utc).year
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def feed_digest(h, raw):
+    data = raw.encode("ascii")
+    h.update(len(data).to_bytes(8, "big"))
+    h.update(data)
+
+
+def file_digest(path):
+    h = sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1024**2):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def add_row(db, section, row, seq, raw):
+    if section == "archives":
+        db.execute("INSERT INTO archives VALUES (?,?,?)", (pin(row["sha256"]), seq, raw))
+    elif section == "records":
+        oid = natural(row["id"])
+        if oid != seq:
+            raise ValueError("Occurrence IDs must preserve manifest order")
+        host = row.get("host")
+        path = bytes.fromhex(row["path_hex"]) if host is not None else None
+        presentation = row.get("presentation")
+        if (host is None) != (presentation is None) or (host is not None and
+                (not isinstance(host, str) or not host.isascii() or host != host.lower()
+                 or not path.startswith(b"/"))):
+            raise ValueError("Invalid indexed occurrence")
+        digest = pin(row["sha256"]) if "sha256" in row else None
+        if host is not None and digest is None:
+            raise ValueError("Indexed occurrence lacks payload")
+        size = natural(row["size"]) if "size" in row else None
+        db.execute("INSERT INTO occurrences VALUES (?,?,?,?,?,?,?,?,?,?,NULL,NULL,?)",
+                   (oid, pin(row["archive_sha256"]), natural(row["member_ordinal"]),
+                    host, path, path.lower() if path is not None and b"?" not in path else None,
+                    digest, size, year_of(row.get("mtime")), presentation, raw))
+    elif section == "missing":
+        mid = natural(row["id"])
+        if mid != seq + 1:
+            raise ValueError("Missing reference IDs must preserve manifest order")
+        db.execute("INSERT INTO missing VALUES (?,?,?,?,?,?,?)",
+                   (mid, natural(row["source_id"]), pin(row["source_archive_sha256"]),
+                    row["reason"], row["role"], text_bytes(row["target"]), raw))
+    else:
+        db.execute("INSERT INTO affine VALUES (?,?,?,?)",
+                   (seq, natural(row["source_id"]), natural(row["target_id"]), raw))
+
+
+def build_catalogue(root, output):
+    root, output = Path(root).resolve(), Path(output).resolve()
+    if output == root or root in output.parents:
+        raise ValueError("Catalogue must be outside the reconstruction")
+    manifest, summary_path = root / "manifest.json", root / "summary.json"
+    if not manifest.is_file() or not summary_path.is_file():
+        raise ValueError("Completed reconstruction required")
+    size = manifest.stat().st_size
+    if size > MAX_MANIFEST or summary_path.stat().st_size > MAX_VALUE:
+        raise ValueError("Prototype input size budget exceeded")
+    if shutil.disk_usage(output.parent).free < 3 * size + 512 * 1024**2:
+        raise ValueError("Insufficient scratch disk budget")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    original_hash = file_digest(manifest)
+    output.mkdir(mode=0o700)  # exclusive; never replace an existing directory
+    database = output / "catalogue.sqlite3"
+    started = perf_counter()
+    counts = Counter()
+    hashes = {section: sha256() for section in TABLES}
+    db = sqlite3.connect(database)
+    try:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA journal_mode=DELETE")
+        db.execute("PRAGMA max_page_count=1048576")  # 4 GiB at default 4 KiB pages
+        db.executescript(SCHEMA)
+        with db:
+            with manifest.open(encoding="utf-8") as stream:
+                for section, row in Stream(stream).entries():
+                    if section == "metadata":
+                        key, value = row
+                        db.execute("INSERT INTO metadata VALUES (?,?)", (key, packed(value)))
+                        continue
+                    raw = packed(row)
+                    add_row(db, section, row, counts[section], raw)
+                    feed_digest(hashes[section], raw)
+                    counts[section] += 1
+            layout = db.execute("SELECT raw FROM metadata WHERE key='payload_layout'").fetchone()
+            if layout != ('"sha256-v1"',):
+                raise ValueError("Unsupported payload layout")
+            if db.execute("""SELECT 1 FROM missing m JOIN occurrences o ON o.id=m.source
+                             WHERE o.archive<>m.archive OR o.host IS NULL LIMIT 1""").fetchone():
+                raise ValueError("Missing reference source identity mismatch")
+            if db.execute("""SELECT 1 FROM affine a JOIN occurrences s ON s.id=a.source
+                             JOIN occurrences t ON t.id=a.target
+                             WHERE s.host IS NULL OR t.host IS NULL LIMIT 1""").fetchone():
+                raise ValueError("Invalid affine occurrence identity")
+            for section, key in (("archives", "archive_count"), ("records", "entries"),
+                                 ("missing", "missing_references"), ("source_affine", "source_affine_references")):
+                if counts[section] != summary[key]:
+                    raise ValueError("Manifest/summary count mismatch: " + section)
+        # Index creation is a distinct transaction after successful import.
+        db.executescript(INDEXES)
+        load_seconds = perf_counter() - started
+        for section, (table, order) in TABLES.items():
+            digest = sha256()
+            for (raw,) in db.execute("SELECT raw FROM " + table + " ORDER BY " + order):
+                feed_digest(digest, raw)
+            if digest.digest() != hashes[section].digest():
+                raise ValueError("Catalogue row roundtrip mismatch: " + section)
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("SQLite integrity check failed")
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise ValueError("SQLite foreign key check failed")
+        if file_digest(manifest) != original_hash:
+            raise ValueError("Manifest changed during import")
+        report = dict(result="PASS", counts={k: counts[k] for k in TABLES},
+                      source_manifest_bytes=size, source_manifest_sha256=original_hash,
+                      import_and_index_seconds=round(load_seconds, 4),
+                      row_roundtrip_verified=True, sqlite_integrity_verified=True)
+    finally:
+        db.close()
+    os.chmod(database, 0o400)
+    report["database_bytes"] = database.stat().st_size
+    report["total_seconds"] = round(perf_counter() - started, 4)
+    (output / "complete.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def benchmark(output):
+    """Read-only lookup diagnostics; sample real keys locally, emit no keys."""
+    output = Path(output).resolve()
+    if not (output / "complete.json").is_file():
+        raise ValueError("Catalogue has no completion marker")
+    db = sqlite3.connect((output / "catalogue.sqlite3").as_uri() + "?mode=ro", uri=True)
+    try:
+        db.execute("PRAGMA query_only=ON")
+        queries = {}
+        def check(name, sql, params):
+            plan = [r[3] for r in db.execute("EXPLAIN QUERY PLAN " + sql, params)]
+            started = perf_counter()
+            rows = db.execute(sql, params).fetchall()
+            queries[name] = dict(rows=len(rows), seconds=round(perf_counter()-started, 6),
+                                 indexed_search=any("SEARCH" in p and "INDEX" in p for p in plan))
+        first = db.execute("SELECT host,path,folded FROM occurrences WHERE host IS NOT NULL LIMIT 1").fetchone()
+        if first:
+            check("exact", "SELECT id FROM occurrences WHERE host=? AND path=? ORDER BY id LIMIT 50", first[:2])
+            if first[2] is not None:
+                check("case", "SELECT id FROM occurrences WHERE host=? AND folded=? ORDER BY id LIMIT 50", (first[0],first[2]))
+        first = db.execute("SELECT reason,role,archive,id FROM missing ORDER BY id LIMIT 1").fetchone()
+        if first:
+            for column, value in zip(("reason", "role", "archive"), first[:3]):
+                check(column, "SELECT id FROM missing WHERE "+column+"=? AND id>=? ORDER BY id LIMIT 50", (value,first[3]))
+        return dict(queries=queries, sqlite_version=sqlite3.sqlite_version)
+    finally:
+        db.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    report = build_catalogue(args.root, args.output)
+    report["benchmark"] = benchmark(args.output)
+    import resource
+    report["peak_process_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

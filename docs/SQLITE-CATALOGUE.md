@@ -1,0 +1,35 @@
+# SQLite catalogue prototype
+
+This is a separate, disposable metadata experiment. It does not replace
+the JSON manifest, resolver, object store, or running preview. No payloads
+are opened. Python standard library only.
+
+Run on a completed pilot reconstruction and a **new** scratch directory
+outside it, on the approved internal working disk:
+
+    python3 -m geocities_rebuild.catalogue /path/to/reconstruction /path/to/new-catalogue
+
+The importer streams the top-level manifest arrays, bounds each JSON value
+and section, retains complete canonical JSON rows alongside indexed fields,
+preserves raw historical paths as BLOBs and occurrence IDs, excludes query
+paths from ASCII case folding, and leaves capture/HTTP dates NULL. It checks
+summary counts, foreign keys, source identities, row roundtrip digests,
+SQLite integrity, and source manifest fixity. The database is made read-only
+on success; incomplete scratch directories are not valid catalogues.
+No automatic historical candidate selection is introduced.
+
+Prototype limits: 2 GiB manifest, 8 MiB per JSON value, 500,000 records,
+3 million each missing/affine rows, 1,000 archives, 4 GiB database at default
+page size. Requires free scratch space of at least 3x manifest size + 512 MiB
+as a conservative preflight (not a hard total disk bound). Existing pilot
+bounds remain unchanged. Index creation and verification can use SQLite
+temporary space and cache. Import is one-shot, not resumable; a failed
+directory is retained for inspection. A production catalogue will need
+separate resumable transactions, schema/version migration, query parity,
+and selective reference invalidation. The present manifest includes missing
+and source-affine links, not every resolved reference, so full selective
+invalidation cannot be implemented from it alone.
+
+Benchmark reports local indexed lookup timings, row counts and query-plan
+index use without publishing historical keys. It does not benchmark a new
+HTTP replay backend. Synthetic fixtures are independent of originals.
