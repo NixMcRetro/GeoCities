@@ -1161,3 +1161,100 @@ class CatalogueQueriesTest(unittest.TestCase):
                     with self.assertRaises((CandidateLimit, ValueError)):
                         extract_appended_tar_batch(batch, cat1, failed, **args)
                 self.assertFalse((failed / "append.json").exists())
+
+
+    def test_verified_append_packet_and_candidate_catalogue(self):
+        import shutil
+        from hashlib import sha256
+        from geocities_rebuild.catalogue import file_digest, packed
+        from geocities_rebuild.catalogue_queries import (
+            extract_appended_tar_batch, verify_append_packet, build_append_candidate,
+            AppendCandidateQueries, verified_append_keys)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            entries=[[("old.html",b'<a href="new.html">new</a>'),("logo.gif",b"old")],
+                     [("new.html",b'<img src="logo.gif">'),("logo.gif",b"new"),
+                      ("q.gif?A",b"query"),("dir/index.htm",b"<p>dir</p>"),
+                      ("duplicate.gif",b"new")]]
+            cat1,cat2,dep,opts,pins,payload,retained,reads,retained_reads = (
+                self._extended_regeneration_fixture(base,entries))
+            source=base/"sources"/"b.tar.gz"
+            args=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                      expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            urls=["http://example.com/site/new.html","http://example.com/site/logo.gif",
+                  "http://example.com/site/LOGO.gif","http://example.com/site/q.gif?A",
+                  "http://example.com/site/q.gif?a","http://example.com/site/dir/",
+                  "http://example.com/site/missing.html"]
+            with CatalogueQueries(cat2) as clean:
+                expected_rows=clean.db.execute("SELECT * FROM occurrences ORDER BY id").fetchall()
+                expected_archives=clean.db.execute("SELECT * FROM archives ORDER BY seq").fetchall()
+                expected=[clean.candidates(url,"utf-8") for url in urls]
+            shutil.rmtree(cat2)
+            shutil.rmtree(base/"expanded")
+            packet=base/"packet"
+            receipt=extract_appended_tar_batch([(source,file_digest(source))],cat1,packet,**args)
+            args.update(expected_packet_sha256=receipt["packet_sha256"])
+            verified=verify_append_packet(packet,cat1,**args)
+            self.assertEqual(len(verified["records"]),5)
+            candidate=base/"candidate"
+            result=build_append_candidate(cat1,packet,candidate,**args)
+            reopen=dict(args,expected_candidate_sha256=result["database_sha256"])
+            with AppendCandidateQueries(candidate,**reopen) as q, CatalogueQueries(cat1) as old:
+                self.assertEqual(q.db.execute("SELECT * FROM occurrences ORDER BY id").fetchall(),expected_rows)
+                self.assertEqual(q.db.execute("SELECT * FROM archives ORDER BY seq").fetchall(),expected_archives)
+                self.assertEqual([q.candidates(url,"utf-8") for url in urls],expected)
+                keys,inventory=verified_append_keys(old,q)
+                self.assertEqual(inventory["retained_members"],2)
+                self.assertEqual(inventory["added_members"],5)
+                self.assertEqual(inventory["added_archives"],1)
+                self.assertEqual(q.db.execute("SELECT COUNT(*) FROM missing").fetchone(),(0,))
+                self.assertEqual(q.db.execute("SELECT COUNT(*) FROM affine").fetchone(),(0,))
+                self.assertFalse(hasattr(q,"missing_page"))
+            with self.assertRaises(ValueError):
+                CatalogueQueries(candidate)
+            for key in reopen:
+                with self.subTest(pin=key), self.assertRaises(ValueError):
+                    AppendCandidateQueries(candidate,**dict(reopen,**{key:"f"*64}))
+            marker=packet/"append.json"
+            saved=marker.read_bytes()
+            marker.chmod(0o600)
+            for name,modify,error in (
+                    ("identity",lambda p:p["records"][0].update(member_ordinal=9),"identity"),
+                    ("projection",lambda p:p["records"][0].update(charset="ascii"),"derived metadata"),
+                    ("totals",lambda p:p.update(stored_payload_bytes=0),"totals"),
+                    ("binding",lambda p:p.update(retained_members=99),"binding"),
+                    ("path",lambda p:p["records"][0].update(payload="../outside"),"path")):
+                forged=json.loads(saved)
+                modify(forged)
+                data=(packed(forged)+"\n").encode("ascii")
+                marker.write_bytes(data)
+                with self.subTest(tamper=name), self.assertRaisesRegex(ValueError,error):
+                    verify_append_packet(packet,cat1,**dict(args,expected_packet_sha256=sha256(data).hexdigest()))
+            marker.write_bytes(saved)
+            obj=packet/verified["records"][0]["payload"]
+            obj.chmod(0o600)
+            original=obj.read_bytes()
+            obj.write_bytes(b"x"+original[1:])
+            with self.assertRaisesRegex(ValueError,"payload fixity"):
+                verify_append_packet(packet,cat1,**args)
+            obj.write_bytes(original)
+            extra=packet/"extra";extra.write_bytes(b"x")
+            with self.assertRaisesRegex(ValueError,"Unexpected"):
+                verify_append_packet(packet,cat1,**args)
+            extra.unlink()
+            obj.unlink();obj.symlink_to(source)
+            with self.assertRaisesRegex(ValueError,"payload fixity"):
+                verify_append_packet(packet,cat1,**args)
+            obj.unlink();obj.write_bytes(original)
+            self.assertEqual(verify_append_packet(packet,cat1,**args),verified)
+            db=candidate/"candidate.sqlite3"
+            db.chmod(0o600)
+            original_db=db.read_bytes()
+            db.write_bytes(original_db+b"x")
+            with self.assertRaises(ValueError):
+                AppendCandidateQueries(candidate,**reopen)
+            db.write_bytes(original_db)
+            with self.assertRaises(FileExistsError):
+                build_append_candidate(cat1,packet,candidate,**args)
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+            self.assertEqual(file_digest(marker),args["expected_packet_sha256"])

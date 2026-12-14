@@ -1638,3 +1638,291 @@ def extract_appended_tar_batch(sources, catalogue_directory, output, *,
     return dict(packet_sha256=sha256(data).hexdigest(), archives=len(archives),
                 members=len(records), distinct_payloads=len(stored),
                 regular_payload_bytes=payload_bytes, stored_payload_bytes=sum(stored.values()))
+
+
+def verify_append_packet(packet_directory, catalogue_directory, *,
+                         expected_manifest_sha256, expected_catalogue_sha256,
+                         expected_packet_sha256):
+    """Reopen pinned append evidence, verify all objects and derived metadata.
+
+    Original TAR headers are evidence from the pinned extraction, not
+    independently re-extracted here. No retained payload reads or writes.
+    """
+    import tarfile
+    from os import scandir
+    from .international_pilot import historic_url
+    root = Path(packet_directory)
+    marker = root / "append.json"
+    if root.is_symlink() or marker.is_symlink() or not marker.is_file():
+        raise ValueError("Invalid append packet")
+    with marker.open("rb") as f:
+        data = f.read(MAX_APPEND_PACKET_BYTES + 1)
+    if len(data) > MAX_APPEND_PACKET_BYTES or sha256(data).hexdigest() != pin(expected_packet_sha256):
+        raise ValueError("Append packet seal mismatch")
+    packet = json.loads(data, object_pairs_hook=unique_pairs)
+    manifest_pin, catalogue_pin = pin(expected_manifest_sha256), pin(expected_catalogue_sha256)
+    with CatalogueQueries(catalogue_directory, expected_manifest_sha256=manifest_pin,
+                          expected_database_sha256=catalogue_pin) as old:
+        retained = old.db.execute("SELECT COUNT(*) FROM occurrences").fetchone()[0]
+        seen = {r[0] for r in old.db.execute("SELECT pin FROM archives")}
+    if (not isinstance(packet, dict)
+            or set(packet) != {"protocol","retained_manifest_sha256","retained_catalogue_sha256",
+                              "retained_members","archives","records","regular_payload_bytes","stored_payload_bytes"}
+            or type(packet["protocol"]) is not int or packet["protocol"] != 1
+            or packet["retained_manifest_sha256"] != manifest_pin
+            or packet["retained_catalogue_sha256"] != catalogue_pin
+            or natural(packet["retained_members"]) != retained
+            or (packed(packet) + "\n").encode("ascii") != data):
+        raise ValueError("Append packet binding or canonical form mismatch")
+    archives, records = packet["archives"], packet["records"]
+    if (not isinstance(archives,list) or not 1 <= len(archives) <= MAX_APPEND_ARCHIVES
+            or not isinstance(records,list) or retained + len(records) > MAX_APPEND_MEMBERS):
+        raise ValueError("Append packet count budget exceeded")
+    objects, position, total, compressed, streams = {}, 0, 0, 0, 0
+    base_fields = {"id","archive_sha256","member_ordinal","name","name_hex","type_hex","size",
+                   "mode","uid","gid","uname","gname","mtime","offset","offset_data","linkname","pax"}
+    for archive in archives:
+        digest = pin(archive["sha256"])
+        stream_keys = set(archive) & {"gzip_stream_bytes","bzip2_stream_bytes","xz_stream_bytes"}
+        if (digest in seen or len(stream_keys) != 1 or
+                set(archive) != {"sha256","archive_bytes","entries","regular_payload_bytes"} | stream_keys):
+            raise ValueError("Append archive membership mismatch")
+        seen.add(digest)
+        compressed += natural(archive["archive_bytes"])
+        streams += natural(archive[next(iter(stream_keys))])
+        if compressed > MAX_APPEND_ARCHIVE_BYTES or streams > MAX_APPEND_STREAM_BYTES:
+            raise CandidateLimit("Append archive byte budget exceeded")
+        archive_total = 0
+        for ordinal in range(natural(archive["entries"])):
+            if position >= len(records):
+                raise ValueError("Append archive member count mismatch")
+            row = records[position]
+            oid = retained + position
+            position += 1
+            if (not isinstance(row,dict) or not base_fields <= set(row)
+                    or natural(row["id"]) != oid or row["archive_sha256"] != digest
+                    or natural(row["member_ordinal"]) != ordinal):
+                raise ValueError("Append occurrence identity mismatch")
+            name = row["name"].encode("utf-8","surrogateescape")
+            typ = bytes.fromhex(row["type_hex"])
+            if row["name_hex"] != name.hex() or len(typ) != 1 or typ.hex() != row["type_hex"]:
+                raise ValueError("Append raw member metadata mismatch")
+            size = natural(row["size"])
+            fields = set(base_fields)
+            if typ in tarfile.REGULAR_TYPES:
+                archive_total += size
+                total += size
+                if total > MAX_APPEND_PAYLOAD_BYTES:
+                    raise CandidateLimit("Append payload byte budget exceeded")
+                payload_digest = pin(row["sha256"])
+                rel = Path("payloads") / "sha256" / payload_digest[:2] / payload_digest
+                if row["payload"] != rel.as_posix():
+                    raise ValueError("Append payload path mismatch")
+                obj = root / rel
+                if (any((root / p).is_symlink() for p in (rel,*rel.parents) if p != Path("."))
+                        or not obj.is_file() or obj.stat().st_size != size):
+                    raise ValueError("Append payload fixity mismatch")
+                if payload_digest not in objects:
+                    if file_digest(obj) != payload_digest:
+                        raise ValueError("Append payload fixity mismatch")
+                    objects[payload_digest] = size
+                elif objects[payload_digest] != size:
+                    raise ValueError("Append duplicate size mismatch")
+                fields.update(("sha256","payload"))
+                key = historical_key(name)
+                if key is not None:
+                    host, path = key
+                    presentation = f"r/{oid}/{kind(path)}"
+                    projection = dict(host=host,path_hex=path.hex(),url=historic_url(host,path),
+                                      presentation=presentation)
+                    if presentation.endswith(("/page.html","/style.css")):
+                        if size > MAX_TEXT:
+                            projection["presentation_skipped"] = "text size limit"
+                        else:
+                            _, encoding, confidence, declared = decode_text(
+                                obj.read_bytes(),host,presentation.endswith("/style.css"))
+                            projection.update(charset=encoding,charset_confidence=confidence,
+                                              declared_charset=declared)
+                    if any(k not in row or row[k] != v for k,v in projection.items()):
+                        raise ValueError("Append derived metadata mismatch")
+                    fields.update(projection)
+            if set(row) != fields:
+                raise ValueError("Unexpected append member metadata")
+        if archive_total != natural(archive["regular_payload_bytes"]):
+            raise ValueError("Append archive payload total mismatch")
+    if (position != len(records) or total != natural(packet["regular_payload_bytes"])
+            or sum(objects.values()) != natural(packet["stored_payload_bytes"])):
+        raise ValueError("Append packet totals mismatch")
+    expected_files = {"append.json"} | {
+        f"payloads/sha256/{digest[:2]}/{digest}" for digest in objects}
+    expected_dirs = {"payloads","payloads/sha256"} | {
+        f"payloads/sha256/{digest[:2]}" for digest in objects}
+    seen_files, seen_dirs = set(), set()
+    pending = [("",root)]
+    while pending:
+        prefix,directory = pending.pop()
+        with scandir(directory) as entries:
+            for entry in entries:
+                name = prefix + entry.name
+                if entry.is_symlink():
+                    raise ValueError("Append packet symlink")
+                if entry.is_dir(follow_symlinks=False) and name in expected_dirs:
+                    seen_dirs.add(name)
+                    pending.append((name+"/",Path(entry.path)))
+                elif entry.is_file(follow_symlinks=False) and name in expected_files:
+                    seen_files.add(name)
+                else:
+                    raise ValueError("Unexpected append packet entry")
+    if seen_files != expected_files or seen_dirs != expected_dirs:
+        raise ValueError("Append packet topology mismatch")
+    if file_digest(marker) != expected_packet_sha256:
+        raise ValueError("Append packet changed during verification")
+    return packet
+
+
+CANDIDATE_APPLICATION = 0x47434131  # GCA1; not a published catalogue
+MAX_CANDIDATE_DATABASE = 256 * 1024**2
+
+
+def build_append_candidate(catalogue_directory, packet_directory, output, *,
+                           expected_manifest_sha256, expected_catalogue_sha256,
+                           expected_packet_sha256):
+    """Build isolated query-only metadata, without fabricated audit rows."""
+    import shutil
+    from .catalogue import SCHEMA, INDEXES, add_row, row_values, check_schema
+    catalogue, packet_dir, output = (Path(p).resolve() for p in
+                                     (catalogue_directory,packet_directory,output))
+    if any(output == p or output in p.parents or p in output.parents for p in (catalogue,packet_dir)):
+        raise ValueError("Candidate output must be separate")
+    if output.exists():
+        raise FileExistsError(output)
+    binding = dict(retained_manifest_sha256=pin(expected_manifest_sha256),
+                   retained_catalogue_sha256=pin(expected_catalogue_sha256),
+                   packet_sha256=pin(expected_packet_sha256))
+    packet = verify_append_packet(packet_directory,catalogue_directory,
+                expected_manifest_sha256=expected_manifest_sha256,
+                expected_catalogue_sha256=expected_catalogue_sha256,
+                expected_packet_sha256=expected_packet_sha256)
+    if shutil.disk_usage(output.parent).free < MAX_CANDIDATE_DATABASE:
+        raise ValueError("Insufficient candidate scratch capacity")
+    output.mkdir(mode=0o700)
+    database = output / "candidate.sqlite3"
+    raw_bytes = 0
+    counts = {}
+    with CatalogueQueries(catalogue,expected_manifest_sha256=expected_manifest_sha256,
+                          expected_database_sha256=expected_catalogue_sha256) as old, \
+         closing(sqlite3.connect(database)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA journal_mode=DELETE")
+        db.execute("PRAGMA page_size=4096")
+        db.execute(f"PRAGMA max_page_count={MAX_CANDIDATE_DATABASE//4096}")
+        db.executescript(SCHEMA)
+        db.execute(f"PRAGMA application_id={CANDIDATE_APPLICATION}")
+        db.execute("PRAGMA user_version=1")
+        with db:
+            db.execute("INSERT INTO metadata VALUES (?,?)",("candidate_binding",packed(binding)))
+            for section,table,order,added in (
+                    ("archives","archives","seq",packet["archives"]),
+                    ("records","occurrences","id",packet["records"])):
+                count = 0
+                for original in old.db.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+                    raw = original[-1]
+                    row = json.loads(raw)
+                    if original != row_values(section,row,count,raw):
+                        raise ValueError("Retained typed projection mismatch")
+                    raw_bytes += len(raw)
+                    if raw_bytes > MAX_APPEND_RAW_BYTES:
+                        raise CandidateLimit("Candidate metadata byte budget exceeded")
+                    add_row(db,section,row,count,raw)
+                    count += 1
+                for row in added:
+                    raw = packed(row)
+                    raw_bytes += len(raw)
+                    if raw_bytes > MAX_APPEND_RAW_BYTES:
+                        raise CandidateLimit("Candidate metadata byte budget exceeded")
+                    add_row(db,section,row,count,raw)
+                    count += 1
+                counts[section] = count
+        db.executescript(INDEXES)
+        check_schema(db)
+        if (db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+                or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
+            raise ValueError("Candidate SQLite integrity mismatch")
+        for section,table,order,added in (
+                ("archives","archives","seq",packet["archives"]),
+                ("records","occurrences","id",packet["records"])):
+            rows = iter(db.execute(f"SELECT * FROM {table} ORDER BY {order}"))
+            count = 0
+            for original in old.db.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+                if next(rows,None) != original:
+                    raise ValueError("Candidate retained row roundtrip mismatch")
+                count += 1
+            for row in added:
+                if next(rows,None) != row_values(section,row,count,packed(row)):
+                    raise ValueError("Candidate appended row roundtrip mismatch")
+                count += 1
+            if next(rows,None) is not None or count != counts[section]:
+                raise ValueError("Candidate row membership mismatch")
+    _dependency_sidecars(database)
+    database.chmod(0o400)
+    receipt = dict(protocol=1,kind="append-candidate",binding=binding,counts=counts,
+                   database_sha256=file_digest(database),database_bytes=database.stat().st_size)
+    with (output/"candidate.json").open("x",encoding="ascii") as f:
+        f.write(packed(receipt)+"\n")
+    return receipt
+
+
+class AppendCandidateQueries:
+    """Explicitly provisional candidate resolver: no missing/affinity APIs."""
+    candidates = CatalogueQueries.candidates
+    source_member = CatalogueQueries.source_member
+    occurrence = CatalogueQueries.occurrence
+
+    def __init__(self,directory,*,expected_manifest_sha256,expected_catalogue_sha256,
+                 expected_packet_sha256,expected_candidate_sha256):
+        from .catalogue import check_schema
+        directory = Path(directory)
+        database,marker = directory/"candidate.sqlite3",directory/"candidate.json"
+        if (directory.is_symlink() or database.is_symlink() or marker.is_symlink()
+                or not database.is_file() or not marker.is_file() or marker.stat().st_size>65536):
+            raise ValueError("Invalid candidate publication")
+        receipt = json.loads(marker.read_bytes(),object_pairs_hook=unique_pairs)
+        binding = dict(retained_manifest_sha256=pin(expected_manifest_sha256),
+                       retained_catalogue_sha256=pin(expected_catalogue_sha256),
+                       packet_sha256=pin(expected_packet_sha256))
+        if (type(receipt.get("protocol")) is not int or receipt["protocol"]!=1
+                or receipt.get("kind")!="append-candidate" or receipt.get("binding")!=binding
+                or receipt.get("database_sha256")!=pin(expected_candidate_sha256)
+                or not 0<natural(receipt.get("database_bytes"))<=MAX_CANDIDATE_DATABASE
+                or database.stat().st_size!=receipt["database_bytes"]):
+            raise ValueError("Candidate receipt mismatch")
+        _dependency_sidecars(database)
+        self.db = sqlite3.connect(database.resolve().as_uri()+"?mode=ro",uri=True)
+        try:
+            self.db.execute("PRAGMA query_only=ON")
+            self.db.execute("PRAGMA trusted_schema=OFF")
+            self.db.execute("BEGIN")
+            check_schema(self.db)
+            if (self.db.execute("PRAGMA application_id").fetchone()!=(CANDIDATE_APPLICATION,)
+                    or self.db.execute("PRAGMA user_version").fetchone()!=(1,)
+                    or file_digest(database)!=expected_candidate_sha256
+                    or self.db.execute("SELECT key,raw FROM metadata").fetchall()!=[
+                        ("candidate_binding",packed(binding))]
+                    or self.db.execute("SELECT COUNT(*) FROM missing").fetchone()!=(0,)
+                    or self.db.execute("SELECT COUNT(*) FROM affine").fetchone()!=(0,)):
+                raise ValueError("Candidate identity or fixity mismatch")
+            counts = dict(archives=self.db.execute("SELECT COUNT(*) FROM archives").fetchone()[0],
+                          records=self.db.execute("SELECT COUNT(*) FROM occurrences").fetchone()[0])
+            if counts!=receipt.get("counts") or counts["records"]>MAX_APPEND_MEMBERS:
+                raise ValueError("Candidate count mismatch")
+            _dependency_sidecars(database)
+            self.index,self.folded = CandidateIndex(self),CandidateIndex(self,True)
+        except BaseException:
+            self.db.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self,*exc):
+        self.db.close()
