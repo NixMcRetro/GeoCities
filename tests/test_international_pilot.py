@@ -63,6 +63,60 @@ class InternationalPilotTest(unittest.TestCase):
                 build(source, base/"wrong-pin", "0"*64)
             self.assertFalse((base/"wrong-pin").exists())
 
+    def test_combined_archives_preserve_occurrences_and_resolve_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            first, second = sources / "first.tar.gz", sources / "second.tar.gz"
+            entries = [
+                [("ar.example.com/site/index.html", b'<img src="asset.gif"><img src="CaSe.gif"><img src="conflict.gif"><a href="page.html?x=A">Query</a><a href="other/">Directory</a><img src="missing.gif"><img src="logo.gif?x=1">'),
+                 ("ar.example.com/site/conflict.gif", b"first"),
+                 ("ar.example.com/site/logo.gif", b"logo")],
+                [("ar.example.com/site/asset.gif", b"asset"),
+                 ("ar.example.com/site/case.gif", b"case"),
+                 ("ar.example.com/site/conflict.gif", b"second"),
+                 ("ar.example.com/site/page.html?x=A", b"<p>query</p>"),
+                 ("ar.example.com/site/other/Index.HTML", b"<p>directory</p>"),
+                 ("br.example.com/site/missing.gif", b"other region"),
+                 ("ar.example.com/site/logo.gif", b"logo"),
+                 ("ar.example.com/site/page.html?x=a", b"<p>different query</p>")],
+            ]
+            for path, items in zip((first, second), entries):
+                with tarfile.open(path, "w:gz") as tar:
+                    for name, data in items:
+                        info = tarfile.TarInfo(name); info.size = len(data)
+                        tar.addfile(info, BytesIO(data))
+            pins = [sha256(p.read_bytes()).hexdigest() for p in (first, second)]
+            output = base / "combined"
+            result = build(first, output, pins[0], additional=second, additional_expected=pins[1])
+            self.assertEqual(result["archive_count"], 2)
+            self.assertEqual(result["entries"], 11)
+            self.assertEqual(result["distinct_payloads"], 10)
+            self.assertEqual(result["conflicting_keys"], 1)
+            self.assertEqual(result["missing_references"], 3)
+            self.assertEqual(result["resolution_counts"]["cross-archive-only"], 4)
+            self.assertEqual(result["resolution_counts"]["unique-case"], 1)
+            self.assertEqual(result["resolution_counts"]["unique-case-index"], 1)
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertEqual([a["sha256"] for a in manifest["archives"]], pins)
+            self.assertEqual(manifest["records"][3]["member_ordinal"], 0)
+            self.assertEqual(manifest["records"][3]["archive_sha256"], pins[1])
+            self.assertEqual(manifest["missing"][0]["reason"], "conflicting-candidates")
+            self.assertEqual((output / "payloads/1").read_bytes(), b"first")
+            self.assertEqual((output / "payloads/5").read_bytes(), b"second")
+            html = (output / "site/r/0/page.html").read_text()
+            for ref in ("../3/asset.gif", "../4/asset.gif", "../6/page.html", "../7/page.html"):
+                self.assertIn(ref, html)
+            self.assertNotIn("../8/asset.gif", html)
+            self.assertNotIn("../10/page.html", html)
+            self.assertEqual([sha256(p.read_bytes()).hexdigest() for p in (first, second)], pins)
+            with self.assertRaises(ValueError):
+                build(first, base / "duplicate", additional=first)
+            with self.assertRaises(ValueError):
+                build(first, base / "bad-pin", additional=second, additional_expected="0"*64)
+            self.assertFalse((base / "duplicate").exists())
+            self.assertFalse((base / "bad-pin").exists())
+
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
         self.assertIsNone(historical_key(b"ar.example.com/../bad"))

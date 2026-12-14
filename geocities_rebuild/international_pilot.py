@@ -176,70 +176,101 @@ def page(title, body):
     return ('<!doctype html><html><head><meta charset="utf-8"><title>' +
             escape(title) + '</title></head><body>' + body + '</body></html>')
 
-def build(source, root, expected=None):
-    source, root = source.resolve(strict=True), root.resolve()
-    if root.exists() or not source.is_file() or root.is_relative_to(source.parent):
-        raise ValueError("Use a new working directory outside the source archive directory")
-    if shutil.disk_usage(root.parent).free < 2 * 1024**3:
-        raise ValueError("At least 2 GiB of free working space required")
-    pin = digest_file(source)
-    if expected and pin.lower() != expected.lower():
-        raise ValueError("Source SHA-256 does not match supplied transfer hash")
+def build(source, root, expected=None, *, additional=None, additional_expected=None):
+    root = root.resolve()
+    sources = [(source.resolve(strict=True), expected)]
+    if additional is not None:
+        sources.append((additional.resolve(strict=True), additional_expected))
+    if root.exists() or any(not p.is_file() or root.is_relative_to(p.parent) for p, _ in sources):
+        raise ValueError("Use a new working directory outside all source archive directories")
+    if shutil.disk_usage(root.parent).free < len(sources) * 2 * 1024**3:
+        raise ValueError("At least 2 GiB of free working space per archive required")
+    pins = [digest_file(p) for p, _ in sources]
+    if len(set(pins)) != len(pins):
+        raise ValueError("Duplicate source archive content")
+    for (_, expected_pin), pin in zip(sources, pins):
+        if expected_pin and pin.lower() != expected_pin.lower():
+            raise ValueError("Source SHA-256 does not match supplied transfer hash")
+    archives = []
     root.mkdir(mode=0o700)
     raw = root / "payloads"; raw.mkdir()
     site = root / "site"; site.mkdir()
     records, index, payload_size = [], defaultdict(list), 0
-    with gzip.open(source, "rb") as gz:
-        stream = Bounded(gz)
-        with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8", errors="surrogateescape") as tar:
-            for ordinal, member in enumerate(tar):
-                if ordinal >= MAX_ENTRIES:
-                    raise ValueError("Member count limit exceeded")
-                name = member.name.encode("utf-8", "surrogateescape")
-                row = dict(id=ordinal, name=member.name, name_hex=name.hex(),
-                           type_hex=member.type.hex(), size=member.size, mode=member.mode,
-                           uid=member.uid, gid=member.gid, uname=member.uname, gname=member.gname,
-                           mtime=member.mtime, offset=member.offset, offset_data=member.offset_data,
-                           linkname=member.linkname, pax=member.pax_headers)
-                records.append(row)
-                if not member.isfile():
-                    continue
-                payload_size += member.size
-                if member.size < 0 or payload_size > MAX_PAYLOAD:
-                    raise ValueError("Regular-file payload limit exceeded")
-                h, n = sha256(), 0
-                with tar.extractfile(member) as inp, (raw / str(ordinal)).open("xb") as out:
-                    while chunk := inp.read(1024 * 1024):
-                        n += len(chunk); h.update(chunk); out.write(chunk)
-                if n != member.size:
-                    raise ValueError("Truncated member")
-                row["sha256"] = h.hexdigest()
-                key = historical_key(name)
-                if key:
-                    host, path = key
-                    row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
-                               presentation=f"r/{ordinal}/{kind(path)}")
-                    index[key].append(row)
-        # Drain to gzip EOF so the trailer checksum is verified, including padding.
-        while stream.read(1024 * 1024):
-            pass
-    if digest_file(source) != pin:
-        raise ValueError("Source changed during extraction")
+    for (source, _), pin in zip(sources, pins):
+        before_bytes, before_entries = payload_size, len(records)
+        with gzip.open(source, "rb") as gz:
+            stream = Bounded(gz)
+            with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8", errors="surrogateescape") as tar:
+                for member_ordinal, member in enumerate(tar):
+                    ordinal = len(records)
+                    if member_ordinal >= MAX_ENTRIES:
+                        raise ValueError("Member count limit exceeded")
+                    name = member.name.encode("utf-8", "surrogateescape")
+                    row = dict(id=ordinal, archive_sha256=pin, member_ordinal=member_ordinal,
+                               name=member.name, name_hex=name.hex(),
+                               type_hex=member.type.hex(), size=member.size, mode=member.mode,
+                               uid=member.uid, gid=member.gid, uname=member.uname, gname=member.gname,
+                               mtime=member.mtime, offset=member.offset, offset_data=member.offset_data,
+                               linkname=member.linkname, pax=member.pax_headers)
+                    records.append(row)
+                    if not member.isfile():
+                        continue
+                    payload_size += member.size
+                    if member.size < 0 or payload_size - before_bytes > MAX_PAYLOAD:
+                        raise ValueError("Regular-file payload limit exceeded")
+                    h, n = sha256(), 0
+                    with tar.extractfile(member) as inp, (raw / str(ordinal)).open("xb") as out:
+                        while chunk := inp.read(1024 * 1024):
+                            n += len(chunk); h.update(chunk); out.write(chunk)
+                    if n != member.size:
+                        raise ValueError("Truncated member")
+                    row["sha256"] = h.hexdigest()
+                    key = historical_key(name)
+                    if key:
+                        host, path = key
+                        row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
+                                   presentation=f"r/{ordinal}/{kind(path)}")
+                        index[key].append(row)
+            # Drain to gzip EOF so the trailer checksum is verified, including padding.
+            while stream.read(1024 * 1024):
+                pass
+        if digest_file(source) != pin:
+            raise ValueError("Source changed during extraction")
+        archives.append(dict(sha256=pin, archive_bytes=source.stat().st_size,
+                             gzip_stream_bytes=stream.total,
+                             entries=len(records)-before_entries,
+                             regular_payload_bytes=payload_size-before_bytes))
+    # Check all original sources again after extraction of the complete batch.
+    for (source, _), pin in zip(sources, pins):
+        if digest_file(source) != pin:
+            raise ValueError("Source changed during batch extraction")
     for row in records:
         if "sha256" in row and digest_file(raw / str(row["id"])) != row["sha256"]:
             raise ValueError("Extracted payload fixity mismatch")
     missing, sites = [], defaultdict(list)
+    resolution = Counter()
+    folded = defaultdict(list)
+    for (host, path), rows in index.items():
+        # Never fold a query or a literal question-mark filename.
+        if b"?" not in path:
+            folded[host, path.lower()].extend(rows)
+
+    def choose(matches, method):
+        if len({r["sha256"] for r in matches}) != 1:
+            return None, "conflicting-candidates"
+        return matches[0], method
+
     def resolve(url, encoding):
         try:
             u = urlsplit(url)
             if u.scheme.lower() not in ("http", "https") or u.username or u.password or (
                     u.port is not None and u.port not in (80, 443)):
-                return None
+                return None, "unsupported-url"
             host = u.hostname
             if not host:
-                return None
+                return None, "unsupported-url"
+            host = host.lower()
             path = unquote_to_bytes(u.path or "/")
-            # Prefer exact encoded bytes. Try source charset only when exact fails.
             paths = [path]
             try:
                 alternate = path.decode("utf-8").encode(encoding)
@@ -249,21 +280,29 @@ def build(source, root, expected=None):
                 pass
             query = b"?" + u.query.encode("utf-8") if u.query else b""
             for p in paths:
-                options = [p + query]
-                if not query and p.endswith(b"/"):
-                    options += [p+b"index.html", p+b"index.htm", p+b"Index.html", p+b"INDEX.HTM"]
-                elif not query:
-                    options += [p+b"/index.html", p+b"/index.htm"]
-                for k, candidate in enumerate(options):
-                    matches = index.get((host.lower(), candidate), [])
-                    if not matches:
-                        continue
-                    if k:
-                        matches = [r for alternative in options[1:] for r in index.get((host.lower(), alternative), [])]
-                    return matches[0] if len({r["sha256"] for r in matches}) == 1 else None
+                matches = index.get((host, p + query), [])
+                if matches:
+                    return choose(matches, "exact" if p == path else "charset-path")
+                if not query and b"?" not in p:
+                    options = [p.rstrip(b"/") + b"/" + name for name in
+                               (b"index.html", b"index.htm", b"Index.html", b"INDEX.HTM")]
+                    matches = [r for candidate in options for r in index.get((host, candidate), [])]
+                    if matches:
+                        return choose(matches, "directory-index")
+            # Exact paths and exact index candidates always precede case fallback.
+            if not query and b"?" not in path:
+                for p in paths:
+                    matches = folded.get((host, p.lower()), [])
+                    if matches:
+                        return choose(matches, "unique-case")
+                    options = [p.rstrip(b"/").lower() + b"/" + name for name in
+                               (b"index.html", b"index.htm")]
+                    matches = [r for candidate in options for r in folded.get((host, candidate), [])]
+                    if matches:
+                        return choose(matches, "unique-case-index")
         except (ValueError, UnicodeError):
-            pass
-        return None
+            return None, "malformed-url"
+        return None, "not-captured"
     for row in records:
         if "presentation" not in row:
             continue
@@ -295,16 +334,25 @@ def build(source, root, expected=None):
                 return ref
             try:
                 url = urljoin(base, ref)
-                target = resolve(url, encoding)
+                target, method = resolve(url, encoding)
                 fragment = urlsplit(url).fragment
             except (ValueError, UnicodeError):
-                url, target, fragment = ref, None, ""
+                url, target, fragment, method = ref, None, "", "malformed-url"
+            resolution[method] += 1
             if target:
+                # Count only links that require another archive, not duplicates
+                # where an equivalent occurrence also exists in the source.
+                key = (target["host"], bytes.fromhex(target["path_hex"]))
+                if not any(r["archive_sha256"] == row["archive_sha256"]
+                           for r in index[key]):
+                    resolution["cross-archive-only"] += 1
                 relative = posixpath.relpath(target["presentation"], posixpath.dirname(name))
                 return relative + ("#" + fragment if fragment else "")
-            if len(missing) >= 100000:
+            if len(missing) >= 100000 * len(sources):
                 raise ValueError("Missing-reference report limit exceeded")
-            missing.append(dict(id=len(missing)+1, source=row["url"], target=url, role=role))
+            missing.append(dict(id=len(missing)+1, source=row["url"], source_id=row["id"],
+                                source_archive_sha256=row["archive_sha256"], target=url,
+                                role=role, reason=method))
             if role == "href":
                 return "../../missing.html#m" + str(len(missing))
             return "../../not-captured"
@@ -333,16 +381,21 @@ def build(source, root, expected=None):
     for m in missing:
         report += '<li id="m%d">%s - %s (%s)</li>' % (m["id"], escape(m["source"]), escape(m["target"]), escape(m["role"]))
     (site/"missing.html").write_text(page("Missing resources", report+"</ol>"), encoding="utf-8", errors="replace")
-    manifest = dict(archive_sha256=pin, archive_bytes=source.stat().st_size,
-                    gzip_stream_bytes=stream.total, regular_payload_bytes=payload_size,
-                    records=records, missing=missing)
+    manifest = dict(archives=archives, regular_payload_bytes=payload_size,
+                    records=records, missing=missing, resolution_counts=dict(resolution))
+    if len(archives) == 1:
+        manifest.update(archive_sha256=pins[0], archive_bytes=archives[0]["archive_bytes"],
+                        gzip_stream_bytes=archives[0]["gzip_stream_bytes"])
     (root/"manifest.json").write_text(json.dumps(manifest, ensure_ascii=True, indent=2)+"\n")
-    summary = dict(archive_sha256=pin, entries=len(records), regular_files=sum("sha256" in r for r in records),
+    summary = dict(archive_count=len(archives), archives=archives, resolution_counts=dict(resolution),
+                   entries=len(records), regular_files=sum("sha256" in r for r in records),
                    distinct_payloads=len({r["sha256"] for r in records if "sha256" in r}),
                    payload_bytes=payload_size, hosts=dict(Counter(r["host"] for r in records if "host" in r)),
                    sites=len(sites), html_pages=sum(map(len, sites.values())), missing_references=len(missing),
                    charsets=dict(Counter(r["charset"] for r in records if "charset" in r)),
                    conflicting_keys=sum(len({r["sha256"] for r in rs}) > 1 for rs in index.values()))
+    if len(archives) == 1:
+        summary["archive_sha256"] = pins[0]
     (root/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     print(json.dumps(summary, indent=2), flush=True)
     return summary
@@ -377,11 +430,17 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("build")
     p.add_argument("source", type=Path); p.add_argument("output", type=Path); p.add_argument("--sha256")
+    p = sub.add_parser("combine")
+    p.add_argument("source", type=Path); p.add_argument("additional", type=Path)
+    p.add_argument("output", type=Path); p.add_argument("--sha256"); p.add_argument("--additional-sha256")
     p = sub.add_parser("serve")
     p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     if args.command == "build":
         build(args.source, args.output, args.sha256)
+    elif args.command == "combine":
+        build(args.source, args.output, args.sha256, additional=args.additional,
+              additional_expected=args.additional_sha256)
     else:
         serve(args.output.resolve(), args.port)
 
