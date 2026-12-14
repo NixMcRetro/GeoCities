@@ -120,3 +120,164 @@ class CatalogueScaleTest(unittest.TestCase):
             import resource
             report["peak_process_rss_kib"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             print("SQLITE_CATALOGUE_SCALE "+json.dumps(report,sort_keys=True),flush=True)
+
+    def test_incremental_publication_against_clean_benchmark(self):
+        """Moderate synthetic end-to-end comparison, not a native-scale claim."""
+        import shutil
+        import tarfile
+        from io import BytesIO
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue_queries import (
+            CatalogueQueries, CandidateLimit, build_dependency_store,
+            extract_appended_archive_batch, build_append_candidate,
+            reconstruct_append_candidate, seal_presentation_inventory,
+            renew_dependency_store, seal_publication_stage, publish_sealed_stage)
+
+        def write_tar(path,entries):
+            with tarfile.open(path,"w:gz") as archive:
+                for name,data in entries:
+                    info=tarfile.TarInfo("example.com/site/"+name)
+                    info.size=len(data)
+                    archive.addfile(info,BytesIO(data))
+
+        def tree(root):
+            return {p.relative_to(root).as_posix():file_digest(p)
+                    for p in root.rglob("*") if p.is_file()}
+
+        def audits(directory):
+            with CatalogueQueries(directory) as q:
+                return {table:q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+                        for table,order in (("archives","seq"),("occurrences","id"),
+                                            ("missing","id"),("affine","seq"))}
+
+        def footprint(root):
+            files=[p.stat() for p in root.rglob("*") if p.is_file()]
+            return dict(files=len(files),logical_bytes=sum(s.st_size for s in files),
+                        allocated_file_bytes=sum(s.st_blocks*512 for s in files))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            sources=base/"sources";sources.mkdir()
+            a,b=sources/"a.tar.gz",sources/"b.tar.gz"
+            retained=[("stable.gif",b"stable fixture")]
+            for i in range(512):
+                data=(f'<html><p>page {i}</p><img src="stable.gif">'
+                      '<img src="absent.gif"><a href="#anchor">anchor</a>')
+                if i%4==0:
+                    data+=f'<img src="recover-{i//4%8}.gif">'
+                retained.append((f"page-{i}.html",(data+"</html>").encode()))
+            appended=[(f"recover-{i}.gif",f"asset {i}".encode()) for i in range(8)]
+            appended += [(f"new-{i}.html",
+                          f'<p>new {i}</p><img src="stable.gif"><img src="recover-{i%8}.gif">'.encode())
+                         for i in range(16)]
+            write_tar(a,retained);write_tar(b,appended)
+            ap,bp=file_digest(a),file_digest(b)
+            timing={}
+            def timed(label,fn):
+                start=perf_counter()
+                result=fn()
+                timing[label]=round(perf_counter()-start,6)
+                return result
+
+            old=base/"old";old_cat=base/"old-catalogue"
+            old_dep=base/"old-dependencies";old_inv=base/"old-inventory"
+            events=[]
+            timed("retained_build",lambda:build(a,old,ap,dependency_sink=events.append))
+            old_report=timed("retained_catalogue",lambda:build_catalogue(old,old_cat))
+            pins=dict(expected_manifest_sha256=file_digest(old/"manifest.json"),
+                      expected_catalogue_sha256=old_report["database_sha256"])
+            dep=timed("retained_dependencies",lambda:build_dependency_store(events,old_cat,old_dep,**pins))
+            inv=timed("retained_inventory",lambda:seal_presentation_inventory(old,old_cat,old_inv,**pins))
+            old_before=tree(old)
+            old_cat_pin=file_digest(old_cat/"catalogue.sqlite3")
+            old_dep_pin=file_digest(old_dep/"dependencies.sqlite3")
+
+            def complete(stage,label):
+                rec=stage/"reconstruction"
+                final=timed(label+"_catalogue",lambda:build_catalogue(rec,stage/"catalogue"))
+                binding=dict(expected_manifest_sha256=file_digest(rec/"manifest.json"),
+                             expected_catalogue_sha256=final["database_sha256"])
+                inventory=timed(label+"_inventory",lambda:seal_presentation_inventory(
+                    rec,stage/"catalogue",stage/"inventory",**binding))
+                binding["expected_inventory_sha256"]=inventory["inventory_sha256"]
+                renewed=timed(label+"_renewal",lambda:renew_dependency_store(
+                    rec,stage/"catalogue",stage/"inventory",stage/"dependencies",**binding))
+                binding.update(expected_dependency_sha256=renewed["database_sha256"],
+                               expected_summary_sha256=file_digest(rec/"summary.json"))
+                seal=timed(label+"_seal",lambda:seal_publication_stage(stage,**binding))
+                dest=base/(label+"-published")
+                timed(label+"_publish",lambda:publish_sealed_stage(stage,dest,
+                    **dict(binding,expected_publication_sha256=seal["publication_sha256"])))
+                return dest,renewed
+
+            clean=base/"clean-stage";clean.mkdir()
+            timed("clean_build",lambda:build(a,clean/"reconstruction",ap,
+                                            additional=b,additional_expected=bp))
+            clean_published,clean_renewed=complete(clean,"clean")
+            rec=clean_published/"reconstruction"
+            expected_site=tree(rec/"site")
+            expected_payloads=tree(rec/"payloads")
+            expected_manifest=json.loads((rec/"manifest.json").read_text())
+            expected_summary=json.loads((rec/"summary.json").read_text())
+            expected_audits=audits(clean_published/"catalogue")
+            clean_size=footprint(clean_published)
+            shutil.rmtree(clean_published)
+
+            stage=base/"incremental-stage";stage.mkdir()
+            packet,candidate=base/"packet",base/"candidate"
+            receipt=timed("incremental_extract",lambda:extract_appended_archive_batch(
+                [(b,bp)],old_cat,packet,**pins))
+            packet_pins=dict(pins,expected_packet_sha256=receipt["packet_sha256"])
+            cand=timed("incremental_candidate",lambda:build_append_candidate(
+                old_cat,packet,candidate,**packet_pins))
+            integration_pins=dict(packet_pins,expected_candidate_sha256=cand["database_sha256"],
+                expected_inventory_sha256=inv["inventory_sha256"],
+                expected_dependency_sha256=dep["database_sha256"])
+            def integrate(output):
+                return reconstruct_append_candidate(old,old_cat,old_dep,old_inv,
+                    packet,candidate,output,**integration_pins)
+
+            # Explicit rejection before creating output when available scratch
+            # or probe budget is insufficient. No claim of a hard disk quota.
+            with patch("shutil.disk_usage",return_value=shutil._ntuple_diskusage(1,1,0)):
+                with self.assertRaisesRegex(ValueError,"Insufficient integration scratch"):
+                    integrate(base/"no-space")
+            self.assertFalse((base/"no-space").exists())
+            with patch("geocities_rebuild.catalogue_queries.MAX_PLAN_PROBES",1):
+                with self.assertRaises(CandidateLimit):
+                    integrate(base/"probe-limit")
+            self.assertFalse((base/"probe-limit").exists())
+
+            result=timed("incremental_build",lambda:integrate(stage/"reconstruction"))
+            published,renewed=complete(stage,"incremental")
+            rec=published/"reconstruction"
+            self.assertEqual(tree(rec/"site"),expected_site)
+            self.assertEqual(tree(rec/"payloads"),expected_payloads)
+            self.assertEqual(json.loads((rec/"manifest.json").read_text()),expected_manifest)
+            self.assertEqual(json.loads((rec/"summary.json").read_text()),expected_summary)
+            self.assertEqual(audits(published/"catalogue"),expected_audits)
+            self.assertEqual(result["members"],537)
+            self.assertEqual(len(result["missing"]),512)
+            self.assertEqual(result["operations"],dict(regenerated_text=128,copied_text=384,
+                                copied_assets=1,new_assets=8,new_text=16))
+            self.assertEqual(renewed["references"],1696)
+            self.assertEqual(renewed["references"],clean_renewed["references"])
+            self.assertEqual(tree(old),old_before)
+            self.assertEqual(file_digest(old_cat/"catalogue.sqlite3"),old_cat_pin)
+            self.assertEqual(file_digest(old_dep/"dependencies.sqlite3"),old_dep_pin)
+            self.assertEqual(file_digest(a),ap);self.assertEqual(file_digest(b),bp)
+            # One warm-host observation only. No speed threshold or causal
+            # performance claim. Existing source preparation is excluded
+            # from the incremental total but reported separately.
+            import resource
+            report=dict(retained_members=513,appended_members=24,final_members=537,
+                reference_observations=renewed["references"],missing=len(result["missing"]),
+                operations=result["operations"],seconds=timing,
+                clean_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("clean_")),6),
+                incremental_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("incremental_")),6),
+                retained_preparation_seconds=round(sum(v for k,v in timing.items() if k.startswith("retained_")),6),
+                clean_published_footprint=clean_size,incremental_published_footprint=footprint(published),
+                packet_footprint=footprint(packet),candidate_footprint=footprint(candidate),
+                process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+            print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(report,sort_keys=True),flush=True)
+
