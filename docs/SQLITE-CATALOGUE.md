@@ -608,4 +608,13 @@ The iterator must be exhausted before accepting its projection; it
 uses the existing dependency/plan budgets and reads metadata only.
 Synthetic test compares projected retained missing rows with a full
 clean expanded build and compares the predicted dirty retained pages
-with actual changed presentation bytes. Targeted CI pending.
+with actual changed presentation bytes. Targeted CI passed (below).
+
+[Catalogue fast 49294193469](https://github.com/NixMcRetro/GeoCities/actions/runs/49294193469),
+job 151669133498, at 203d26b55ec50ed646bbc541b7c1df0e398458b6: 34 s workflow,
+18 tests in 0.783 s, all passed, no observed ResourceWarning. The fixture
+correctly flagged two dirty retained pages, including an otherwise
+unaffected href whose missing ID shifted, and matched all retained
+missing rows against the clean expanded reconstruction. No full-suite
+rerun. Next Geo28D2: regenerate selected presentations and compare
+complete output/report bytes, including appended documents.
