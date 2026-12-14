@@ -568,6 +568,52 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(directory.route("/history/www.example.com/Site/index.html")[0], 302)
         self.assertEqual(directory.route("/history/www.example.com/Site/")[0], 200)
 
+    def test_date_claims_and_exact_versions(self):
+        from geocities_rebuild.international_pilot import inspect_date_claims
+        data = (b'<meta name="dc.date" content="2003-04-05">'
+                b'<meta http-equiv="last-modified" content="2010-01-02">'
+                b'<script>Last updated: 2011-01-01</script>'
+                b'<p>Last updated: 2009-02-03</p><p>Last updated: 2009-02-30</p>')
+        digest = sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            relative = Path("payloads") / "sha256" / digest[:2] / digest
+            obj = root / relative
+            obj.parent.mkdir(parents=True)
+            obj.write_bytes(data)
+            obj.chmod(0o400)
+            def row(i, path, mtime):
+                return dict(id=i, host="www.example.com", path_hex=path.hex(),
+                            archive_sha256="a"*64, member_ordinal=i, sha256=digest,
+                            presentation=f"r/{i}/{kind(path)}",
+                            url="http://www.example.com" + path.decode(),
+                            payload=relative.as_posix(), size=len(data), mtime=mtime)
+            rows = [row(0, b"/page.html?x=A", 1262304000),
+                    row(1, b"/page.html?x=A", 1293840000),
+                    row(2, b"/page.html?x=a", None)]
+            directory = ArchiveDirectory(rows, root=root)
+            evidence = inspect_date_claims(root, rows[0])
+            self.assertEqual(evidence["status"], "digest-verified HTML inspected")
+            self.assertEqual({c["date"] for c in evidence["claims"]},
+                             {"2003-04-05", "2010-01-02", "2009-02-03"})
+            self.assertIsNone(evidence["verified_capture_date"])
+            self.assertIsNone(evidence["recorded_http_last_modified"])
+            detail = directory.route("/dates/0")[1]
+            self.assertIn("HTML http-equiv claim", detail)
+            self.assertIn("Verified capture date: unknown", detail)
+            version = directory.route("/versions/0")[1]
+            self.assertIn('id="d0"', version)
+            self.assertIn('id="d1"', version)
+            self.assertNotIn('id="d2"', version)
+            self.assertIn("No automatic selection", version)
+            self.assertIn('id="d1"', directory.route("/dates?year=2011")[1])
+            self.assertEqual(directory.route("/dates?year=2011&page=2")[0], 400)
+            self.assertEqual(directory.route("/dates/99")[0], 404)
+            self.assertEqual(directory.late_mtime_audit()["indexed_post_2009_occurrences"], 2)
+            obj.chmod(0o600)
+            self.assertEqual(inspect_date_claims(root, rows[0])["status"],
+                             "object or HTML verification failed")
+
     def test_large_missing_report_http_acceptance(self):
         # Synthetic metadata only: comparable scale, no archive payloads or
         # real URLs. Test the same CLI helper used on an operator's manifest.

@@ -16,6 +16,7 @@ from io import BytesIO
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import stat
 from pathlib import Path
 import posixpath
 import re
@@ -591,10 +592,114 @@ def member_time_label(row):
             else "TAR member mtime unavailable")
 
 
+DATE_SCAN_LIMIT = 1024 * 1024
+DATE_TOKEN = re.compile(r"(?<![0-9])(?:19[0-9]{2}|20[0-9]{2})-[0-9]{2}-[0-9]{2}(?![0-9])")
+DATE_META = {"date", "dc.date", "dc.date.created", "dc.date.modified",
+             "dcterms.created", "dcterms.modified", "last-modified",
+             "article:published_time", "article:modified_time"}
+DATE_VISIBLE = re.compile(r"\b(?:last\s+(?:updated|modified)|updated\s+on|modified\s+on)"
+                          r"\s*[:=-]?\s*((?:19[0-9]{2}|20[0-9]{2})-[0-9]{2}-[0-9]{2})", re.I)
+
+
+class DateClaims(HTMLParser):
+    """Narrow lexical evidence, not authenticated author or HTTP metadata."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.claims = []
+        self.hidden = []
+        self.truncated = False
+
+    def record(self, source, value):
+        for match in DATE_TOKEN.finditer(value):
+            try:
+                day = datetime.strptime(match.group(), "%Y-%m-%d").date().isoformat()
+            except ValueError:
+                continue
+            claim = dict(kind=source, date=day, line=self.getpos()[0])
+            if claim not in self.claims:
+                if len(self.claims) >= 32:
+                    self.truncated = True
+                    return
+                self.claims.append(claim)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "template"):
+            self.hidden.append(tag)
+        if self.hidden or tag != "meta":
+            return
+        fields = dict(attrs)
+        for field in ("name", "property", "http-equiv"):
+            key = (fields.get(field) or "").lower()
+            if key in DATE_META:
+                kind = "HTML http-equiv claim" if field == "http-equiv" else "HTML metadata claim"
+                self.record(kind + ": " + key, fields.get("content") or "")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if self.hidden and self.hidden[-1] == tag:
+            self.hidden.pop()
+
+    def handle_data(self, data):
+        if not self.hidden:
+            for match in DATE_VISIBLE.finditer(data):
+                self.record("HTML text update claim", match[1])
+
+
+def inspect_date_claims(root, row):
+    """Inspect only small, digest-verified immutable local payload objects."""
+    result = dict(status="not inspected", claims=[], truncated=False,
+                  verified_capture_date=None, recorded_http_last_modified=None)
+    if root is None:
+        result["status"] = "no object store supplied"
+        return result
+    if not row["presentation"].endswith("/page.html"):
+        result["status"] = "non-HTML occurrence; no HTML claims inspected"
+        return result
+    digest, size = row.get("sha256"), row.get("size")
+    if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or
+            type(size) is not int or size < 0):
+        result["status"] = "invalid payload identity"
+        return result
+    if size > DATE_SCAN_LIMIT:
+        result["status"] = "HTML exceeds 1 MiB inspection limit"
+        return result
+    relative = Path("payloads") / "sha256" / digest[:2] / digest
+    if row.get("payload") != relative.as_posix():
+        result["status"] = "unsupported object layout"
+        return result
+    obj = root / relative
+    try:
+        if obj.resolve() != obj:
+            raise ValueError("noncanonical object path")
+        fd = os.open(obj, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_mode & 0o222 or
+                    info.st_size != size):
+                raise ValueError("object metadata mismatch")
+            data = stream.read(DATE_SCAN_LIMIT + 1)
+        if len(data) != size or sha256(data).hexdigest() != digest:
+            raise ValueError("object digest mismatch")
+        text, _, _, _ = decode_text(data, row["host"])
+        parser = DateClaims()
+        parser.feed(text)
+        parser.close()
+    except (OSError, ValueError, UnicodeError, LookupError):
+        result["status"] = "object or HTML verification failed"
+        return result
+    result.update(status="digest-verified HTML inspected", claims=parser.claims,
+                  truncated=parser.truncated)
+    return result
+
+
 class ArchiveDirectory:
     """Read-only navigation over a completed, bounded occurrence manifest."""
 
-    def __init__(self, records, missing=()):
+    def __init__(self, records, missing=(), root=None):
+        self.root = Path(root).resolve() if root is not None else None
         if len(records) > MAX_CATALOGUE:
             raise ValueError("Directory occurrence limit exceeded")
         self.index = defaultdict(list)
@@ -633,6 +738,10 @@ class ArchiveDirectory:
                 self.site_groups[host][self.site_key(stem)].add(path)
 
         self.indexed_hosts = {host for host, _ in self.index}
+        self.date_years = defaultdict(list)
+        for oid, row in sorted(self.by_id.items()):
+            stamp = member_datetime(row)
+            self.date_years[str(stamp.year) if stamp else "unknown"].append(row)
         self.folded = defaultdict(list)
         for (host, path), rows in self.index.items():
             if b"?" not in path:
@@ -703,6 +812,108 @@ class ArchiveDirectory:
         explanation = ("Multiple distinct payloads in source archive" if same
                        else "Different payloads; no candidate in source archive")
         return rows, tier + " - " + explanation
+
+    def date_link(self, row):
+        return self.link("/dates/" + str(row["id"]), "Date evidence")
+
+    def version_link(self, row):
+        return self.link("/versions/" + str(row["id"]), "Exact URL versions")
+
+    def date_page(self, query):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
+        if any(k not in ("year", "page") or len(v) != 1 for k, v in params.items()):
+            raise ValueError("Invalid date filter")
+        year = params.get("year", [""])[0]
+        if year and year not in self.date_years:
+            raise ValueError("Unknown member year")
+        number = self.report_number(params.get("page", ["1"])[0])
+        parts = ["<p>Indexed occurrences by recorded TAR member modification year (UTC), "
+                 "not capture chronology. No automatic selection. Verified capture dates and "
+                 "recorded HTTP Last-Modified are unavailable in this pilot manifest.</p><ul>"]
+        for y, rows in sorted(self.date_years.items()):
+            parts.append("<li>" + self.link("/dates?" + urlencode({"year": y}), y) +
+                         ": " + str(len(rows)) + " occurrences</li>")
+        parts.append("</ul>")
+        if not year:
+            if number != 1:
+                raise ValueError("Choose a year before paging")
+            return self.document("Historical date evidence", "".join(parts))
+        parts.append(self.date_rows(self.date_years[year], number,
+                                    "/dates?" + urlencode({"year": year}) + "&"))
+        return self.document("Historical date evidence", "".join(parts))
+
+    def date_rows(self, rows, number, prefix):
+        pages = max(1, (len(rows) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE)
+        if not 1 <= number <= pages:
+            raise ValueError("Date occurrence page out of range")
+        start = (number - 1) * MISSING_PAGE_SIZE
+        parts = ["<p>" + str(len(rows)) + " occurrences; page " + str(number) +
+                 " of " + str(pages) + ".</p><ol>"]
+        for row in rows[start:start + MISSING_PAGE_SIZE]:
+            parts.append('<li id="d%d">' % row["id"] +
+                         self.link(self.replay_link(row), row["url"]) + "<br>" +
+                         escape(member_time_label(row)) + " | " + self.date_link(row) +
+                         " | " + self.version_link(row) + "<br>Source " +
+                         escape(row["archive_sha256"]) + ", member " +
+                         str(row["member_ordinal"]) + ", SHA-256 " +
+                         escape(row["sha256"]) + "</li>")
+        parts.append("</ol>")
+        for n, label in ((1, "First"), (number - 1, "Previous"),
+                         (number + 1, "Next"), (pages, "Last")):
+            if 1 <= n <= pages and n != number:
+                parts.append(self.link(prefix + "page=" + str(n), label) + " | ")
+        return "".join(parts)
+
+    def date_detail(self, oid):
+        row = self.by_id.get(oid)
+        if row is None:
+            return 404, self.document("Occurrence not found", "")
+        evidence = inspect_date_claims(self.root, row)
+        parts = ["<p>" + escape(member_time_label(row)) +
+                 "</p><p>Verified capture date: unknown. Recorded HTTP Last-Modified: unavailable.</p>",
+                 "<p>HTML author/page claims (unverified): " + escape(evidence["status"]) + "</p><ul>"]
+        for claim in evidence["claims"]:
+            parts.append("<li>" + escape(claim["kind"]) + ": " + escape(claim["date"]) +
+                         " (parser line " + str(claim["line"]) + ")</li>")
+        if evidence["truncated"]:
+            parts.append("<li>Claim limit reached; evidence incomplete.</li>")
+        parts.append("</ul><p>Absence of a recognised claim is not proof of absence of dates. "
+                     "HTML http-equiv is not a recorded HTTP response header.</p><p>" +
+                     self.link(self.replay_link(row), "Replay this occurrence") + " | " +
+                     self.version_link(row) + "</p>")
+        return 200, self.document("Occurrence date evidence", "".join(parts))
+
+    def version_page(self, oid, query):
+        row = self.by_id.get(oid)
+        if row is None:
+            return 404, self.document("Occurrence not found", "")
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=1, strict_parsing=True)
+        if any(k != "page" or len(v) != 1 for k, v in params.items()):
+            raise ValueError("Invalid version page")
+        number = self.report_number(params.get("page", ["1"])[0])
+        rows = self.index[row["host"], bytes.fromhex(row["path_hex"])]
+        rows = sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"]))
+        return 200, self.document("Exact URL versions", "<p>Exact host, path and query only. "
+                                  "Source/member order is not capture chronology. " +
+                                  str(len({r["sha256"] for r in rows})) +
+                                  " distinct payloads. No automatic selection.</p>" +
+                                  self.date_rows(rows, number, "/versions/" + str(oid) + "?"))
+
+    def late_mtime_audit(self):
+        rows = [r for y, rs in sorted(self.date_years.items()) if y != "unknown" and int(y) > 2009
+                for r in rs]
+        counts = Counter()
+        claims = Counter()
+        for row in rows[:32]:
+            evidence = inspect_date_claims(self.root, row)
+            stamp = member_datetime(row)
+            counts[str(stamp.year) + ": " + evidence["status"]] += 1
+            for claim in evidence["claims"]:
+                claims[claim["kind"] + ": " + claim["date"][:4]] += 1
+        return dict(indexed_post_2009_occurrences=len(rows), inspected=min(32, len(rows)),
+                    inspection_limit=32, inspection_status=dict(counts),
+                    unverified_claim_years=dict(claims),
+                    note="Member mtime and HTML claims are not verified capture dates.")
 
     def index_conflict_audit(self):
         """Aggregate eligible source-affine conflict evidence; no private URLs."""
@@ -1085,6 +1296,7 @@ class ArchiveDirectory:
     @staticmethod
     def document(title, body):
         return page(title, '<nav><a href="/browse/">Hosts</a> | <a href="/cases">Case collisions</a> | '
+                    '<a href="/dates">Date evidence</a> | '
                     '<a href="/index.html">Original directory</a> | '
                     '<a href="/missing.html">Missing resources</a></nav>'
                     '<h1>' + escape(title) + '</h1>' + body)
@@ -1151,7 +1363,8 @@ class ArchiveDirectory:
             rows = self.index[host, path]
             items.append("<li>" + self.link(self.history_link(host, path),
                                           historic_url(host, path)) +
-                         (f" - {len(rows)} occurrences" if len(rows) > 1 else "") + "</li>")
+                         (f" - {len(rows)} occurrences" if len(rows) > 1 else "") +
+                         " | " + self.version_link(rows[0]) + "</li>")
         return self.document(host + " - " + label,
                              "<p>" + self.link(self.browse_link(host), "Back to host") + "</p>" +
                              intro + "<ul>" + "".join(items) + "</ul>")
@@ -1172,7 +1385,8 @@ class ArchiveDirectory:
             items.append("<li>" + self.link(self.replay_link(row), label) +
                          " - " + escape(row["sha256"][:16]) +
                          " - " + escape(row["url"]) + "<br>" +
-                         escape(member_time_label(row)) + "</li>")
+                         escape(member_time_label(row)) + " | " + self.date_link(row) +
+                         " | " + self.version_link(row) + "</li>")
         digests = len({r["sha256"] for r in rows})
         equivalence = ("Equivalent payloads" if digests == 1 else "Conflicting payloads")
         intro = ("No exact path or directory-index match. These are case-related candidates; "
@@ -1192,6 +1406,16 @@ class ArchiveDirectory:
                 return 400, self.document("Invalid request", "")
             if u.path in ("/", "/browse", "/browse/"):
                 return 200, self.hosts_page()
+            if u.path == "/dates":
+                return 200, self.date_page(u.query)
+            if u.path.startswith("/dates/"):
+                if u.query:
+                    raise ValueError("Unexpected date detail query")
+                oid = u.path[len("/dates/"):]
+                return self.date_detail(0 if oid == "0" else self.report_number(oid))
+            if u.path.startswith("/versions/"):
+                oid = u.path[len("/versions/"):]
+                return self.version_page(0 if oid == "0" else self.report_number(oid), u.query)
             if u.path == "/cases":
                 return 200, self.case_page(u.query)
             if u.path.startswith("/cases/"):
@@ -1304,7 +1528,7 @@ def serve(root, port, browse=False):
     handler = partial(Handler, directory=str(root/"site"))
     if browse:
         manifest = json.loads((root/"manifest.json").read_text())
-        directory = ArchiveDirectory(manifest["records"], manifest["missing"])
+        directory = ArchiveDirectory(manifest["records"], manifest["missing"], root=root)
         handler = partial(BrowseHandler, directory=str(root/"site"), archive_directory=directory)
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Private preview: http://127.0.0.1:{port}/", flush=True)
@@ -1329,7 +1553,7 @@ def verify_browse(root):
         manifest = json.load(stream)
     load_seconds = perf_counter() - started
     started = perf_counter()
-    directory = ArchiveDirectory(manifest["records"], manifest["missing"])
+    directory = ArchiveDirectory(manifest["records"], manifest["missing"], root=root)
     index_seconds = perf_counter() - started
     # Independent reference ordering and membership expectations from manifest.
     missing = sorted(manifest["missing"], key=lambda row: row["id"])
@@ -1454,6 +1678,35 @@ def verify_browse(root):
             get("case_invalid", "/cases?page=0", 400)
             get("case_unknown", "/cases/" + str(len(groups) + 1), 404)
             report["index_conflict_evidence"] = directory.index_conflict_audit()
+            get("dates", "/dates", marker="not capture chronology")
+            years = defaultdict(list)
+            for row in sorted(manifest["records"], key=lambda r: r["id"]):
+                if "presentation" in row:
+                    stamp = member_datetime(row)
+                    years[str(stamp.year) if stamp else "unknown"].append(row)
+            for year in sorted(years):
+                rows = years[year]
+                pages = (len(rows) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE
+                for number in sorted({1, pages}):
+                    body = get("dates_" + year + "_" + str(number),
+                               "/dates?" + urlencode({"year": year, "page": number}),
+                               marker=str(len(rows)) + " occurrences")
+                    actual = [int(v) for v in re.findall(rb'<li id="d([0-9]+)"', body)]
+                    start = (number - 1) * MISSING_PAGE_SIZE
+                    require(actual == [r["id"] for r in rows[start:start + MISSING_PAGE_SIZE]],
+                            "date occurrence IDs")
+            if directory.by_id:
+                first = next(iter(directory.by_id.values()))
+                get("date_detail", "/dates/" + str(first["id"]), marker="Verified capture date: unknown")
+                get("version_detail", "/versions/" + str(first["id"]), marker="No automatic selection.")
+            for i, row in enumerate(r for year, rows in sorted(years.items())
+                                    if year != "unknown" and int(year) > 2009 for r in rows):
+                if i >= 32:
+                    break
+                get("late_date_" + str(i), "/dates/" + str(row["id"]),
+                    marker="Verified capture date: unknown")
+            report["late_mtime_evidence"] = directory.late_mtime_audit()
+            get("dates_invalid", "/dates?page=0", 400)
             get("invalid_page", "/missing.html?page=0", 400)
             get("unknown_reference", "/missing/" + str(max([m["id"] for m in missing], default=0) + 1), 404)
         finally:
@@ -1494,8 +1747,10 @@ def main():
         build(args.source, args.output, args.sha256, base=args.base)
     elif args.command == "audit":
         manifest = json.loads((args.output / "manifest.json").read_text())
-        directory = ArchiveDirectory(manifest["records"], manifest["missing"])
-        print(json.dumps(directory.evidence_audit(), indent=2))
+        directory = ArchiveDirectory(manifest["records"], manifest["missing"], root=args.output)
+        report = directory.evidence_audit()
+        report["late_mtime_evidence"] = directory.late_mtime_audit()
+        print(json.dumps(report, indent=2))
     elif args.command == "verify-browse":
         print(json.dumps(verify_browse(args.output.resolve()), indent=2))
     else:
