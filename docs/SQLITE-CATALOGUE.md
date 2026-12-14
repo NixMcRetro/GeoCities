@@ -748,3 +748,40 @@ manifest and catalogue hashes. No full-suite rerun. Next independently
 reparse retained source payloads and verify complete dependency
 observations, selected outcomes and derived presentation bytes; retain
 fail-closed handling of unsupported/skipped sources pending policy.
+
+
+## Geo29B - Independent retained dependency reparse (15th December 2026)
+
+verify_retained_reparse independently reopens the pinned reconstruction,
+catalogue, dependency database and sealed presentation inventory. Reparse
+all retained HTML/CSS from canonical content-addressed payload paths,
+verifying payload size and SHA-256, decoding metadata, source membership
+and coverage, exact reference order and raw observations, selected identity
+and digest, source affinity and outcome counts. Recompute exact/folded probe
+membership by indexed primary-key checks plus global count equality.
+Compare missing and affinity records in manifest order, regenerated text
+against sealed presentation hashes, and regenerated global reports against
+verified retained bytes. No selective dirty-page decisions or stored
+outcomes used as rendering inputs. Static presentation assets are checked
+by the inventory, not a full audit of every original payload object.
+Reject unclassified/skipped sources rather than silently accept them.
+
+[Catalogue fast 49300099664](https://github.com/NixMcRetro/GeoCities/actions/runs/49300099664),
+job 151689836986, at b8d3014c58ba0d3409f02ef9d8a83b4283d7287d:
+completed success, 22 tests in 1.109 s, actual logs inspected, no observed
+ResourceWarning. New fixture verifies four text sources and seven references;
+rejects independently repinned false selection, omitted local fragment,
+missing/extra probes, incorrect source counts, HTML/CSS/global reports
+tampered before inventory sealing, and modified source payload. Restored
+fixture passes again; catalogue and dependency database hashes unchanged.
+No full-suite rerun.
+
+Verification is independent of the observation producer, not a second
+parser implementation or proof of arbitrary browser behaviour. Existing
+synthetic inventory, source, reference and byte limits apply; report and
+parser intermediate allocation are not hard memory bounds. Trusted
+quiescent filesystem only. No native execution, publication, or archive
+ingestion. Next: independent appended archive metadata and payload
+extraction, append-only identity validation, clean reconstruction parity,
+staged publication and recovery, realistic capacity validation. Unsupported
+or skipped documents remain fail-closed pending policy and parity.
