@@ -172,11 +172,15 @@ class CatalogueScaleTest(unittest.TestCase):
                          for i in range(16)]
             write_tar(a,retained);write_tar(b,appended)
             ap,bp=file_digest(a),file_digest(b)
+            from geocities_rebuild import catalogue_queries as cq
             timing={}
+            inventory_scans={}
             def timed(label,fn):
                 start=perf_counter()
-                result=fn()
+                with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                    result=fn()
                 timing[label]=round(perf_counter()-start,6)
+                inventory_scans[label]=scan.call_count
                 return result
 
             old=base/"old";old_cat=base/"old-catalogue"
@@ -262,6 +266,10 @@ class CatalogueScaleTest(unittest.TestCase):
                                 copied_assets=1,new_assets=8,new_text=16))
             self.assertEqual(renewed["references"],1696)
             self.assertEqual(renewed["references"],clean_renewed["references"])
+            for label in ("clean_inventory","clean_renewal","clean_seal","clean_publish",
+                          "incremental_build","incremental_inventory","incremental_renewal",
+                          "incremental_seal","incremental_publish"):
+                self.assertEqual(inventory_scans[label],1,label)
             self.assertEqual(tree(old),old_before)
             self.assertEqual(file_digest(old_cat/"catalogue.sqlite3"),old_cat_pin)
             self.assertEqual(file_digest(old_dep/"dependencies.sqlite3"),old_dep_pin)
@@ -272,7 +280,7 @@ class CatalogueScaleTest(unittest.TestCase):
             import resource
             report=dict(retained_members=513,appended_members=24,final_members=537,
                 reference_observations=renewed["references"],missing=len(result["missing"]),
-                operations=result["operations"],seconds=timing,
+                operations=result["operations"],seconds=timing,inventory_scans=inventory_scans,
                 clean_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("clean_")),6),
                 incremental_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("incremental_")),6),
                 retained_preparation_seconds=round(sum(v for k,v in timing.items() if k.startswith("retained_")),6),

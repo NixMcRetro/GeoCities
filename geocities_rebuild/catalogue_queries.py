@@ -1309,15 +1309,8 @@ def seal_presentation_inventory(reconstruction, catalogue_directory, output, *,
                 files=len(snapshot["files"]), total_bytes=snapshot["total_bytes"])
 
 
-def verify_presentation_inventory(reconstruction, catalogue_directory, inventory_directory, *,
-                                  expected_manifest_sha256, expected_catalogue_sha256,
-                                  expected_inventory_sha256):
-    """Verify independent seal AND current site; return renderer text pins.
-
-    A digest alone does not authenticate initially generated text or prove
-    parser coverage. No publication, recovery, native or concurrent safety
-    claim; a failed or partial inventory has no independent acceptance pin.
-    """
+def _read_pinned_inventory(inventory_directory, expected_inventory_sha256):
+    """Verify only the inventory bytes; not current site or semantic validity."""
     expected = pin(expected_inventory_sha256)
     directory = Path(inventory_directory)
     inventory = directory / "inventory.json"
@@ -1327,6 +1320,19 @@ def verify_presentation_inventory(reconstruction, catalogue_directory, inventory
         data = stream.read(MAX_PRESENTATION_INVENTORY + 1)
     if len(data) > MAX_PRESENTATION_INVENTORY or sha256(data).hexdigest() != expected:
         raise ValueError("Presentation inventory seal mismatch")
+    return data
+
+
+def verify_presentation_inventory(reconstruction, catalogue_directory, inventory_directory, *,
+                                  expected_manifest_sha256, expected_catalogue_sha256,
+                                  expected_inventory_sha256):
+    """Verify independent seal AND current site; return renderer text pins.
+
+    A digest alone does not authenticate initially generated text or prove
+    parser coverage. No publication, recovery, native or concurrent safety
+    claim; a failed or partial inventory has no independent acceptance pin.
+    """
+    data = _read_pinned_inventory(inventory_directory, expected_inventory_sha256)
     snapshot = _presentation_snapshot(reconstruction, catalogue_directory,
                     expected_manifest_sha256=expected_manifest_sha256,
                     expected_catalogue_sha256=expected_catalogue_sha256)
@@ -1566,8 +1572,11 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
         raise FileExistsError(output)
     binding = dict(expected_manifest_sha256=expected_manifest_sha256,
                    expected_catalogue_sha256=expected_catalogue_sha256)
-    verify_presentation_inventory(root, catalogue, inventory, **binding,
-                                  expected_inventory_sha256=expected_inventory_sha256)
+    # Cheap early seal check. The fresh, complete site inventory scan and
+    # independent reparse still occur after candidate construction, before
+    # the temporary directory can be renamed into the accepted output.
+    # Invalid current site bytes may cost scratch work, never acceptance.
+    _read_pinned_inventory(inventory, expected_inventory_sha256)
 
     def observations():
         sources = references = payload_bytes = event_bytes = 0

@@ -2110,8 +2110,19 @@ print(json.dumps(result, sort_keys=True), flush=True)
             inv=cq.seal_presentation_inventory(stage/"reconstruction",stage/"catalogue",
                                                stage/"inventory",**pins)
             pins["expected_inventory_sha256"]=inv["inventory_sha256"]
-            renewal=cq.renew_dependency_store(stage/"reconstruction",stage/"catalogue",
-                stage/"inventory",stage/"dependencies",**pins)
+            with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                renewal=cq.renew_dependency_store(stage/"reconstruction",stage/"catalogue",
+                    stage/"inventory",stage/"dependencies",**pins)
+                self.assertEqual(scan.call_count,1)
+            original=stage/"reconstruction"/"site"/"r/0/page.html"
+            good=original.read_bytes()
+            original.write_bytes(good+b"tampered before renewal")
+            with self.assertRaisesRegex(ValueError,"Presentation inventory"):
+                cq.renew_dependency_store(stage/"reconstruction",stage/"catalogue",
+                    stage/"inventory",base/"bad-renewal",**pins)
+            self.assertFalse((base/"bad-renewal").exists())
+            self.assertEqual(list(base.glob(".dependency-renewal-*")),[])
+            original.write_bytes(good)
             pins.update(expected_dependency_sha256=renewal["database_sha256"],
                         expected_summary_sha256=result["summary_sha256"])
             with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
