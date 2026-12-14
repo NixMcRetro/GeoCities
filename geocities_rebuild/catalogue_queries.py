@@ -1667,9 +1667,102 @@ MAX_APPEND_STREAM_BYTES = 256 * 1024**2
 MAX_APPEND_PACKET_BYTES = 16 * 1024**2
 
 
-def extract_appended_tar_batch(sources, catalogue_directory, output, *,
+def _zip_append_projection(member, archive_pin, oid, ordinal):
+    """Validate preserved ZIP header evidence and project common occurrence fields.
+
+    ZIP timestamps are DOS local fields, not a fabricated Unix mtime. The
+    regular/directory type byte is a common catalogue projection, not a TAR
+    header claim. Keep the exact ZIP headers and raw names separately.
+    """
+    import base64
+    import struct
+    import stat
+    from .zip_stream import _name, LOCAL, CENTRAL, MAX_NAME
+    from .source_inventory import raw_key
+    def decode(value):
+        data=base64.b64decode(value,validate=True)
+        if raw_key(data)!=value:
+            raise ValueError("Noncanonical ZIP header evidence")
+        return data
+    if set(member)!={"ordinal","header_offset","data_offset","path_b64","local_header_b64",
+            "type","size","compressed_size","flags","method","dos_time","dos_date","crc32",
+            "sha256","central_ordinal","central_header_b64","creator_version",
+            "external_attributes","internal_attributes","comment_b64"}:
+        raise ValueError("Unexpected ZIP member evidence")
+    raw=decode(member["path_b64"])
+    local=decode(member["local_header_b64"])
+    central=decode(member["central_header_b64"])
+    comment=decode(member["comment_b64"])
+    if len(local)<30 or len(central)<46:
+        raise ValueError("Truncated ZIP header evidence")
+    sig,need,flags,method,tm,date,crc,cs,us,nl,el=struct.unpack("<4s5H3I2H",local[:30])
+    c=struct.unpack("<4s6H3I5H2I",central[:46])
+    _,made,cneed,cflags,cmethod,ctm,cdate,ccrc,ccs,cus,cnl,cel,cl,disk,internal,external,offset=c
+    directory=_name(raw,flags)
+    host=made>>8
+    file_kind=stat.S_IFMT(external>>16) if host==3 else 0
+    if (sig!=LOCAL or c[0]!=CENTRAL or el or cel or disk or need not in (10,20)
+            or method not in (0,8) or flags & ~(0x800 | (6 if method==8 else 0))
+            or (method==8 and need<20) or (method==0 and cs!=us)
+            or not 1<=nl<=MAX_NAME or nl!=len(raw) or cnl!=nl
+            or cl!=len(comment) or local[30:]!=raw or central[46:]!=raw+comment
+            or (need,flags,method,tm,date,crc,cs,us)!=(cneed,cflags,cmethod,ctm,cdate,ccrc,ccs,cus)
+            or host not in (0,3) or file_kind not in (0,stat.S_IFDIR if directory else stat.S_IFREG)
+            or external & 8 or (external & 16 and not directory) or (directory and us)
+            or natural(member["ordinal"])!=ordinal or natural(member["header_offset"])!=offset
+            or natural(member["data_offset"])!=offset+len(local)
+            or natural(member["compressed_size"])!=cs or natural(member["size"])!=us
+            or member["flags"]!=flags or member["method"]!=method
+            or member["dos_time"]!=tm or member["dos_date"]!=date or member["crc32"]!=f"{crc:08x}"
+            or member["creator_version"]!=made or member["external_attributes"]!=external
+            or member["internal_attributes"]!=internal
+            or member["type"]!=("directory" if directory else "file")):
+        raise ValueError("ZIP header evidence mismatch")
+    if directory:
+        if member["sha256"] is not None:
+            raise ValueError("ZIP directory has payload digest")
+    else:
+        pin(member["sha256"])
+    natural(member["central_ordinal"])
+    return dict(id=oid,archive_sha256=archive_pin,member_ordinal=ordinal,
+                name=raw.decode("utf-8","surrogateescape"),name_hex=raw.hex(),
+                type_hex="35" if directory else "30",size=us,mtime=None,
+                offset=offset,offset_data=offset+len(local),zip_member=member)
+
+
+def _verify_zip_layout(archive, members):
+    """Check the complete local/central/EOCD metadata layout without source reads."""
+    import base64
+    import struct
+    from .source_inventory import raw_key
+    from .zip_stream import END
+    offset=0
+    for member in members:
+        if member["header_offset"]!=offset:
+            raise ValueError("ZIP local extent mismatch")
+        offset=member["data_offset"]+member["compressed_size"]
+    central_start=offset
+    ordered=sorted(members,key=lambda m:m["central_ordinal"])
+    if [m["central_ordinal"] for m in ordered]!=list(range(len(members))):
+        raise ValueError("ZIP central order mismatch")
+    for member in ordered:
+        offset+=len(base64.b64decode(member["central_header_b64"],validate=True))
+    central_size=offset-central_start
+    encoded=archive["zip_end_header_b64"]
+    end=base64.b64decode(encoded,validate=True)
+    if raw_key(end)!=encoded or len(end)<22:
+        raise ValueError("Invalid ZIP end evidence")
+    sig,disk,cd_disk,disk_count,count,cd_size,cd_offset,cl=struct.unpack("<4s4H2IH",end[:22])
+    if (sig!=END or disk or cd_disk or count!=disk_count or count!=len(members)
+            or cd_size!=central_size or cd_offset!=central_start or len(end)!=22+cl
+            or offset+len(end)!=archive["archive_bytes"]
+            or archive["zip_stream_bytes"]!=archive["archive_bytes"]):
+        raise ValueError("ZIP end directory evidence mismatch")
+
+
+def extract_appended_archive_batch(sources, catalogue_directory, output, *,
                                expected_manifest_sha256, expected_catalogue_sha256):
-    """Extract pinned GZIP/BZIP2/XZ TAR inputs to a new isolated packet.
+    """Extract pinned GZIP/BZIP2/XZ TAR or strict ZIP32 to an isolated packet.
 
     Preserve all occurrence metadata and regular payloads, including unindexed
     members. Never materialise archive member names as paths. The packet is
@@ -1681,7 +1774,11 @@ def extract_appended_tar_batch(sources, catalogue_directory, output, *,
     import lzma
     import shutil
     import tarfile
+    import zipfile
     from .international_pilot import Bounded, equal_files, historic_url
+    from .source_inventory import raw_key
+    from .zip_stream import inventory_zip
+    from .tar_stream import MAX_STREAM as ZIP_MAX_STREAM, MAX_MEMBERS as ZIP_MAX_MEMBERS
 
     manifest_pin, catalogue_pin = pin(expected_manifest_sha256), pin(expected_catalogue_sha256)
     catalogue, output = Path(catalogue_directory).resolve(), Path(output).resolve()
@@ -1712,10 +1809,11 @@ def extract_appended_tar_batch(sources, catalogue_directory, output, *,
             raise ValueError("Archive already present in append batch or retained catalogue")
         codecs_by_suffix = {".tar.gz": (gzip.open, "gzip_stream_bytes"),
                             ".tar.bz2": (bz2.open, "bzip2_stream_bytes"),
-                            ".tar.xz": (lzma.open, "xz_stream_bytes")}
+                            ".tar.xz": (lzma.open, "xz_stream_bytes"),
+                            ".zip": (None, "zip_stream_bytes")}
         formats = [v for suffix, v in codecs_by_suffix.items() if source.name.endswith(suffix)]
         if len(formats) != 1:
-            raise ValueError("Unsupported appended TAR compression")
+            raise ValueError("Unsupported appended archive format")
         size = source.stat().st_size
         compressed_bytes += size
         if compressed_bytes > MAX_APPEND_ARCHIVE_BYTES:
@@ -1735,76 +1833,130 @@ def extract_appended_tar_batch(sources, catalogue_directory, output, *,
     objects.mkdir()
     records, archives, stored = [], [], {}
     payload_bytes = stream_bytes = row_bytes = 0
+    def store_payload(row, stream_input, expected_digest=None):
+        nonlocal payload_bytes
+        oid=row["id"]
+        name=bytes.fromhex(row["name_hex"])
+        payload_bytes += row["size"]
+        if row["size"] < 0 or payload_bytes > MAX_APPEND_PAYLOAD_BYTES:
+            raise CandidateLimit("Append payload byte budget exceeded")
+        incoming = raw / ".incoming"
+        h, n = sha256(), 0
+        with stream_input as inp, incoming.open("xb") as out:
+            while chunk := inp.read(1024 * 1024):
+                n += len(chunk)
+                if n > row["size"]:
+                    raise ValueError("Appended member exceeds declared size")
+                h.update(chunk); out.write(chunk)
+        if n != row["size"]:
+            raise ValueError("Truncated appended member")
+        digest = h.hexdigest()
+        obj = objects / digest[:2] / digest
+        if digest in stored:
+            if stored[digest] != n or not equal_files(incoming, obj):
+                raise ValueError("Appended duplicate payload mismatch")
+            incoming.unlink()
+        else:
+            obj.parent.mkdir(exist_ok=True)
+            if obj.exists():
+                raise ValueError("Unexpected appended object")
+            incoming.rename(obj)
+            obj.chmod(0o400)
+            stored[digest] = n
+        if expected_digest is not None and digest!=expected_digest:
+            raise ValueError("Independent ZIP payload digest mismatch")
+        row.update(sha256=digest, payload=obj.relative_to(output).as_posix())
+        key = historical_key(name)
+        if key:
+            host, path = key
+            presentation = f"r/{oid}/{kind(path)}"
+            row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
+                       presentation=presentation)
+            if presentation.endswith(("/page.html", "/style.css")):
+                if n > MAX_TEXT:
+                    row["presentation_skipped"] = "text size limit"
+                else:
+                    _, encoding, confidence, declared = decode_text(
+                        obj.read_bytes(), host, presentation.endswith("/style.css"))
+                    row.update(charset=encoding, charset_confidence=confidence,
+                               declared_charset=declared)
+    def finish_row(row):
+        nonlocal row_bytes
+        row_bytes += len(packed(row))
+        if row_bytes > MAX_APPEND_PACKET_BYTES:
+            raise CandidateLimit("Append metadata byte budget exceeded")
+        records.append(row)
+
     for source, expected, size, opener, stream_key in inputs:
         before_entries, before_payload = len(records), payload_bytes
-        with opener(source, "rb") as compressed:
-            stream = Bounded(compressed, MAX_APPEND_STREAM_BYTES - stream_bytes)
-            with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8",
-                              errors="surrogateescape") as tar:
-                for ordinal, member in enumerate(tar):
-                    oid = retained + len(records)
-                    if oid >= MAX_APPEND_MEMBERS:
-                        raise CandidateLimit("Append member budget exceeded")
-                    name = member.name.encode("utf-8", "surrogateescape")
-                    row = dict(id=oid, archive_sha256=expected, member_ordinal=ordinal,
-                               name=member.name, name_hex=name.hex(), type_hex=member.type.hex(),
-                               size=member.size, mode=member.mode, uid=member.uid, gid=member.gid,
-                               uname=member.uname, gname=member.gname, mtime=member.mtime,
-                               offset=member.offset, offset_data=member.offset_data,
-                               linkname=member.linkname, pax=member.pax_headers)
-                    if member.isfile():
-                        payload_bytes += member.size
-                        if member.size < 0 or payload_bytes > MAX_APPEND_PAYLOAD_BYTES:
-                            raise CandidateLimit("Append payload byte budget exceeded")
-                        incoming = raw / ".incoming"
-                        h, n = sha256(), 0
-                        with tar.extractfile(member) as inp, incoming.open("xb") as out:
-                            while chunk := inp.read(1024 * 1024):
-                                n += len(chunk)
-                                if n > member.size:
-                                    raise ValueError("Appended member exceeds declared size")
-                                h.update(chunk); out.write(chunk)
-                        if n != member.size:
-                            raise ValueError("Truncated appended member")
-                        digest = h.hexdigest()
-                        obj = objects / digest[:2] / digest
-                        if digest in stored:
-                            if stored[digest] != n or not equal_files(incoming, obj):
-                                raise ValueError("Appended duplicate payload mismatch")
-                            incoming.unlink()
-                        else:
-                            obj.parent.mkdir(exist_ok=True)
-                            if obj.exists():
-                                raise ValueError("Unexpected appended object")
-                            incoming.rename(obj)
-                            obj.chmod(0o400)
-                            stored[digest] = n
-                        row.update(sha256=digest, payload=obj.relative_to(output).as_posix())
-                        key = historical_key(name)
-                        if key:
-                            host, path = key
-                            presentation = f"r/{oid}/{kind(path)}"
-                            row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
-                                       presentation=presentation)
-                            if presentation.endswith(("/page.html", "/style.css")):
-                                if n > MAX_TEXT:
-                                    row["presentation_skipped"] = "text size limit"
-                                else:
-                                    _, encoding, confidence, declared = decode_text(
-                                        obj.read_bytes(), host, presentation.endswith("/style.css"))
-                                    row.update(charset=encoding, charset_confidence=confidence,
-                                               declared_charset=declared)
-                    row_bytes += len(packed(row))
-                    if row_bytes > MAX_APPEND_PACKET_BYTES:
-                        raise CandidateLimit("Append metadata byte budget exceeded")
-                    records.append(row)
-            while stream.read(1024 * 1024):
-                pass
-        stream_bytes += stream.total
+        archive_extra={}
+        if stream_key=="zip_stream_bytes":
+            # First pass: existing strict byte-level reader checks local and
+            # central headers, raw names, CRC, DEFLATE boundaries and full pin.
+            # The claim is a local observation, not publisher provenance.
+            claim=packed(dict(version=1,dataset_role="original",collection_id="append",
+                evidence=[dict(id="local",kind="local-observation",sha256=expected)],
+                archives=[dict(id="zip",format="zip",expected_count=1,evidence_id="local",
+                    volumes=[dict(path_b64=raw_key(b"append.zip"),ordinal=0,size=size,
+                        sha256=expected,md5=None,evidence_id="local")])])).encode("ascii")
+            remaining_members=MAX_APPEND_MEMBERS-retained-len(records)
+            if remaining_members<=0:
+                raise CandidateLimit("Append member budget exceeded")
+            with source.open("rb") as inp:
+                observed=inventory_zip(claim,inp,manifest_sha256=sha256(claim).hexdigest(),
+                    archive_id="zip",max_archive_bytes=min(ZIP_MAX_STREAM,MAX_APPEND_STREAM_BYTES-stream_bytes),
+                    max_members=min(ZIP_MAX_MEMBERS,remaining_members),max_member_bytes=ZIP_MAX_STREAM,
+                    max_payload_bytes=min(ZIP_MAX_STREAM,MAX_APPEND_PAYLOAD_BYTES-payload_bytes))
+            # Second pass: independent standard-library ZIP extraction by
+            # physical header offset, never by name or filesystem path.
+            with zipfile.ZipFile(source) as archive:
+                by_offset={entry.header_offset:entry for entry in archive.infolist()}
+                if len(by_offset)!=len(observed["members"]):
+                    raise ValueError("Independent ZIP member count mismatch")
+                for ordinal,member in enumerate(observed["members"]):
+                    oid=retained+len(records)
+                    row=_zip_append_projection(member,expected,oid,ordinal)
+                    entry=by_offset.pop(member["header_offset"],None)
+                    if (entry is None or entry.file_size!=member["size"]
+                            or entry.compress_size!=member["compressed_size"]
+                            or entry.compress_type!=member["method"]
+                            or entry.CRC!=int(member["crc32"],16)
+                            or entry.is_dir()!=(member["type"]=="directory")):
+                        raise ValueError("Independent ZIP member mismatch")
+                    if member["type"]=="file":
+                        store_payload(row,archive.open(entry),member["sha256"])
+                    finish_row(row)
+                if by_offset:
+                    raise ValueError("Unexpected independent ZIP members")
+            total_stream=observed["stream_bytes"]
+            archive_extra["zip_end_header_b64"]=observed["end_header_b64"]
+        else:
+            with opener(source, "rb") as compressed:
+                stream = Bounded(compressed, MAX_APPEND_STREAM_BYTES - stream_bytes)
+                with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8",
+                                  errors="surrogateescape") as tar:
+                    for ordinal, member in enumerate(tar):
+                        oid = retained + len(records)
+                        if oid >= MAX_APPEND_MEMBERS:
+                            raise CandidateLimit("Append member budget exceeded")
+                        name = member.name.encode("utf-8", "surrogateescape")
+                        row = dict(id=oid, archive_sha256=expected, member_ordinal=ordinal,
+                                   name=member.name, name_hex=name.hex(), type_hex=member.type.hex(),
+                                   size=member.size, mode=member.mode, uid=member.uid, gid=member.gid,
+                                   uname=member.uname, gname=member.gname, mtime=member.mtime,
+                                   offset=member.offset, offset_data=member.offset_data,
+                                   linkname=member.linkname, pax=member.pax_headers)
+                        if member.isfile():
+                            store_payload(row,tar.extractfile(member))
+                        finish_row(row)
+                while stream.read(1024 * 1024):
+                    pass
+            total_stream=stream.total
+        stream_bytes += total_stream
         archives.append(dict(sha256=expected, archive_bytes=size,
                              entries=len(records)-before_entries,
                              regular_payload_bytes=payload_bytes-before_payload,
-                             **{stream_key:stream.total}))
+                             **{stream_key:total_stream},**archive_extra))
     for source, expected, size, _, _ in inputs:
         if source.stat().st_size != size or file_digest(source) != expected:
             raise ValueError("Appended source changed during batch extraction")
@@ -1828,13 +1980,19 @@ def extract_appended_tar_batch(sources, catalogue_directory, output, *,
                 regular_payload_bytes=payload_bytes, stored_payload_bytes=sum(stored.values()))
 
 
+def extract_appended_tar_batch(sources, catalogue_directory, output, **pins):
+    """Compatibility entry point for the original TAR-only append API."""
+    return extract_appended_archive_batch(sources,catalogue_directory,output,**pins)
+
+
 def verify_append_packet(packet_directory, catalogue_directory, *,
                          expected_manifest_sha256, expected_catalogue_sha256,
                          expected_packet_sha256):
     """Reopen pinned append evidence, verify all objects and derived metadata.
 
-    Original TAR headers are evidence from the pinned extraction, not
-    independently re-extracted here. No retained payload reads or writes.
+    Original archive headers are evidence from pinned extraction, not
+    independently re-extracted here. ZIP header layout, member metadata
+    and payload CRC are additionally checked. No retained payload reads.
     """
     import tarfile
     from os import scandir
@@ -1871,9 +2029,11 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                    "mode","uid","gid","uname","gname","mtime","offset","offset_data","linkname","pax"}
     for archive in archives:
         digest = pin(archive["sha256"])
-        stream_keys = set(archive) & {"gzip_stream_bytes","bzip2_stream_bytes","xz_stream_bytes"}
+        stream_keys = set(archive) & {"gzip_stream_bytes","bzip2_stream_bytes","xz_stream_bytes","zip_stream_bytes"}
+        is_zip="zip_stream_bytes" in stream_keys
+        extra={"zip_end_header_b64"} if is_zip else set()
         if (digest in seen or len(stream_keys) != 1 or
-                set(archive) != {"sha256","archive_bytes","entries","regular_payload_bytes"} | stream_keys):
+                set(archive) != {"sha256","archive_bytes","entries","regular_payload_bytes"} | stream_keys | extra):
             raise ValueError("Append archive membership mismatch")
         seen.add(digest)
         compressed += natural(archive["archive_bytes"])
@@ -1881,13 +2041,21 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
         if compressed > MAX_APPEND_ARCHIVE_BYTES or streams > MAX_APPEND_STREAM_BYTES:
             raise CandidateLimit("Append archive byte budget exceeded")
         archive_total = 0
+        zip_members=[]
         for ordinal in range(natural(archive["entries"])):
             if position >= len(records):
                 raise ValueError("Append archive member count mismatch")
             row = records[position]
             oid = retained + position
             position += 1
-            if (not isinstance(row,dict) or not base_fields <= set(row)
+            required=base_fields
+            if is_zip:
+                projection=_zip_append_projection(row["zip_member"],digest,oid,ordinal)
+                if any(row.get(k)!=v for k,v in projection.items()):
+                    raise ValueError("ZIP occurrence projection mismatch")
+                required=set(projection)
+                zip_members.append(row["zip_member"])
+            if (not isinstance(row,dict) or not required <= set(row)
                     or natural(row["id"]) != oid or row["archive_sha256"] != digest
                     or natural(row["member_ordinal"]) != ordinal):
                 raise ValueError("Append occurrence identity mismatch")
@@ -1896,7 +2064,7 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
             if row["name_hex"] != name.hex() or len(typ) != 1 or typ.hex() != row["type_hex"]:
                 raise ValueError("Append raw member metadata mismatch")
             size = natural(row["size"])
-            fields = set(base_fields)
+            fields = set(required)
             if typ in tarfile.REGULAR_TYPES:
                 archive_total += size
                 total += size
@@ -1916,6 +2084,15 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                     objects[payload_digest] = size
                 elif objects[payload_digest] != size:
                     raise ValueError("Append duplicate size mismatch")
+                if is_zip:
+                    import zlib
+                    crc=0
+                    with obj.open("rb") as stream:
+                        while chunk:=stream.read(1024*1024):
+                            crc=zlib.crc32(chunk,crc)
+                    if (row["zip_member"]["sha256"]!=payload_digest
+                            or row["zip_member"]["crc32"]!=f"{crc:08x}"):
+                        raise ValueError("ZIP payload evidence mismatch")
                 fields.update(("sha256","payload"))
                 key = historical_key(name)
                 if key is not None:
@@ -1936,6 +2113,8 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                     fields.update(projection)
             if set(row) != fields:
                 raise ValueError("Unexpected append member metadata")
+        if is_zip:
+            _verify_zip_layout(archive,zip_members)
         if archive_total != natural(archive["regular_payload_bytes"]):
             raise ValueError("Append archive payload total mismatch")
     if (position != len(records) or total != natural(packet["regular_payload_bytes"])

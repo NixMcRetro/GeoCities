@@ -1862,3 +1862,94 @@ print(json.dumps(result, sort_keys=True), flush=True)
             self.assertEqual(file_digest(base / "expanded" / "manifest.json"),
                              opts["expanded_manifest_sha256"])
 
+    def test_independent_zip_append_packet_and_reconstruction(self):
+        import shutil
+        import zipfile
+        import warnings
+        from geocities_rebuild.catalogue import file_digest, packed
+        from geocities_rebuild.catalogue_queries import (
+            extract_appended_archive_batch, verify_append_packet, build_append_candidate,
+            reconstruct_append_candidate, seal_presentation_inventory, renew_dependency_store)
+        from test_zip_stream import fixture as zip_fixture
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="new.gif"><a href="new.html">new</a>')],
+                [("new.gif",b"GIF fixture"),("new.html",b'<p>new</p>')]])
+            expected_site={p.relative_to(base/"expanded"/"site").as_posix():p.read_bytes()
+                           for p in (base/"expanded"/"site").rglob("*") if p.is_file()}
+            shutil.rmtree(base/"expanded");shutil.rmtree(cat2)
+            source=base/"sources"/"new.zip"
+            source.write_bytes(zip_fixture([
+                ("example.com/site/new.gif",b"GIF fixture"),
+                ("example.com/site/new.html",b'<p>new</p>'),
+                ("example.com/site/empty/",b""),
+                ("unindexed",b"raw bytes"),
+                ("example.com/site/rawX.gif",b"duplicate"),
+                ("example.com/site/rawX.gif",b"duplicate")],
+                comment=b"archive comment").replace(b"rawX",b"raw\xff"))
+            source_pin=file_digest(source)
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            packet=base/"zip-packet"
+            receipt=extract_appended_archive_batch([(source,source_pin)],cat1,packet,**binding)
+            packet_pins=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+            verified=verify_append_packet(packet,cat1,**packet_pins)
+            rows=verified["records"]
+            self.assertEqual(receipt["members"],6)
+            self.assertEqual(receipt["distinct_payloads"],4)
+            self.assertEqual([r["member_ordinal"] for r in rows],list(range(6)))
+            self.assertEqual(bytes.fromhex(rows[4]["name_hex"]),b"example.com/site/raw\xff.gif")
+            self.assertEqual(rows[4]["sha256"],rows[5]["sha256"])
+            self.assertNotIn("sha256",rows[2])
+            self.assertNotIn("host",rows[3])
+            self.assertIsNone(rows[0]["mtime"])
+            self.assertEqual(verified["archives"][0]["zip_stream_bytes"],source.stat().st_size)
+            # Reopening rejects repinned false ZIP metadata.
+            bad=base/"bad-packet"
+            shutil.copytree(packet,bad)
+            bad_data=json.loads((bad/"append.json").read_text())
+            bad_data["records"][0]["zip_member"]["crc32"]="00000000"
+            (bad/"append.json").chmod(0o600)
+            (bad/"append.json").write_text(packed(bad_data)+"\n")
+            with self.assertRaisesRegex(ValueError,"ZIP header evidence"):
+                verify_append_packet(bad,cat1,**dict(packet_pins,
+                    expected_packet_sha256=file_digest(bad/"append.json")))
+            candidate=base/"candidate"
+            cand=build_append_candidate(cat1,packet,candidate,**packet_pins)
+            inv=base/"inventory"
+            initial=seal_presentation_inventory(base/"old",cat1,inv,**binding)
+            output=base/"zip-reconstruction"
+            result=reconstruct_append_candidate(base/"old",cat1,dep,inv,packet,candidate,output,
+                **dict(packet_pins,expected_candidate_sha256=cand["database_sha256"],
+                    expected_inventory_sha256=initial["inventory_sha256"],
+                    expected_dependency_sha256=opts["dependency_sha256"]))
+            self.assertEqual(result["members"],7)
+            # The initial three rendered occurrence paths match the clean
+            # TAR fixture. Global index includes the extra ZIP occurrences.
+            for name,data in expected_site.items():
+                if name!="index.html":
+                    self.assertEqual((output/"site"/name).read_bytes(),data)
+            for row in rows:
+                if "sha256" in row:
+                    self.assertEqual(file_digest(output/row["payload"]),row["sha256"])
+            final=base/"final"
+            db=build_catalogue(output,final)
+            renewed_binding=dict(expected_manifest_sha256=result["manifest_sha256"],
+                                 expected_catalogue_sha256=db["database_sha256"])
+            expanded_inv=seal_presentation_inventory(output,final,base/"expanded-inventory",**renewed_binding)
+            renew_dependency_store(output,final,base/"expanded-inventory",base/"renewed",
+                **dict(renewed_binding,expected_inventory_sha256=expanded_inv["inventory_sha256"]))
+            # Invalid ZIP features/path/CRC fail before a completion marker.
+            for i,raw in enumerate((zip_fixture([("../escape",b"x")]),
+                    zip_fixture([("example.com/site/x",b"payload")],compression=zipfile.ZIP_STORED)
+                    .replace(b"payload",b"PAYLOAD"))):
+                invalid=base/"sources"/("invalid-"+str(i)+".zip")
+                invalid.write_bytes(raw)
+                target=base/("invalid-"+str(i))
+                with self.assertRaises(ValueError):
+                    extract_appended_archive_batch([(invalid,file_digest(invalid))],cat1,target,**binding)
+                self.assertFalse((target/"append.json").exists())
+            self.assertEqual(file_digest(source),source_pin)
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+
