@@ -1061,3 +1061,103 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(verify(), result)
             self.assertEqual(file_digest(dep / "dependencies.sqlite3"), opts["dependency_sha256"])
             self.assertEqual(file_digest(cat1 / "catalogue.sqlite3"), opts["old_catalogue_sha256"])
+
+
+    def test_independent_appended_tar_extraction_matches_clean_metadata(self):
+        import bz2
+        import gzip
+        import lzma
+        import tarfile
+        from hashlib import sha256
+        from io import BytesIO
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.catalogue_queries import extract_appended_tar_batch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            entries = [[("old.html", b'<a href="new.html">new</a>')],
+                       [("new.html", b'<meta charset="utf-8"><img src="x.gif">'),
+                        ("x.gif", b"identical"), ("duplicate.gif", b"identical"),
+                        ("q.gif?A", b"query"), ("style.css", b'@charset "UTF-8"; p{}')]]
+            (cat1, cat2, dep, opts, pins, payload, retained,
+             reads, retained_reads) = self._extended_regeneration_fixture(base, entries)
+            source = base / "sources" / "b.tar.gz"
+            old_manifest = json.loads((base / "old" / "manifest.json").read_text())
+            clean = json.loads((base / "expanded" / "manifest.json").read_text())
+            args = dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                        expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            source_pin = file_digest(source)
+            # Delete the clean fixture before extraction: it is an oracle,
+            # never an input. Preserve the expected bytes in memory only.
+            expected = clean["records"][len(old_manifest["records"]):]
+            expected_payloads = {r["payload"]: (base / "expanded" / r["payload"]).read_bytes()
+                                 for r in expected}
+            import shutil
+            shutil.rmtree(base / "expanded")
+            output = base / "append"
+            receipt = extract_appended_tar_batch([(source, source_pin)], cat1, output, **args)
+            packet = json.loads((output / "append.json").read_text())
+            self.assertEqual(receipt["packet_sha256"], file_digest(output / "append.json"))
+            self.assertEqual(packet["archives"], clean["archives"][1:])
+            self.assertEqual(packet["records"], expected)
+            self.assertEqual(packet["retained_members"], 1)
+            self.assertEqual(receipt["members"], 5)
+            self.assertEqual(receipt["distinct_payloads"], 4)
+            self.assertEqual({p.relative_to(output).as_posix(): p.read_bytes()
+                              for p in (output / "payloads").rglob("*") if p.is_file()},
+                             expected_payloads)
+            self.assertFalse((output / "site").exists())
+            self.assertEqual(file_digest(source), source_pin)
+            self.assertEqual(file_digest(cat1 / "catalogue.sqlite3"), opts["old_catalogue_sha256"])
+
+            # Generalised compressed TAR inputs preserve exact member order,
+            # identity provenance, nonregular metadata and unindexed payloads.
+            raw = BytesIO()
+            with tarfile.open(fileobj=raw, mode="w") as tar:
+                for name, data in (("example.com/extra/a.html", b"<p>a</p>"),
+                                   ("unindexed", b"private fixture"),
+                                   ("example.com/extra/../unsafe", b"inert fixture")):
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+                link = tarfile.TarInfo("example.com/extra/link")
+                link.type = tarfile.SYMTYPE; link.linkname = "../../outside"
+                tar.addfile(link)
+            batch = [(source, source_pin)]
+            for suffix, compress in (("bz2", bz2.compress), ("xz", lzma.compress)):
+                item = base / "sources" / ("extra.tar." + suffix)
+                item.write_bytes(compress(raw.getvalue()))
+                batch.append((item, file_digest(item)))
+            multi = base / "multi"
+            result = extract_appended_tar_batch(batch, cat1, multi, **args)
+            m = json.loads((multi / "append.json").read_text())
+            self.assertEqual(result["archives"], 3)
+            self.assertEqual(result["members"], 13)
+            self.assertEqual([r["id"] for r in m["records"]], list(range(1,14)))
+            for start, (_, digest) in zip((0,5,9), batch):
+                self.assertEqual(m["records"][start]["archive_sha256"], digest)
+                self.assertEqual(m["records"][start]["member_ordinal"], 0)
+            for start in (5,9):
+                self.assertNotIn("host", m["records"][start+1])
+                self.assertNotIn("host", m["records"][start+2])
+                self.assertNotIn("sha256", m["records"][start+3])
+                self.assertEqual(m["records"][start+3]["linkname"], "../../outside")
+            self.assertEqual(m["archives"][1]["bzip2_stream_bytes"], len(raw.getvalue()))
+            self.assertEqual(m["archives"][2]["xz_stream_bytes"], len(raw.getvalue()))
+            self.assertFalse((base / "outside").exists())
+            retained_source = base / "sources" / "a.tar.gz"
+            for i, items in enumerate(([], [(source, "f"*64)], [batch[0], batch[0]],
+                                       [(retained_source, file_digest(retained_source))])):
+                failed = base / ("reject-" + str(i))
+                with self.assertRaises(ValueError):
+                    extract_appended_tar_batch(items, cat1, failed, **args)
+                self.assertFalse(failed.exists())
+            with self.assertRaises(FileExistsError):
+                extract_appended_tar_batch(batch, cat1, output, **args)
+            for constant in ("MAX_APPEND_ARCHIVE_BYTES", "MAX_APPEND_ARCHIVES",
+                             "MAX_APPEND_MEMBERS", "MAX_APPEND_PAYLOAD_BYTES",
+                             "MAX_APPEND_PACKET_BYTES", "MAX_APPEND_STREAM_BYTES"):
+                failed = base / constant
+                with patch("geocities_rebuild.catalogue_queries." + constant, 1):
+                    with self.assertRaises((CandidateLimit, ValueError)):
+                        extract_appended_tar_batch(batch, cat1, failed, **args)
+                self.assertFalse((failed / "append.json").exists())

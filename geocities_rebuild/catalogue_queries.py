@@ -1468,3 +1468,173 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
     return dict(sources=sources, references=references, probes=probes_count,
                 missing=missing_count, source_affine=affine_count, resolution_counts=dict(counts),
                 text_payload_bytes=input_bytes, derived_bytes=output_bytes)
+
+
+# Synthetic-only independent TAR append extraction. No expanded clean build,
+# retained payload copying, catalogue mutation, or site publication.
+MAX_APPEND_ARCHIVES = 8
+MAX_APPEND_ARCHIVE_BYTES = 128 * 1024**2
+MAX_APPEND_PAYLOAD_BYTES = 128 * 1024**2
+MAX_APPEND_STREAM_BYTES = 256 * 1024**2
+MAX_APPEND_PACKET_BYTES = 16 * 1024**2
+
+
+def extract_appended_tar_batch(sources, catalogue_directory, output, *,
+                               expected_manifest_sha256, expected_catalogue_sha256):
+    """Extract pinned GZIP/BZIP2/XZ TAR inputs to a new isolated packet.
+
+    Preserve all occurrence metadata and regular payloads, including unindexed
+    members. Never materialise archive member names as paths. The packet is
+    metadata/payload evidence, not a complete reconstruction or catalogue.
+    Trusted quiescent scratch only; discard any incomplete output.
+    """
+    import bz2
+    import gzip
+    import lzma
+    import shutil
+    import tarfile
+    from .international_pilot import Bounded, equal_files, historic_url
+
+    manifest_pin, catalogue_pin = pin(expected_manifest_sha256), pin(expected_catalogue_sha256)
+    catalogue, output = Path(catalogue_directory).resolve(), Path(output).resolve()
+    if output == catalogue or output in catalogue.parents or catalogue in output.parents:
+        raise ValueError("Append output must be separate from catalogue")
+    if output.exists():
+        raise FileExistsError(output)
+    inputs, seen = [], set()
+    compressed_bytes = 0
+    with CatalogueQueries(catalogue, expected_manifest_sha256=manifest_pin,
+                          expected_database_sha256=catalogue_pin) as old:
+        retained = old.db.execute("SELECT COUNT(*) FROM occurrences").fetchone()[0]
+        old_pins = {r[0] for r in old.db.execute("SELECT pin FROM archives")}
+    if retained >= MAX_APPEND_MEMBERS:
+        raise CandidateLimit("Append member budget exceeded")
+    for item in sources:
+        if len(inputs) >= MAX_APPEND_ARCHIVES:
+            raise CandidateLimit("Append archive count budget exceeded")
+        source, expected = item
+        expected = pin(expected)
+        source = Path(source)
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("Invalid appended archive")
+        source = source.resolve()
+        if output == source or source.parent in output.parents or output == source.parent or output in source.parents:
+            raise ValueError("Append output must be outside source directories")
+        if expected in seen or expected in old_pins:
+            raise ValueError("Archive already present in append batch or retained catalogue")
+        codecs_by_suffix = {".tar.gz": (gzip.open, "gzip_stream_bytes"),
+                            ".tar.bz2": (bz2.open, "bzip2_stream_bytes"),
+                            ".tar.xz": (lzma.open, "xz_stream_bytes")}
+        formats = [v for suffix, v in codecs_by_suffix.items() if source.name.endswith(suffix)]
+        if len(formats) != 1:
+            raise ValueError("Unsupported appended TAR compression")
+        size = source.stat().st_size
+        compressed_bytes += size
+        if compressed_bytes > MAX_APPEND_ARCHIVE_BYTES:
+            raise CandidateLimit("Append compressed byte budget exceeded")
+        if file_digest(source) != expected:
+            raise ValueError("Appended archive pin mismatch")
+        seen.add(expected)
+        inputs.append((source, expected, size, *formats[0]))
+    if not inputs:
+        raise ValueError("Empty append batch")
+    if shutil.disk_usage(output.parent).free < MAX_APPEND_PAYLOAD_BYTES + MAX_APPEND_PACKET_BYTES:
+        raise ValueError("Insufficient append scratch capacity")
+    output.mkdir(mode=0o700)
+    raw = output / "payloads"
+    raw.mkdir()
+    objects = raw / "sha256"
+    objects.mkdir()
+    records, archives, stored = [], [], {}
+    payload_bytes = stream_bytes = row_bytes = 0
+    for source, expected, size, opener, stream_key in inputs:
+        before_entries, before_payload = len(records), payload_bytes
+        with opener(source, "rb") as compressed:
+            stream = Bounded(compressed, MAX_APPEND_STREAM_BYTES - stream_bytes)
+            with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8",
+                              errors="surrogateescape") as tar:
+                for ordinal, member in enumerate(tar):
+                    oid = retained + len(records)
+                    if oid >= MAX_APPEND_MEMBERS:
+                        raise CandidateLimit("Append member budget exceeded")
+                    name = member.name.encode("utf-8", "surrogateescape")
+                    row = dict(id=oid, archive_sha256=expected, member_ordinal=ordinal,
+                               name=member.name, name_hex=name.hex(), type_hex=member.type.hex(),
+                               size=member.size, mode=member.mode, uid=member.uid, gid=member.gid,
+                               uname=member.uname, gname=member.gname, mtime=member.mtime,
+                               offset=member.offset, offset_data=member.offset_data,
+                               linkname=member.linkname, pax=member.pax_headers)
+                    if member.isfile():
+                        payload_bytes += member.size
+                        if member.size < 0 or payload_bytes > MAX_APPEND_PAYLOAD_BYTES:
+                            raise CandidateLimit("Append payload byte budget exceeded")
+                        incoming = raw / ".incoming"
+                        h, n = sha256(), 0
+                        with tar.extractfile(member) as inp, incoming.open("xb") as out:
+                            while chunk := inp.read(1024 * 1024):
+                                n += len(chunk)
+                                if n > member.size:
+                                    raise ValueError("Appended member exceeds declared size")
+                                h.update(chunk); out.write(chunk)
+                        if n != member.size:
+                            raise ValueError("Truncated appended member")
+                        digest = h.hexdigest()
+                        obj = objects / digest[:2] / digest
+                        if digest in stored:
+                            if stored[digest] != n or not equal_files(incoming, obj):
+                                raise ValueError("Appended duplicate payload mismatch")
+                            incoming.unlink()
+                        else:
+                            obj.parent.mkdir(exist_ok=True)
+                            if obj.exists():
+                                raise ValueError("Unexpected appended object")
+                            incoming.rename(obj)
+                            obj.chmod(0o400)
+                            stored[digest] = n
+                        row.update(sha256=digest, payload=obj.relative_to(output).as_posix())
+                        key = historical_key(name)
+                        if key:
+                            host, path = key
+                            presentation = f"r/{oid}/{kind(path)}"
+                            row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
+                                       presentation=presentation)
+                            if presentation.endswith(("/page.html", "/style.css")):
+                                if n > MAX_TEXT:
+                                    row["presentation_skipped"] = "text size limit"
+                                else:
+                                    _, encoding, confidence, declared = decode_text(
+                                        obj.read_bytes(), host, presentation.endswith("/style.css"))
+                                    row.update(charset=encoding, charset_confidence=confidence,
+                                               declared_charset=declared)
+                    row_bytes += len(packed(row))
+                    if row_bytes > MAX_APPEND_PACKET_BYTES:
+                        raise CandidateLimit("Append metadata byte budget exceeded")
+                    records.append(row)
+            while stream.read(1024 * 1024):
+                pass
+        stream_bytes += stream.total
+        archives.append(dict(sha256=expected, archive_bytes=size,
+                             entries=len(records)-before_entries,
+                             regular_payload_bytes=payload_bytes-before_payload,
+                             **{stream_key:stream.total}))
+    for source, expected, size, _, _ in inputs:
+        if source.stat().st_size != size or file_digest(source) != expected:
+            raise ValueError("Appended source changed during batch extraction")
+    for digest, size in stored.items():
+        obj = objects / digest[:2] / digest
+        if obj.stat().st_size != size or file_digest(obj) != digest:
+            raise ValueError("Appended payload fixity mismatch")
+    packet = dict(protocol=1, retained_manifest_sha256=manifest_pin,
+                  retained_catalogue_sha256=catalogue_pin, retained_members=retained,
+                  archives=archives, records=records, regular_payload_bytes=payload_bytes,
+                  stored_payload_bytes=sum(stored.values()))
+    data = (packed(packet) + "\n").encode("ascii")
+    if len(data) > MAX_APPEND_PACKET_BYTES:
+        raise CandidateLimit("Append packet byte budget exceeded")
+    marker = output / "append.json"
+    with marker.open("xb") as f:
+        f.write(data)
+    marker.chmod(0o400)
+    return dict(packet_sha256=sha256(data).hexdigest(), archives=len(archives),
+                members=len(records), distinct_payloads=len(stored),
+                regular_payload_bytes=payload_bytes, stored_payload_bytes=sum(stored.values()))
