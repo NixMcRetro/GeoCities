@@ -255,12 +255,17 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
         if b"?" not in path:
             folded[host, path.lower()].extend(rows)
 
-    def choose(matches, method):
-        if len({r["sha256"] for r in matches}) != 1:
-            return None, "conflicting-candidates"
-        return matches[0], method
+    source_affine = []
+    def choose(matches, method, source_sha):
+        same = [r for r in matches if r["archive_sha256"] == source_sha]
+        if len({r["sha256"] for r in matches}) == 1:
+            return (same or matches)[0], method
+        # Restrict preference to the existing resolver candidate set.
+        if same and len({r["sha256"] for r in same}) == 1:
+            return same[0], "same-source-" + method
+        return None, "conflicting-candidates"
 
-    def resolve(url, encoding):
+    def resolve(url, encoding, source_sha):
         try:
             u = urlsplit(url)
             if u.scheme.lower() not in ("http", "https") or u.username or u.password or (
@@ -282,24 +287,24 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             for p in paths:
                 matches = index.get((host, p + query), [])
                 if matches:
-                    return choose(matches, "exact" if p == path else "charset-path")
+                    return choose(matches, "exact" if p == path else "charset-path", source_sha)
                 if not query and b"?" not in p:
                     options = [p.rstrip(b"/") + b"/" + name for name in
                                (b"index.html", b"index.htm", b"Index.html", b"INDEX.HTM")]
                     matches = [r for candidate in options for r in index.get((host, candidate), [])]
                     if matches:
-                        return choose(matches, "directory-index")
+                        return choose(matches, "directory-index", source_sha)
             # Exact paths and exact index candidates always precede case fallback.
             if not query and b"?" not in path:
                 for p in paths:
                     matches = folded.get((host, p.lower()), [])
                     if matches:
-                        return choose(matches, "unique-case")
+                        return choose(matches, "unique-case", source_sha)
                     options = [p.rstrip(b"/").lower() + b"/" + name for name in
                                (b"index.html", b"index.htm")]
                     matches = [r for candidate in options for r in folded.get((host, candidate), [])]
                     if matches:
-                        return choose(matches, "unique-case-index")
+                        return choose(matches, "unique-case-index", source_sha)
         except (ValueError, UnicodeError):
             return None, "malformed-url"
         return None, "not-captured"
@@ -334,12 +339,17 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                 return ref
             try:
                 url = urljoin(base, ref)
-                target, method = resolve(url, encoding)
+                target, method = resolve(url, encoding, row["archive_sha256"])
                 fragment = urlsplit(url).fragment
             except (ValueError, UnicodeError):
                 url, target, fragment, method = ref, None, "", "malformed-url"
             resolution[method] += 1
             if target:
+                if method.startswith("same-source-"):
+                    if len(source_affine) >= 100000 * len(sources):
+                        raise ValueError("Source-affine audit limit exceeded")
+                    source_affine.append(dict(source_id=row["id"], target_id=target["id"],
+                                              target=url, role=role, method=method))
                 # Count only links that require another archive, not duplicates
                 # where an equivalent occurrence also exists in the source.
                 key = (target["host"], bytes.fromhex(target["path_hex"]))
@@ -382,12 +392,13 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
         report += '<li id="m%d">%s - %s (%s)</li>' % (m["id"], escape(m["source"]), escape(m["target"]), escape(m["role"]))
     (site/"missing.html").write_text(page("Missing resources", report+"</ol>"), encoding="utf-8", errors="replace")
     manifest = dict(archives=archives, regular_payload_bytes=payload_size,
-                    records=records, missing=missing, resolution_counts=dict(resolution))
+                    records=records, missing=missing, source_affine=source_affine, resolution_counts=dict(resolution))
     if len(archives) == 1:
         manifest.update(archive_sha256=pins[0], archive_bytes=archives[0]["archive_bytes"],
                         gzip_stream_bytes=archives[0]["gzip_stream_bytes"])
     (root/"manifest.json").write_text(json.dumps(manifest, ensure_ascii=True, indent=2)+"\n")
     summary = dict(archive_count=len(archives), archives=archives, resolution_counts=dict(resolution),
+                   source_affine_references=len(source_affine),
                    entries=len(records), regular_files=sum("sha256" in r for r in records),
                    distinct_payloads=len({r["sha256"] for r in records if "sha256" in r}),
                    payload_bytes=payload_size, hosts=dict(Counter(r["host"] for r in records if "host" in r)),

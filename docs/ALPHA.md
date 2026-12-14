@@ -39,7 +39,9 @@ archives, manifests, or private evidence.
 The `combine` command builds a fresh shared index and derived presentation
 from exactly two authorised gzip TAR working copies. Each archive retains its
 own SHA-256 and member ordinals; global occurrence IDs are presentation-local.
-Conflicting payloads are never silently selected. Identical payload occurrences
+Conflicting payloads are never silently selected across sources. A unique
+same-source payload within the resolver's existing candidate set is preferred
+for source-specific replay; intra-source ambiguity remains unresolved. Identical payload occurrences
 are retained separately. The existing per-archive limits apply independently;
 at least 4 GiB of working space is required for two archives. The first pilot
 workspace remains independent and unchanged.
@@ -54,10 +56,15 @@ transfer equivalence. The summary reports archive count, per-archive totals,
 resolution methods, references recoverable only from another archive, and
 conflicting keys. Exact matching precedes conservative unique ASCII case
 fallback on query-free paths; query strings are not discarded, and regional
-hostnames are not merged. Differing candidate payloads remain unresolved.
+hostnames are not merged. Differing candidate payloads remain unresolved unless there is exactly one
+same-source payload. Identical candidates prefer the requesting source so
+subsequent navigation retains source affinity. The manifest records each
+source-affine conflict resolution with source and target occurrence IDs,
+URL, role and matching method; the summary reports source_affine_references.
+This is a replay policy, not historical capture-time evidence.
 A cross-archive link does not establish historical capture-time coherence.
 
-The first real combined run is pending operator execution. Use the existing
+A real combined run has succeeded; source-affine replay validation is pending. Use the existing
 private `serve` command to view the new output; do not expose it publicly.
 
 ## CI and Development
