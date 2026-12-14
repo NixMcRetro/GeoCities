@@ -123,6 +123,34 @@ The original index and missing-resource report remain available. The service
 continues to bind only to loopback and serve the derived site with its existing
 restrictive headers.
 
+
+## Paginated Missing-Reference Browser
+
+In `--browse` mode, `/missing.html` shows at most 50 reference occurrences
+per page, in ascending manifest reference ID order. First, previous, next,
+and last links retain the selected filter. Reason, reference role, target
+scope, and source archive filters are link-based (one at a time), so they
+require neither scripts nor form submission. Counts describe the indexed
+manifest, not the complete historical collection or distinct resources.
+The in-memory browser indexes reference IDs and filter membership once at
+startup; this adds memory and startup cost but avoids rebuilding aggregate
+counts on each request. It is not a disk-backed full-corpus index.
+
+The conflict report at `/missing/conflicts` uses the same pagination.
+List entries show up to eight candidate occurrences; individual reference
+pages at `/missing/<id>` retain source-specific navigation and expose up to
+50 candidate occurrences per page, with further candidate pages as needed.
+No candidate is selected automatically. Candidate count is not a count of
+distinct payloads.
+
+New dynamic replay links use `/missing/<id>#m<id>`. Older
+`/missing.html#m<id>` fragment-only bookmarks cannot identify a report page
+to the HTTP server; use the ID in the direct route instead. The legacy
+numbered static presentation and its generated report are unchanged, and
+large static-only reports remain a limitation. Use canonical replay URLs
+and `--browse` on existing completed workspaces; no extraction or rewrite
+of stored presentation is required. Existing restrictive CSP remains intact.
+
 ## CI and Development
 
 Routine Markdown-only edits skip CI. Changes confined to
