@@ -1347,6 +1347,26 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
     Completeness is relative to that parser, not arbitrary browser behaviour.
     Synthetic limits and trusted quiescent filesystem assumptions apply.
     """
+    report, _ = _verified_retained_reparse(reconstruction, catalogue_directory,
+        dependency_directory, inventory_directory,
+        expected_manifest_sha256=expected_manifest_sha256,
+        expected_catalogue_sha256=expected_catalogue_sha256,
+        expected_dependency_sha256=expected_dependency_sha256,
+        expected_inventory_sha256=expected_inventory_sha256)
+    return report
+
+
+def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_directory,
+                               inventory_directory, *, expected_manifest_sha256,
+                               expected_catalogue_sha256, expected_dependency_sha256,
+                               expected_inventory_sha256):
+    """Return report AND freshly verified text pins for the same operation.
+
+    No caller-supplied pins or reusable verification cache. Each invocation
+    independently verifies the inventory and reparses the original payloads.
+    The private caller may consume the pins under the existing trusted,
+    quiescent single-writer assumption; never carry them across operations.
+    """
     root = Path(reconstruction).resolve()
     verification = dict(expected_manifest_sha256=expected_manifest_sha256,
                         expected_catalogue_sha256=expected_catalogue_sha256)
@@ -1521,9 +1541,9 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
             body.append("</ul>")
         verify_bytes("index.html", page("GeoCities private directory", "".join(body)).encode("utf-8"))
         verify_bytes("missing.html", page("Missing resources", "".join(missing_report) + "</ol>").encode("utf-8", "replace"))
-    return dict(sources=sources, references=references, probes=probes_count,
-                missing=missing_count, source_affine=affine_count, resolution_counts=dict(counts),
-                text_payload_bytes=input_bytes, derived_bytes=output_bytes)
+    return (dict(sources=sources, references=references, probes=probes_count,
+                 missing=missing_count, source_affine=affine_count, resolution_counts=dict(counts),
+                 text_payload_bytes=input_bytes, derived_bytes=output_bytes), pins)
 
 
 def renew_dependency_store(reconstruction, catalogue_directory, inventory_directory,
@@ -2558,11 +2578,9 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
     packet = verify_append_packet(packet_directory,catalogue,**binding,
                                  expected_packet_sha256=expected_packet_sha256)
     # Independent reparse, not trust in a caller-provided dictionary of pins.
-    verify_retained_reparse(root,catalogue,deps,inventory,**binding,
+    _, pins = _verified_retained_reparse(root,catalogue,deps,inventory,**binding,
                             expected_dependency_sha256=expected_dependency_sha256,
                             expected_inventory_sha256=expected_inventory_sha256)
-    pins = verify_presentation_inventory(root,catalogue,inventory,**binding,
-                                         expected_inventory_sha256=expected_inventory_sha256)
     options = dict(old_manifest_sha256=expected_manifest_sha256,
                    old_catalogue_sha256=expected_catalogue_sha256,
                    packet_sha256=expected_packet_sha256,
@@ -2777,10 +2795,13 @@ def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha
             raise ValueError("Unexpected publication component membership")
     if file_digest(reconstruction/"summary.json")!=binding["summary_sha256"]:
         raise ValueError("Publication summary pin mismatch")
-    verify_presentation_inventory(reconstruction,catalogue,inventory,
-        expected_manifest_sha256=binding["manifest_sha256"],
-        expected_catalogue_sha256=binding["catalogue_sha256"],
-        expected_inventory_sha256=binding["inventory_sha256"])
+    # Protocol 2's independent semantic verification includes a complete
+    # inventory check; protocol 1 still requires the standalone check.
+    if expected_dependency_sha256 is None:
+        verify_presentation_inventory(reconstruction,catalogue,inventory,
+            expected_manifest_sha256=binding["manifest_sha256"],
+            expected_catalogue_sha256=binding["catalogue_sha256"],
+            expected_inventory_sha256=binding["inventory_sha256"])
     with CatalogueQueries(catalogue,expected_manifest_sha256=binding["manifest_sha256"],
                            expected_database_sha256=binding["catalogue_sha256"]) as q:
         objects={}

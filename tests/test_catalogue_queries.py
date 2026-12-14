@@ -2070,3 +2070,69 @@ print(json.dumps(result, sort_keys=True), flush=True)
                     base/"crc-failed",**binding,allow_synthetic_7z=True)
             self.assertFalse((base/"crc-failed"/"append.json").exists())
 
+    def test_single_inventory_scan_per_integration_and_publication_gate(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="new.gif">'),("stable.html",b"stable")],
+                [("new.gif",b"new asset")]])
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            initial=cq.seal_presentation_inventory(base/"old",cat1,base/"old-inventory",**binding)
+            packet,candidate=base/"packet",base/"candidate"
+            source=base/"sources"/"b.tar.gz"
+            append=cq.extract_appended_archive_batch([(source,file_digest(source))],cat1,packet,**binding)
+            packet_pins=dict(binding,expected_packet_sha256=append["packet_sha256"])
+            cand=cq.build_append_candidate(cat1,packet,candidate,**packet_pins)
+            stage=base/"stage";stage.mkdir()
+            args=dict(packet_pins,expected_candidate_sha256=cand["database_sha256"],
+                      expected_dependency_sha256=opts["dependency_sha256"],
+                      expected_inventory_sha256=initial["inventory_sha256"])
+            def integrate(output):
+                return cq.reconstruct_append_candidate(base/"old",cat1,dep,base/"old-inventory",
+                    packet,candidate,output,**args)
+            with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                result=integrate(stage/"reconstruction")
+                self.assertEqual(scan.call_count,1)
+            self.assertEqual(result["missing"],[])
+            original=base/"old"/"site"/"r/0/page.html"
+            good=original.read_bytes()
+            original.write_bytes(good+b"tampered")
+            with self.assertRaisesRegex(ValueError,"Presentation inventory"):
+                integrate(base/"rejected")
+            self.assertFalse((base/"rejected").exists())
+            original.write_bytes(good)
+            final=build_catalogue(stage/"reconstruction",stage/"catalogue")
+            pins=dict(expected_manifest_sha256=result["manifest_sha256"],
+                      expected_catalogue_sha256=final["database_sha256"])
+            inv=cq.seal_presentation_inventory(stage/"reconstruction",stage/"catalogue",
+                                               stage/"inventory",**pins)
+            pins["expected_inventory_sha256"]=inv["inventory_sha256"]
+            renewal=cq.renew_dependency_store(stage/"reconstruction",stage/"catalogue",
+                stage/"inventory",stage/"dependencies",**pins)
+            pins.update(expected_dependency_sha256=renewal["database_sha256"],
+                        expected_summary_sha256=result["summary_sha256"])
+            with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                receipt=cq.seal_publication_stage(stage,**pins)
+                self.assertEqual(scan.call_count,1)
+            publication=dict(pins,expected_publication_sha256=receipt["publication_sha256"])
+            with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                cq.verify_publication_stage(stage,**publication)
+                self.assertEqual(scan.call_count,1)
+            # A new operation must perform a fresh inventory scan; no trust
+            # in process-local cached observations or in the old receipt.
+            original=stage/"reconstruction"/"site"/"r/0/page.html"
+            good=original.read_bytes()
+            original.write_bytes(good+b"tampered after sealing")
+            with self.assertRaises(ValueError):
+                cq.publish_sealed_stage(stage,base/"published",**publication)
+            self.assertFalse((base/"published").exists())
+            original.write_bytes(good)
+            with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                cq.publish_sealed_stage(stage,base/"published",**publication)
+                self.assertEqual(scan.call_count,1)
+                cq.publish_sealed_stage(stage,base/"published",**publication)
+                self.assertEqual(scan.call_count,2)
+
