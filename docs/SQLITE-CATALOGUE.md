@@ -961,3 +961,26 @@ full operational summary and renewed independently verifiable dependency
 inventory, then extend publication binding for renewed dependencies and
 test a second incremental generation. Native capacity, unsupported/skipped
 policy, ZIP/7z and remaining archive integration remain gated.
+
+
+## Geo30 activation - CI runtime maintenance and next generation (15th December 2026)
+
+All four active workflows now use actions/checkout@v7 (upstream node24),
+replacing v4 after the Node.js 20 warning on Geo29C2. No test coverage,
+runtime packages or triggers changed. Maintenance commit
+9331ae031703056a9af91a4d50948faf4bb4aa3d. Actual checkout v7 logs verified:
+[catalogue fast 49306241168](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241168)
+passed 27 tests in 2.410 s; [reconstruction fast 49306241133](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241133)
+passed 13 tests in 17.005 s. No Node.js 20 warning or ResourceWarning
+observed in either inspected log. [Scale 49306241259](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241259)
+and [compatibility 49306241089](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241089)
+were still in progress at the recorded check; verify their actual results
+and warnings before accepting the maintenance gate.
+
+Resume with Geo29C3 operational summary and independent dependency
+renewal, then bind renewed dependencies to publication and verify
+second-generation incremental integration (Geo29C4). Preserve prior
+accepted synthetic parity and recovery results. Address skipped and
+unclassified inputs with explicit safe policy, ZIP/7z append support,
+full regression and realistic capacity before native integration. No
+native reconstruction or historical branch changes.
