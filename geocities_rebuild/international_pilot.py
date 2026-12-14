@@ -1,0 +1,389 @@
+"""Geo22 bounded real-TAR pilot: immutable payloads and private static replay.
+
+Run only on an explicitly authorised local working copy. Standard library only.
+No archived programs are executed; no network retrieval or production selection.
+"""
+import argparse
+from collections import Counter, defaultdict
+import codecs
+import gzip
+from hashlib import sha256
+from html import escape
+from html.parser import HTMLParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import posixpath
+import re
+import shutil
+import tarfile
+from urllib.parse import quote_from_bytes, unquote_to_bytes, urljoin, urlsplit
+
+MAX_ENTRIES = 10000
+MAX_PAYLOAD = 512 * 1024**2
+MAX_STREAM = 1024**3
+MAX_TEXT = 8 * 1024**2
+HOST = re.compile(rb"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,63}\Z")
+CHARSET = re.compile(rb"<meta\b[^>]{0,2048}?\bcharset\s*=\s*['\"]?\s*([a-zA-Z0-9_.:-]+)", re.I)
+CSS_URL = re.compile(r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)|(@import\s+)(?:\"([^\"]*)\"|'([^']*)')", re.I)
+ASSET_TYPES = {".gif": "image/gif", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".png": "image/png", ".bmp": "image/bmp", ".webp": "image/webp",
+               ".ico": "image/x-icon", ".wav": "audio/wav", ".mp3": "audio/mpeg",
+               ".mid": "audio/midi", ".midi": "audio/midi", ".txt": "text/plain"}
+CSP = ("default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; "
+       "media-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'; "
+       "form-action 'none'; object-src 'none'; script-src 'none'; "
+       "sandbox allow-same-origin allow-downloads")
+
+def digest_file(path):
+    with path.open("rb") as f:
+        return sha256_file(f)
+
+def sha256_file(f):
+    h = sha256()
+    while chunk := f.read(1024 * 1024):
+        h.update(chunk)
+    return h.hexdigest()
+
+class Bounded:
+    def __init__(self, source):
+        self.source, self.total = source, 0
+    def read(self, size):
+        data = self.source.read(min(size, MAX_STREAM - self.total + 1))
+        self.total += len(data)
+        if self.total > MAX_STREAM:
+            raise ValueError("Decompressed TAR stream limit exceeded")
+        return data
+
+def historical_key(name):
+    # No filesystem access based on archive names. Retain exact names in manifest.
+    parts = name.rstrip(b"/").split(b"/")
+    if len(parts) < 2 or not HOST.fullmatch(parts[0]) or any(
+            p in (b"", b".", b"..") or b"\x00" in p for p in parts):
+        return None
+    return parts[0].lower().decode("ascii"), b"/" + b"/".join(parts[1:])
+
+def kind(path):
+    suffix = posixpath.splitext(path.split(b"?", 1)[0])[1].lower().decode("ascii", "ignore")
+    if suffix in (".htm", ".html"):
+        return "page.html"
+    if suffix == ".css":
+        return "style.css"
+    return "asset" + (suffix if suffix in ASSET_TYPES else ".download")
+
+def historic_url(host, path):
+    # Interpret the first literal '?' as a candidate mirror query convention.
+    # Explicit %3F requests are also resolved via the exact raw member name.
+    stem, sep, query = path.partition(b"?")
+    return "http://" + host + quote_from_bytes(stem, safe="/") + (
+        "?" + quote_from_bytes(query, safe="=&;:+,%/?") if sep else "")
+
+def decode_text(data, host, css=False):
+    declared = None
+    if css:
+        m = re.match(rb'\s*@charset\s+["\']([^"\']+)["\']', data, re.I)
+    else:
+        m = CHARSET.search(data[:65536])
+    if m:
+        declared = m[1].decode("ascii", "replace")
+    for marker, encoding in ((codecs.BOM_UTF8, "utf-8-sig"),
+                             (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+                             (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16")):
+        if data.startswith(marker):
+            return data.decode(encoding, "replace"), encoding, "BOM", declared
+    if declared:
+        try:
+            enc = codecs.lookup(declared).name
+            if enc in ("iso8859-1", "ascii"):
+                enc = "cp1252"  # HTML browser-compatible interpretation
+            return data.decode(enc), enc, "declared", declared
+        except (LookupError, UnicodeError, TypeError):
+            pass
+    try:
+        return data.decode("utf-8"), "utf-8", "valid UTF-8; no usable declaration", declared
+    except UnicodeError:
+        pass
+    region = host.split(".")[0]
+    encoding = {"jp": "cp932", "kr": "cp949", "tw": "big5", "hk": "big5",
+                "cn": "gb18030", "ru": "cp1251"}.get(region, "cp1252")
+    return data.decode(encoding, "replace"), encoding, "heuristic; review required", declared
+
+class BaseFinder(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.base = None
+    def handle_starttag(self, tag, attrs):
+        if tag == "base" and self.base is None:
+            self.base = dict(attrs).get("href")
+
+class Presentation(HTMLParser):
+    def __init__(self, rewrite):
+        super().__init__(convert_charrefs=False)
+        self.out, self.rewrite, self.in_style = [], rewrite, False
+    def css(self, value):
+        return rewrite_css(value, self.rewrite)
+    def tag(self, tag, attrs, closing):
+        a = dict(attrs)
+        if tag == "base" or (tag == "meta" and (
+                "charset" in a or (a.get("http-equiv") or "").lower() in
+                ("content-type", "refresh", "content-security-policy", "set-cookie"))):
+            return
+        result = []
+        for key, value in attrs:
+            if key.startswith("on") or key in ("srcdoc", "srcset", "ping", "integrity"):
+                continue
+            if value is None:
+                result.append(key)
+                continue
+            if key in ("href", "src", "background", "poster", "data", "longdesc",
+                       "action", "formaction", "codebase", "archive"):
+                value = self.rewrite(value, key)
+            elif key == "style":
+                value = self.css(value)
+            result.append(key + '="' + escape(value, quote=True) + '"')
+        self.out.append("<" + tag + (" " + " ".join(result) if result else "") + closing)
+        if tag == "style":
+            self.in_style = True
+    def handle_starttag(self, tag, attrs):
+        self.tag(tag, attrs, ">")
+    def handle_startendtag(self, tag, attrs):
+        self.tag(tag, attrs, "/>")
+    def handle_endtag(self, tag):
+        if tag != "base":
+            self.out.append("</" + tag + ">")
+        if tag == "style":
+            self.in_style = False
+    def handle_data(self, data):
+        self.out.append(self.css(data) if self.in_style else data)
+    def handle_entityref(self, name):
+        self.out.append("&" + name + ";")
+    def handle_charref(self, name):
+        self.out.append("&#" + name + ";")
+    def handle_comment(self, data):
+        self.out.append("<!--" + data + "-->")
+    def handle_decl(self, decl):
+        self.out.append("<!" + decl + ">")
+
+def rewrite_css(text, rewrite):
+    def sub(m):
+        if m.group(4):
+            return m.group(4) + '"' + rewrite(m.group(5) or m.group(6) or "", "css-import") + '"'
+        return 'url("' + rewrite(next((x for x in m.groups()[:3] if x is not None), ""), "css-url") + '")'
+    return CSS_URL.sub(sub, text)
+
+def page(title, body):
+    return ('<!doctype html><html><head><meta charset="utf-8"><title>' +
+            escape(title) + '</title></head><body>' + body + '</body></html>')
+
+def build(source, root, expected=None):
+    source, root = source.resolve(strict=True), root.resolve()
+    if root.exists() or not source.is_file() or root.is_relative_to(source.parent):
+        raise ValueError("Use a new working directory outside the source archive directory")
+    if shutil.disk_usage(root.parent).free < 2 * 1024**3:
+        raise ValueError("At least 2 GiB of free working space required")
+    pin = digest_file(source)
+    if expected and pin.lower() != expected.lower():
+        raise ValueError("Source SHA-256 does not match supplied transfer hash")
+    root.mkdir(mode=0o700)
+    raw = root / "payloads"; raw.mkdir()
+    site = root / "site"; site.mkdir()
+    records, index, payload_size = [], defaultdict(list), 0
+    with gzip.open(source, "rb") as gz:
+        stream = Bounded(gz)
+        with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8", errors="surrogateescape") as tar:
+            for ordinal, member in enumerate(tar):
+                if ordinal >= MAX_ENTRIES:
+                    raise ValueError("Member count limit exceeded")
+                name = member.name.encode("utf-8", "surrogateescape")
+                row = dict(id=ordinal, name=member.name, name_hex=name.hex(),
+                           type_hex=member.type.hex(), size=member.size, mode=member.mode,
+                           uid=member.uid, gid=member.gid, uname=member.uname, gname=member.gname,
+                           mtime=member.mtime, offset=member.offset, offset_data=member.offset_data,
+                           linkname=member.linkname, pax=member.pax_headers)
+                records.append(row)
+                if not member.isfile():
+                    continue
+                payload_size += member.size
+                if member.size < 0 or payload_size > MAX_PAYLOAD:
+                    raise ValueError("Regular-file payload limit exceeded")
+                h, n = sha256(), 0
+                with tar.extractfile(member) as inp, (raw / str(ordinal)).open("xb") as out:
+                    while chunk := inp.read(1024 * 1024):
+                        n += len(chunk); h.update(chunk); out.write(chunk)
+                if n != member.size:
+                    raise ValueError("Truncated member")
+                row["sha256"] = h.hexdigest()
+                key = historical_key(name)
+                if key:
+                    host, path = key
+                    row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
+                               presentation=f"r/{ordinal}/{kind(path)}")
+                    index[key].append(row)
+        # Drain to gzip EOF so the trailer checksum is verified, including padding.
+        while stream.read(1024 * 1024):
+            pass
+    if digest_file(source) != pin:
+        raise ValueError("Source changed during extraction")
+    for row in records:
+        if "sha256" in row and digest_file(raw / str(row["id"])) != row["sha256"]:
+            raise ValueError("Extracted payload fixity mismatch")
+    missing, sites = [], defaultdict(list)
+    def resolve(url, encoding):
+        try:
+            u = urlsplit(url)
+            if u.scheme.lower() not in ("http", "https") or u.username or u.password or (
+                    u.port is not None and u.port not in (80, 443)):
+                return None
+            host = u.hostname
+            if not host:
+                return None
+            path = unquote_to_bytes(u.path or "/")
+            # Prefer exact encoded bytes. Try source charset only when exact fails.
+            paths = [path]
+            try:
+                alternate = path.decode("utf-8").encode(encoding)
+                if alternate != path:
+                    paths.append(alternate)
+            except (UnicodeError, LookupError):
+                pass
+            query = b"?" + u.query.encode("utf-8") if u.query else b""
+            for p in paths:
+                options = [p + query]
+                if not query and p.endswith(b"/"):
+                    options += [p+b"index.html", p+b"index.htm", p+b"Index.html", p+b"INDEX.HTM"]
+                elif not query:
+                    options += [p+b"/index.html", p+b"/index.htm"]
+                for k, candidate in enumerate(options):
+                    matches = index.get((host.lower(), candidate), [])
+                    if not matches:
+                        continue
+                    if k:
+                        matches = [r for alternative in options[1:] for r in index.get((host.lower(), alternative), [])]
+                    return matches[0] if len({r["sha256"] for r in matches}) == 1 else None
+        except (ValueError, UnicodeError):
+            pass
+        return None
+    for row in records:
+        if "presentation" not in row:
+            continue
+        name = row["presentation"]
+        dest = site / name; dest.parent.mkdir(parents=True)
+        datafile = raw / str(row["id"])
+        if not name.endswith(("/page.html", "/style.css")):
+            shutil.copyfile(datafile, dest)
+            continue
+        if row["size"] > MAX_TEXT:
+            row["presentation_skipped"] = "text size limit"
+            dest.write_text(page("Preserved, not rendered", "<p>Text exceeds pilot rendering limit.</p>"), encoding="utf-8")
+            continue
+        css = name.endswith("/style.css")
+        data = datafile.read_bytes()
+        text, encoding, confidence, declared = decode_text(data, row["host"], css)
+        row.update(charset=encoding, charset_confidence=confidence, declared_charset=declared)
+        base = row["url"]
+        if not css:
+            finder = BaseFinder(); finder.feed(text); finder.close()
+            if finder.base:
+                try:
+                    base = urljoin(base, finder.base)
+                except ValueError:
+                    pass
+        def rewrite(ref, role):
+            ref = ref.strip()
+            if ref.startswith("#"):
+                return ref
+            try:
+                url = urljoin(base, ref)
+                target = resolve(url, encoding)
+                fragment = urlsplit(url).fragment
+            except (ValueError, UnicodeError):
+                url, target, fragment = ref, None, ""
+            if target:
+                relative = posixpath.relpath(target["presentation"], posixpath.dirname(name))
+                return relative + ("#" + fragment if fragment else "")
+            if len(missing) >= 100000:
+                raise ValueError("Missing-reference report limit exceeded")
+            missing.append(dict(id=len(missing)+1, source=row["url"], target=url, role=role))
+            if role == "href":
+                return "../../missing.html#m" + str(len(missing))
+            return "../../not-captured"
+        if css:
+            text = re.sub(r'^\s*@charset\s+["\'][^"\']+["\']\s*;', "", text, flags=re.I)
+            result = '@charset "UTF-8";\n' + rewrite_css(text, rewrite)
+        else:
+            parser = Presentation(rewrite); parser.feed(text); parser.close()
+            result = "".join(parser.out)
+            # Retain original doctype position; HTTP also supplies explicit UTF-8.
+            result = re.sub(r"(<head\b[^>]*>)", r'\1<meta charset="utf-8">', result, count=1, flags=re.I)
+            key = bytes.fromhex(row["path_hex"]).split(b"/")[1]
+            sites[(row["host"], key)].append(row)
+        dest.write_text(result, encoding="utf-8", errors="replace")
+    body = '<h1>GeoCities - Private Archive Pilot</h1><p>Original payloads retained separately. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
+    for (host, key), rows in sorted(sites.items()):
+        label = key.decode("utf-8", "replace")
+        body += "<h2>" + escape(host + "/" + label) + "</h2><ul>"
+        def order(r):
+            return (not bool(re.search(r"/index\.html?(?:\?|$)", r["url"], re.I)), r["url"], r["id"])
+        for row in sorted(rows, key=order):
+            body += '<li><a href="' + row["presentation"] + '">' + escape(row["url"]) + "</a></li>"
+        body += "</ul>"
+    (site/"index.html").write_text(page("GeoCities private directory", body), encoding="utf-8")
+    report = '<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>'
+    for m in missing:
+        report += '<li id="m%d">%s - %s (%s)</li>' % (m["id"], escape(m["source"]), escape(m["target"]), escape(m["role"]))
+    (site/"missing.html").write_text(page("Missing resources", report+"</ol>"), encoding="utf-8", errors="replace")
+    manifest = dict(archive_sha256=pin, archive_bytes=source.stat().st_size,
+                    gzip_stream_bytes=stream.total, regular_payload_bytes=payload_size,
+                    records=records, missing=missing)
+    (root/"manifest.json").write_text(json.dumps(manifest, ensure_ascii=True, indent=2)+"\n")
+    summary = dict(archive_sha256=pin, entries=len(records), regular_files=sum("sha256" in r for r in records),
+                   distinct_payloads=len({r["sha256"] for r in records if "sha256" in r}),
+                   payload_bytes=payload_size, hosts=dict(Counter(r["host"] for r in records if "host" in r)),
+                   sites=len(sites), html_pages=sum(map(len, sites.values())), missing_references=len(missing),
+                   charsets=dict(Counter(r["charset"] for r in records if "charset" in r)),
+                   conflicting_keys=sum(len({r["sha256"] for r in rs}) > 1 for rs in index.values()))
+    (root/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
+    print(json.dumps(summary, indent=2), flush=True)
+    return summary
+
+class Handler(SimpleHTTPRequestHandler):
+    def guess_type(self, path):
+        ext = Path(path).suffix.lower()
+        return {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                **ASSET_TYPES}.get(ext, "application/octet-stream")
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        if urlsplit(self.path).path.endswith(".download"):
+            self.send_header("Content-Disposition", "attachment")
+        super().end_headers()
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+def serve(root, port):
+    from functools import partial
+    if not (root/"summary.json").is_file() or not (root/"site"/"index.html").is_file():
+        raise ValueError("Incomplete build; refuse to serve")
+    with ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(root/"site"))) as server:
+        print(f"Private preview: http://127.0.0.1:{port}/", flush=True)
+        server.serve_forever()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("build")
+    p.add_argument("source", type=Path); p.add_argument("output", type=Path); p.add_argument("--sha256")
+    p = sub.add_parser("serve")
+    p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    if args.command == "build":
+        build(args.source, args.output, args.sha256)
+    else:
+        serve(args.output.resolve(), args.port)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,201 @@
+# Reconstruction roadmap
+
+## Scope of this branch
+
+This branch bootstraps an auditable modernisation of the historical
+`despens/Geocities` pipeline. It is not yet a replacement for the complete
+Archive Team restoration tools. The historical implementation stays on
+`2022-archived` and must not be modified.
+
+## Milestone 1: small-corpus foundation
+
+- Read-only preflight that rejects missing or unsafe source roots.
+- A fixture with case collisions, unusual filenames and a symlink loop.
+- Capped, non-destructive SHA-256 inventory, including original path bytes.
+- Collision reporting without deleting or renaming files.
+- A new-file-only manifest writer refusing output inside the source.
+- CI on Ubuntu 26.04 using disposable fixture data (24.04 was tested historically).
+
+The inventory has a default 10,000-entry cap and holds its records in memory.
+It must not be used against the full collection.
+
+## Revised milestones (13th December 2026)
+
+See [architecture and research](ARCHITECTURE.md) for design hypotheses.
+The foundation is implemented but additional robustness tests are pending.
+All subsequent milestones are open.
+
+1. Audit every legacy script and SQL file in both historical branches; map
+   historical behaviour to replacement tests or justified retirement.
+2. Verify source collection manifests and checksum provenance, including
+   patched torrent identity and WORKSHOP lists; no unnecessary downloads.
+3. Benchmark ext4 loose objects, SQLite BLOB shards, packed objects and WARC
+   on identical synthetic inputs before selecting a storage backend.
+4. Stream inventories and safely extract bounded, resumable 7z/tar batches;
+   reject traversal, link escapes, special files and decompression bombs.
+5. Implement versioned path/URL mappings, evidence-based case fallback,
+   neighbourhood aliases, Yahoo IDs, and non-destructive conflict resolution.
+6. Implement the selected metadata/content store; PostgreSQL only if warranted.
+7. Prototype Apache static versus indexed resolver, private LAN only.
+8. With approval, assess hardware/storage, run bounded real-data trials, and
+   validate throughput, recovery, fixity and historical URL behaviour.
+9. Package repeatable installation, documentation and release after review.
+
+## Data preservation contract
+
+- Treat originals as immutable.
+- Never execute scripts from archived GeoCities pages.
+- Never silently discard duplicate or conflicting versions.
+- Destructive operations require a separately reviewed implementation,
+  a dry-run report and explicit approval before use.
+- Do not commit torrent contents, reconstructed sites, databases or secrets.
+
+## Phase 2 checkpoint – 13th December 2026
+
+[Legacy script-level migration audit](LEGACY-AUDIT.md) and [benchmark plan](BENCHMARK-PLAN.md) recorded. Next: extract and adjudicate individual curated historical rules, implement deterministic synthetic benchmark corpus, and validate the first two storage candidates. No real archive data or machine changes. PR #1 diverged from main (README changed independently); reconcile on a review branch before any approved merge.
+
+### Historical rule registry checkpoint
+
+[Evidence registry](HISTORICAL-RULES.md) implemented and source readback verified: 1,993 physical lines from ten pinned scripts. All review-only. Next: typed non-destructive candidate policy with per-rule evidence and synthetic acceptance tests; implement deterministic corpus and benchmark loose objects vs SQLite BLOBs. Semantic adjudication remains open. No real-data or host access.
+
+## Phase 3 initial benchmark checkpoint - 13th December 2026
+
+[Phase 3 implementation and measured results](PHASE-3.md): five review-only
+candidate policies, bounded deterministic corpus, shared manifest validation,
+loose SHA-256 files and SQLite BLOB prototypes, and process interruption tests.
+Both Ubuntu jobs passed on the first corrected benchmark commit. Historical
+rule adjudication, full URL mapping, alternate backends, native N100
+measurements, and all source/host access gates remain open.
+
+## Platform scope decision - 13th December 2026
+
+Ubuntu Server 26.04.1 LTS is the sole deployment target. Future CI uses an
+Ubuntu 26.04 container only; Ubuntu 24.04 support is no longer required.
+Preserve earlier benchmark results as historical observations. The hosted
+runner OS is infrastructure, not a compatibility target.
+
+### Expanded Phase 3 comparison
+
+Four synthetic profiles and append-only packed-object comparison added;
+original member identity and original host spelling separate from replay keys.
+Full historical rule review, bounded SQLite shards, WARC, conventional ext4,
+true transient-space high-water and native N100 measurements remain open.
+
+## Phase 4 - original-source-first reconstruction
+
+[Source discovery and verification pilot](PHASE-4.md). Original collections
+are authoritative subject to integrity and provenance verification. Rebuild v5
+is historical comparison only. Complete expected-volume manifests, durable
+checkpoints and bounded format-specific ingestion before production storage
+selection or any approved real-data trial.
+
+## Phase 5A - synthetic streaming
+
+[Phase 5](PHASE-5.md) begins with bounded sequential USTAR inventory bound to pinned manifest/volume SHA-256, retaining raw headers and occurrences. No extraction or backend commitment. Compressed TAR, ZIP, nesting, multipart/solid 7z, durable derived publication and storage comparisons remain next. Verify CI and preserve the original-data/hardware gate.
+
+## Phase 5E - identity and resource containment checkpoint
+
+[Decoder gate](7Z-DECODER-GATE.md) records actual identity/containment CI results and an independent 7zz generator trial. First independent trial exposed three failures; correction CI is pending at authoring. Keep encoded-header dialect support, empty entries, explicit rejection, aggregate resource containment and snapshot requirements open. [Architecture](ARCHITECTURE.md) records the proposed production boundary and Phase 5F atomic publication contract. Do not activate Phase 5F until relevant gates pass. No backend, real-data or hardware approval.
+
+## Geo7 closure / Geo8 activation - 13th December 2026 AEDT
+
+Verified implementation `f2039a601ca60951a2bbdd3c2e67bb6e2248188e`, [CI 49008679800](https://github.com/NixMcRetro/GeoCities/actions/runs/49008679800), actual Ubuntu 26.04 job 150742295072: 171 tests in 104.983 s, OK. All four serial budget tests passed (cumulative caps, deadline/order, scratch inventory, actual worker rejection and recovery). Prior verified implementations: 21518f7 (163 tests), 661ca87 (165), 5e3ac9a (167). Serial job observations include a native four-volume independent fixture with 0.162492 s waited-child CPU, 0.229211 s wall, 2,309 B IPC, 337 B named logical scratch, 36,864 B observed allocated storage, 230 B sealed packet; tiny CI data, not production or peak memory. No live aggregate kernel quota claim.
+
+Next chat: Phase 5E remains active. Read complete controlling documents and review threads, verify authenticated NixMcRetro and current development head/CI. First design and test delegated cgroup v2 containment (memory/pids, CPU usage/deadline and whole-group termination), dedicated scratch capacity enforcement, and fail-closed capability detection using synthetic CI only. Do not alter actual host cgroups, mount points, storage, services or privileges. If CI cannot provide delegation, explicitly distinguish model/unit tests from live enforcement and record the blocker. Then develop scalable parent-owned immutable source snapshots, exact non-EOS compressed consumption evidence where feasible, and durable staging/recovery design for Phase 5F; no production ingest until gates and approval. Compare SQLite shards, packed storage, WARC and ext4 before backend selection. Retain all existing source preservation and provenance rules, synthetic-only access, no original archive downloads or downloads above 100 MB, no host/SSD/service/destructive actions, no execution of archived content, no protected history changes, no merge of draft PR #1 without explicit approval. GitHub remains public-safe primary record; private evidence stays in existing private Drive. Continue autonomously in ordinary Chat, minimal manual tasks, actual CI evidence only.
+
+## Geo8 Closure and Geo9 Activation - 13th December 2026 AEDT
+
+**Geo9 - Phase 5E: Storage Architecture and Production Readiness Gates.** This checkpoint supersedes earlier next-chat priorities, not the existing preservation and approval rules. Phase 5E remains active; Phase 5F is not activated.
+
+Final Geo8 implementation head `49134ddde5bacef9b9a1399b772c42ddfcca3e0a`. Actual Ubuntu 26.04 logs verified: scaling `cb5f2d32618eacd61f50ff03a9dd6cadc3c188bb`, [CI 49021075586](https://github.com/NixMcRetro/GeoCities/actions/runs/49021075586), job 150782595387, 197 run / 116.518 s, 196 passed, one explicit fs-verity skip. Journal [CI 49021134775](https://github.com/NixMcRetro/GeoCities/actions/runs/49021134775), job 150782775185, 198 run / 103.066 s, 197 passed, one explicit skip, zero failures. All 4608 shuffled ordinal retrievals verified (384 per profile/backend). Persistent allocated bytes (packed / SQLite / WARC / individual files): tiny, payload 54176 B: 114688 / 131072 / 176128 / 716800; block-boundary, payload 917472 B: 978944 / 1032192 / 1044480 / 1110016; mixed, payload 1487592 B: 1552384 / 1585152 / 1613824 / 1830912. Median retrieval ns in same order: tiny 1623 / 18565 / 10249 / 21760; boundary 13004 / 23955 / 27902 / 25639; mixed 12062 / 23684 / 25187 / 24876. These are warm ordinal lookups including different validation costs, not production throughput or URL resolver. Packed leads this experiment only. SQLite mixed rollback sample: before/after allocated 1585152 B; during 1630208 B; journal 41552 logical / 45056 allocated bytes; journal removed, full original fixity verified. Not peak allocation, physical write amplification or cross-shard atomicity. Prior publication CI 49020068740 and 49020144946 verified 195 passed, one skip each; all 20 process-exit scenarios, concurrent winner, tamper rejection and stage retention verified, not power-loss durability.
+
+Geo9 next steps, ordinary Chat, GitHub as primary public-safe record and existing private Drive handover/evidence in place:
+1. Verify authenticated NixMcRetro, actual development head, draft PR #1 and activation CI; read all controlling docs and unresolved review threads/replies.
+2. Review storage benchmark methodology and candidate tradeoffs, bounded synthetic URL-to-occurrence lookup (retain all duplicates, conflicts, raw name/case and timestamps; never silently choose/discard variants), compare retrieval and index costs, larger bounded synthetic distributions if useful. No backend selection solely from tiny CI results. WARC prototype lacks independent conformance validation; actual ext4/N100, cold reads, peak scratch/journal, physical write amplification and power-loss durability remain unverified.
+3. Advance test-only native C ABI validation on Ubuntu 26.04, exact runtime/package/header/security/licence review, independent wider and multipart fixtures and constrained negative/recovery evidence; no production binding or weakened Python gate/seccomp. Explain package size and obtain required approval before new toolchain installation, use existing permitted disposable tools where possible.
+4. Live delegated cgroup v2 memory/CPU/pids/whole-group termination, scratch byte/inode limits (including unlinked files) and actual scalable immutable snapshot enforcement are hard production blockers. Hosted CI fs-verity ENOTTY and read-only cgroup observation are unavailable/insufficient, not passes. Continue fail-closed capability/model tests and design a precise minimal isolated host validation plan, with risks, commands and rollback; seek explicit approval before any host, privileged, mount, storage, service or system change. No manual task now.
+5. Durable parent staging, complete commit identity, recovery/quarantine, concurrent publication, immutable protection, capacity and crash/power-loss validation before production approval. Do not activate Phase 5F or select production decoder/backend until relevant gates passed and reviewed.
+
+Preserve original-source-first approach; Rebuild v5 comparison only. Sole deployment target Ubuntu Server 26.04.1 LTS x86-64; dedicated N100 intended, not verified, private LAN Apache preferred. Synthetic only; no original archive downloads or downloads above 100 MB without approval, no archive execution, no production data or external SSD access, no privileges/host changes, no protected branch modification, no merge without explicit approval. Retain all original bytes, raw names, case, timestamps, URL identity, duplicate occurrences and variants. Public-safe evidence in GitHub, private evidence in existing Drive project, no duplicate handover or sharing changes. Report actual CI results only. This activation is a documentation-only commit; verify its CI separately.
+
+
+## Geo10 Activation - Phase 5E: Temporal Provenance and Manifest-Bound Publication - 13th December 2026 AEDT
+
+Geo9 implementation head b756e42c179a1f4786660324254b0b762f84f675; actual Ubuntu 26.04 [CI 49026238619](https://github.com/NixMcRetro/GeoCities/actions/runs/49026238619), job 150799292821: 219 tests / 110.470 s, 218 passed, one explicit fs-verity skip, zero failures. All five date-aware resource/redirect tests passed. Earlier verified milestones: 201 exact URL, 206 lookup precedence/cardinality, 211 capture chronology, 214 persistent temporal index, each with one explicit skip and no failures. No production selection. This activation is documentation-only; reconcile its own CI separately.
+
+User identified successive captures of the same historical URL (e.g. 2001 vs 2009 closure-era). Preserve each occurrence, original literal URL, raw filename bytes, mtime, payload digest, independent capture-date evidence, precision and unknown/disputed states; different dates are not inherently conflicting. Exact-time resources by default, explicitly bounded earlier fallback only, no future or undated substitution. Inert redirect traces never move forward in time, stop at loops/limits/unsupported targets. Same instant is not proof of common capture cohort. Current trials are separate synthetic in-memory/SQLite models, not authenticated historical evidence, integrated persistent response sidecar, production replay or immutable publication.
+
+Geo10 ordered priorities:
+1. Reconcile branch, draft PR, CI and documentation; verify actual logs, review unresolved comments and replies.
+2. Bind temporal evidence, response status/Location, occurrence provenance, cohort evidence and payload digest to an independently expected canonical manifest. Preserve raw evidence and unknown values; distinguish collection/source/archive/member IDs from crawl cohort IDs. Do not infer same cohort from timestamp, filename, year, or collection alone. Test same cohort, distinct cohort at same time, unknown/disputed cohort, repeated bytes, changed metadata, cross-occurrence swaps and missing records.
+3. Integrate synthetic persistent temporal/response index with parent-validated payload staging, manifest-bound durable publication, read-only reopen, rejection/quarantine, interrupted and competing publishers. Preserve rejected artifacts; no deletion or overwrite, no claim of actual power-loss or hostile concurrent mutation protection.
+4. Measure combined payload/index/provenance allocations and query costs across existing four backends, bounded differing URL/capture/cohort cardinalities. Include manifest and staging overhead, distinguish warm/cold and process interruption from power-loss; no production backend selection based solely on tiny hosted trials.
+5. Continue unresolved target Ubuntu scalar C ABI and decoder exact-consumption gate, live delegated cgroup CPU/memory/PID/whole-group termination, scratch byte/inode including unlinked allocation, scalable immutable snapshots and actual filesystem enforcement, physical durability. Do not weaken fail-closed gates to make tests pass. No Phase 5F activation without review of gates.
+
+Constraints unchanged: regular Chat, NixMcRetro GitHub identity only, develop-ubuntu-2604 branch, PR #1 draft/unmerged; main and historical branches untouched. Sole target Ubuntu Server 26.04.1 LTS x86-64, intended N100 unverified, private LAN Apache preferred. Originals authoritative, Rebuild v5 comparison only; synthetic work only, no original archive downloads or >100 MB downloads without explicit approval, no production hardware/SSD/mount/privilege/network/service changes, no archived code execution or live URL fetching. Explain any necessary package size/effects/risks/rollback before seeking approval. GitHub primary public-safe record; private Drive handover/evidence maintained separately in place. Australian English, Oxford commas, ordinal human-readable dates. No manual task currently; continue bounded safe synthetic work and report actual CI only.
+
+## Geo10 Verified Manifest and Publication Trials - 13th December 2026 AEDT
+
+Initial 2612664410efeec94f29c260a90d804da2f297a6 CI [49027748028](https://github.com/NixMcRetro/GeoCities/actions/runs/49027748028), actual job 150804193933: 224 run / 113.645 s, four backend subtest errors (JSON tuple/list readback mismatch), one explicit fs-verity skip. Corrected 678b77e553aa27fbbbd5164574870363d121f03e CI [49027768318](https://github.com/NixMcRetro/GeoCities/actions/runs/49027768318), job 150804257851: 224 run / 61.521 s, 223 passed, one explicit skip, zero failures. All five manifest tests passed. Seven-occurrence combined stage allocation (payload, duplicated provenance, temporal index, manifest, directories): packed 49152 B, WARC 49152 B, SQLite 53248 B, files 73728 B. Logical bytes respectively 25813, 28120, 34908, 25665. No production inference.
+
+Publication 56bdcb01ea5597a9a8ddb6a79847e16ae819dffe, CI [49027944000](https://github.com/NixMcRetro/GeoCities/actions/runs/49027944000), actual job 150804832042: 227 run / 64.684 s, 226 passed, one explicit fs-verity skip, zero failures. Three additional tests passed, including 24 exit scenarios (four backends x six boundaries), competing publishers, wrong parent pin and repinned corrupted temporal index. Partial/payload/staged/prepared invisible; linked/synced visible and independently verified. Both stages retained; corrupt marker never overwritten. No physical durability, hostile filesystem, automatic quarantine or production replay claim.
+
+New combined scale trial: 192 synthetic occurrences per paired payload/URL/time/cohort profile (tiny 1/1/1, block-boundary 12/8/4, mixed 192/16/32), four backends, published unique-inode allocation including stage and marker, separate payload/index/manifest costs, 384 warm temporal as-of and 384 ordinal payload queries per combination with fixity/reference checks. Distinct cardinalities asserted; these paired profiles do not isolate causal effects. No integrated production cohort query or cold-cache claim, no hardware or original archive access. CI pending at authoring. Remaining target Ubuntu C ABI, decoder exact-consumption, live cgroup, scratch, immutable source and physical durability gates unchanged. Phase 5E remains active; no production backend selection, Phase 5F activation or merge.
+
+## Geo10 Verified Combined Scaling - 13th December 2026 AEDT
+
+Implementation bab8ae7c063c5e0b0af78effa297b1229d4c4cc2, actual Ubuntu 26.04 [CI 49028238529](https://github.com/NixMcRetro/GeoCities/actions/runs/49028238529), job 150805786639: 228 tests / 110.966 s, 227 passed, one explicit fs-verity skip, zero failures. All twelve profile/backend combinations verified, 4,608 warm temporal as-of queries and 4,608 ordinal payload retrievals. Published unique-inode allocation including marker and stage:
+
+| Profile (URL/time/cohort cardinalities) | Original payload B | Packed B | SQLite B | WARC B | Files B | Manifest logical B | Temporal allocated B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tiny (1/1/1) | 54176 | 585728 | 663552 | 647168 | 1204224 | 171959 | 131072 |
+| block-boundary (12/8/4) | 917472 | 1449984 | 1519616 | 1515520 | 1601536 | 172215 | 131072 |
+| mixed (192/16/32) | 1487592 | 2027520 | 2080768 | 2088960 | 2326528 | 172639 | 135168 |
+
+Marker allocated once despite two names: 4096 B for packed/SQLite/WARC, 24576 B for generated files. Manifest allocated 172032/176128/176128 B, separate index 131072/131072/135168 B. Median warm ordinal retrieval ns packed/SQLite/WARC/files: tiny 2724/17826/7722/16205; boundary 9654/21543/18578/20000; mixed 9575/21422/17657/19509. Temporal as-of median range across four backends: tiny 153603-156447 ns; boundary 76346-78639 ns; mixed 70166-72630 ns. Separate timing, not end-to-end cohort/response resolution or cold-cache benchmark. Paired profiles confound payload distribution and cardinality. The tiny original payload is smaller than the manifest itself, motivating lossless normalised provenance and separate occurrence/content identity experiments; packed leads this trial only, no selected backend. WARC prototype has no independent conformance validation. No native ext4, peak allocation, physical write amplification or power-loss claim.
+
+Scalar C ABI existing-toolchain gate implementation d569488f419e523ee61ab192a2bd781636e89c67, [CI 49028452167](https://github.com/NixMcRetro/GeoCities/actions/runs/49028452167) in progress at authoring. No new package installation. The latest verified log reports read-only cgroup v2 mount and fs-verity errno 25, both unavailable for live enforcement. A ResourceWarning for an unclosed SQLite connection appeared during the scale trial; close the new test's explicit corruption connection deterministically (other pre-existing tests may also emit warnings). New documentation/cleanup CI separate, pending. No production decoder/ABI, backend, real archive, N100, privileged or mount changes, Phase 5F activation or merge authorised.
+
+## Geo10 Verified Lossless Normalisation and Persistent Cohort Queries - 13th December 2026 AEDT
+
+Normalisation implementation 0b465216ce6772d8faeb3c4c89d31037775e78d2, actual Ubuntu 26.04 [CI 49031162740](https://github.com/NixMcRetro/GeoCities/actions/runs/49031162740), job 150815237676: 233 run / 75.143 s, 231 passed, two explicit skips, zero failures. All four new tests passed. Canonical original/normalised manifest bytes: tiny 171959/20469, boundary 172215/22197, mixed 172639/33256 (88.1%, 87.1%, 80.7% reductions). Matched stage allocation excluding publication marker, with unchanged temporal index:
+
+| Profile | Packed original/normalised B | SQLite B | WARC B | Files B |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 577536/266240 | 655360/282624 | 638976/327680 | 1175552/868352 |
+| block-boundary | 1441792/1130496 | 1511424/1187840 | 1507328/1196032 | 1572864/1265664 |
+| mixed | 2019328/1720320 | 2072576/1757184 | 2080768/1781760 | 2297856/2002944 |
+
+Persistent cohort index implementation 4bc237f64168de5f634730beb9b64f4792fafacb, actual [CI 49031290543](https://github.com/NixMcRetro/GeoCities/actions/runs/49031290543), job 150815650648: 235 run / 72.954 s, 233 passed, two explicit skips, zero failures. Both persistent query tests passed including response conflict, exclusions, wrong pin and semantic tamper. Integrated publication 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, CI 49031418003 pending at authoring. New matched published-layout trial compares full and normalised cohort format across same 12 profile/backend combinations, unique-inode total allocation including markers, compact index and manifest costs, 384 warm cohort and as-of comparisons and 384 compact ordinal retrievals per combination. No cold cache, physical durability or production throughput inference. CI pending. ResourceWarnings persist elsewhere; no production selection, real data, hardware, privilege, Phase 5F or merge. Next decoder-to-stage integration and retained quarantine after verified results.
+
+## Geo11 activation - Historical Coherence, Missing Asset Recovery and Decoder Integration - 13th December 2026 AEDT
+
+Geo10 publication implementation 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, actual [CI 49031418003](https://github.com/NixMcRetro/GeoCities/actions/runs/49031418003), job 150816069452: 237 run / 156.063 s, 235 passed, two explicit skips, zero failures. All 24 process-exit cases and four backend publisher races, wrong format/pin and repinned corruption tests passed. Matched published layout implementation edf3148e165367c9d8f3ca37790227a45bfc6fd9, actual [CI 49031528886](https://github.com/NixMcRetro/GeoCities/actions/runs/49031528886), job 150816433836: 238 run / 131.383 s, 236 passed, two skips, zero failures. 12 combinations, 4608 cohort, 4608 as-of and 4608 ordinal comparisons. Total unique-inode published allocation (includes markers):
+
+| Profile | Packed full/compact B | SQLite full/compact B | WARC full/compact B | Files full/compact B |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 585728/249856 | 663552/266240 | 647168/311296 | 1204224/872448 |
+| block-boundary | 1449984/1114112 | 1519616/1171456 | 1515520/1179648 | 1601536/1269760 |
+| mixed | 2027520/1708032 | 2080768/1744896 | 2088960/1769472 | 2326528/2011136 |
+
+Compact SQLite temporal index file allocation 98304/98304/106496 B (tiny/boundary/mixed); cohort warm median range 201335-203498/47972-48894/39790-40201 ns. No native N100/ext4, cold cache, power-loss or production throughput claim. SQLite ResourceWarnings persist. Scalar C compiler/header and fs-verity skips remain, live cgroup/scratch/immutable and physical durability unverified.
+
+User approved further synthetic historical-coherence/missing-asset research and development. Controlling new design and acceptance plan: [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) (research sources and limitations included). Preserve strict baseline, add sticky browsing target, explicit evidence-backed crawl windows, bounded static dependency graph and missing classification, cross-collection candidate discovery and separate reproducible reconstruction manifest; retain actual synthetic decoder-to-stage binding and quarantine as a key integration gate. Do not mistake candidate discovery, identical bytes or visual completeness for historical proof. No change to production safety constraints. Phase 5E remains active. Geo11 is the next chat, not Phase 5F. No source download, actual archive access/execution, N100/SSD/privilege/service/network changes, production choice or merge approved. GitHub remains authoritative; private Drive handover/evidence maintained in place. No manual task currently.
+
+## Geo12 Acceptance Matrix and Verified I/O Fault Baseline - 13th December 2026 AEDT
+
+Actual [CI 49065490844](https://github.com/NixMcRetro/GeoCities/actions/runs/49065490844/job/150926707505), 298 run / 194.186 s and [CI 49065535758](https://github.com/NixMcRetro/GeoCities/actions/runs/49065535758/job/150926855350), 298 run / 196.353 s: each 296 passed, two explicit skips, zero failures/ResourceWarnings. All 40 process exits, 20 injected I/O faults and four corrupt-visible-marker cases passed. Reopening CI 49065723294 and documentation CI 49065765133 pending at inspection (301 expected). New [Phase 5E acceptance matrix](PHASE-5E-ACCEPTANCE.md) consolidates verified synthetic/model evidence, actual unavailable capabilities and live production gates. Architecture reread in full; remaining complete accumulated phase/decoder/public and private handover review incomplete. PR #1 open/draft/unmerged, NixMcRetro verified. No production selection or Phase 5F activation; no original data, hardware, privilege or merge. Next reconcile actual reopening logs, complete remaining documentation review and prioritise meaningful remaining integration and separately approved isolated validation rather than treating more model tests as production readiness.
+
+## Geo12 Closure and Geo13 Activation - 13th December 2026 AEDT
+
+**Geo13 - Phase 5E: Integrated Reconstruction and Native Validation.** This is the next regular Chat handover, not Phase 5F activation. Latest implementation 909072aa2fb26deda5a4c718f3b298bb3613cbf7, documentation checkpoint 30b6d28bfc15c24550f2446f06d51f5b29006028. Actual Ubuntu 26.04 CI [49066299695](https://github.com/NixMcRetro/GeoCities/actions/runs/49066299695/job/150929306370), 303 tests / 201.714 s; [49066347316](https://github.com/NixMcRetro/GeoCities/actions/runs/49066347316/job/150929458733), 303 tests / 228.296 s. Each 301 passed, two explicit capability skips, zero failures and zero ResourceWarnings. Both decoder reconstruction methods passed, including actual fixed LZMA2 HTML->CSS->GIF decoded bytes, verified publication, independently pinned fixed synthetic capture evidence, recursive strict plan and persistent revision across all four backends, plus missing publication/cross-job/repinned claim rejection. All 40 process exits and 20 injected I/O faults passed again. Supersede pending CI statuses in preceding checkpoints and acceptance matrix; do not mistake this for native enforcement or real capture authentication.
+
+Geo12 progressed from 275 verified methods at Geo11 closure to 303; corrected subprocess startup regression, persisted parent resource evidence and cross-job binding, added multipart source-manifest distinction, verified SQLite closure cleanup, expanded interruption and I/O failure recovery, bounded containment and scratch models and actual open-unlinked allocation observation, snapshot fixity/lifetime tests, descriptor/marker identity checks and integrated decoder-to-reconstruction bridge. The separate synthetic ingestion representation retains unknown capture dates/status; claims are fixture-only and independent of mtime, and derived reconstruction is not a replacement for the original. All four storage backends remain candidates. Three explicit historical policies remain unselected for production. Revision history preserves exact manifest bytes; old semantic reproduction requires corresponding source revision. Private historical evidence reviewed structurally (794 consecutive split TAR segments indicated in listing, conflicting historical counts; no current fixity/completeness claim). No original archive download or access.
+
+Geo13 ordered priorities:
+1. Verify authenticated NixMcRetro, branch head, draft PR #1, actual activation CI, all controlling documentation and unresolved review comments/replies. Complete outstanding full accumulated PHASE-5, 7Z-DECODER-GATE, HANDOVER and private handover review in bounded chunks; earlier full reviews of architecture, AGENTS, roadmap, historical coherence, kernel containment and November handover recorded. Do not claim complete review without reading. Existing private handover had no unresolved comments at closure inspection.
+2. Extend actual decoded occurrence-to-reconstruction integration with independently expected evidence absence, conflicting claims, explicit URL mapping, payload/response/chronology uncertainty and revision provenance; retain all decoded members even if no historical claim is available. Reject repinned substitutions; preserve distinct original and derived identities; compare strict, historical and explicit restored modes without selecting a default. Avoid redundant model-only tests; prioritise distinct meaningful integration and verified evidence.
+3. Prepare native read-only capability inventory on the confirmed existing Ubuntu installation. User approved testing there when ready (8d7f09311f685ebbe4c4b467dc3da1ce08b0106e); confirm actual target/OS/version/resources and safe temporary work location first. Existing tools, bounded unprivileged non-destructive synthetic fixtures only. Direct SSH unavailable in regular Chat; provide precise reviewed commands for user when needed. No native commands run yet. If compiler/headers or supported filesystem/delegation available, design bounded checks under actual isolation; do not treat mere controller visibility as delegation. No new installs, downloads, privileged cgroup/mount/quota configuration, service/network changes, original archive/SSD access, destructive operations or production deployment under this approval. Separately obtain approval with exact commands, effects, capacities, package sizes, risks and rollback for anything beyond this scope. Defer exhaustion/group-kill tests without safe isolation.
+4. Resolve target scalar ABI/consumption, delegated CPU/memory/pids/group termination, enforced scratch bytes/inodes including unlinked allocations, scalable protected immutable source snapshots and physical durability in staged validation; two hosted capability skips remain. Use PHASE-5E-ACCEPTANCE.md and KERNEL-VALIDATION-PLAN.md, distinguish models, actual diagnostic evidence, native test and production proof. No Phase 5F activation until relevant gates passed and reviewed. No production backend/decoder/policy decision without explicit approval.
+
+Constraints unchanged: regular Chat, GitHub primary public-safe technical record, existing private Google Drive handover and Historical Evidence maintained in place; NixMcRetro only, never michellesandell. develop-ubuntu-2604, draft PR #1 open/unmerged, no protected branch changes or merge. Sole target Ubuntu Server 26.04.1 LTS x86-64, intended N100 identity unverified, private/local-only, Apache preferred. Originals authoritative, Rebuild v5 comparison only. Preserve original bytes, raw names, case, chronology evidence, duplicates, variants, occurrences and provenance. No original archive downloads or >100 MB downloads without approval, no archived execution or live-web fallback. Australian English, Oxford commas, ordinal human-readable dates. No manual task currently. Activation documentation-only, actual CI to reconcile in Geo13.

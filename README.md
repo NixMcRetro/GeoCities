@@ -2,52 +2,93 @@
 
 **Rebuilding a little corner of the old web, one preserved file at a time.**
 
-A modern reconstruction pipeline for the Archive Team GeoCities collection, bringing the 2022 preservation work forward to current operating systems.
+A modern, preservation-first reconstruction toolkit for the Archive Team
+GeoCities collections, bringing the 2022 preservation work forward to current
+operating systems.
 
-🚧 **Status: Early rebuild.** The modern pipeline is still being developed. A small, reproducible test corpus comes first, before processing the full archive.
+## Current Status - Alpha
 
-📼 [Explore the 2022 implementation](../../tree/2022-archived)
+On 14th December 2026, a bounded real TAR.GZ pilot successfully reconstructed
+archived HTML and assets for private HTTP browsing on an Ubuntu server,
+including international GeoCities hosts. This is an operator-reported functional
+milestone, not a full restoration or production release. Visual fidelity,
+missing-resource recovery, cross-archive integration, and Apache deployment
+remain open.
 
-## 🛠️ What Are We Rebuilding?
+- [Current technical handover](docs/HANDOVER.md)
+- [Alpha scope and pilot instructions](docs/ALPHA.md)
+- [Architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
+  [agent instructions](AGENTS.md)
+- [Historical 2022 implementation](../../tree/2022-archived)
 
-- 💾 Preserve original archive data, filenames, and case distinctions.
-- 🐧 Replace obsolete dependencies such as `gvfs-info` with modern tooling.
-- 🗃️ Support modern PostgreSQL and 7-Zip.
-- 🛡️ Make destructive operations safer with dry runs, preflight checks, and validation.
-- 🔁 Add resumable stages and reproducible test fixtures.
-- 🧩 Retain useful algorithms and preservation work from the earlier implementation.
+## What Are We Rebuilding?
 
-## 💻 Platform Targets
+- Preserve original archive data, filename bytes, case, metadata, and distinct
+  occurrences.
+- Resolve historical URLs without collapsing regional hosts or silently
+  discarding conflicting variants.
+- Support resumable, verifiable reconstruction and private local browsing.
+- Replace obsolete platform dependencies and retain useful earlier preservation
+  work with reproducible tests.
 
-| Platform | Status |
-| --- | --- |
-| Ubuntu 26.04 LTS | Primary target |
-| macOS | Planned, requires case-sensitive APFS |
+The alpha includes a read-only inventory CLI, bounded TAR reconstruction pilot,
+synthetic demonstrations, and research prototypes for storage, URL resolution,
+and archive decoding. Experimental Phase 5E components are not production
+features; the specialist diagnostic campaign remains suspended. Stage D and
+Phase 5F are not authorised by this milestone. No final backend or decoder has
+been selected.
 
-⚠️ The GeoCities archive contains paths whose names differ only by case. A normal case-insensitive macOS volume is not suitable for reconstruction.
+## Platform
 
-## 📦 The Digital Time Capsules
+The sole supported target is Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu
+26.04 container CI. The TAR pilot uses Python 3.12+ standard-library tooling.
+macOS may be used for remote administration, not as a supported reconstruction
+server. PostgreSQL is not currently required.
 
-The rebuild is intended to process these preserved collections:
+Keep source collections immutable. Use a separate working directory on a
+case-sensitive filesystem, verify available storage, and serve privately.
+Apache is preferred for future deployment; the alpha preview uses a temporary
+loopback HTTP server. Do not expose it publicly.
 
-- Archive Team GeoCities Snapshot
-- GeoCities Chronomex
-- GeoCities JCN Grab
-- GeoCities Latecomer
-- GeoCities Santiago Grab
+## Try the Synthetic Demonstration
 
-Exact source manifests, checksums, and acquisition instructions will be documented as the modern pipeline is rebuilt.
+From the repository root:
 
-## 📼 A Little History
+```sh
+python3 -m geocities_rebuild.demo /tmp/geocities-demo
+python3 -m unittest discover -s tests -v
+```
 
-This repository derives from the GeoCities preservation work originally developed by Dragan Espenschied and other contributors to One Terabyte of Kilobyte Age.
+The demo generates fictional data and refuses an existing output directory.
+See [alpha instructions](docs/ALPHA.md) for the bounded real-data pilot.
+The original read-only inventory CLI is also available:
 
-Nix McRetro's 2022 reconstruction pipeline expanded that work to merge and process several Archive Team collections. Its full history, scripts, and Ubuntu 12.04 notes live in the [2022-archived branch](../../tree/2022-archived).
+```sh
+python3 scripts/create_fixture.py /tmp/geocities-fixture
+python3 -m geocities_rebuild preflight --source /tmp/geocities-fixture
+python3 -m geocities_rebuild scan --source /tmp/geocities-fixture --output /tmp/geocities-test.manifest.json
+```
 
-The main branch is a fresh modernisation effort started in 2026.
+## The Digital Time Capsules
 
-## ❤️ Preservation and Licensing
+The intended source collections include the Archive Team GeoCities Snapshot,
+Chronomex, JCN Grab, Latecomer, and Santiago Grab. Source completeness and
+published fixity must be verified independently. Never upload archive content,
+private inventories, or credentials to this repository.
 
-Licensing and attribution from the original project and the 2022 implementation will be preserved as code is brought forward into the modern branch.
+## A Little History
+
+This repository descends from [Dragan Espenschied's original work](https://github.com/despens/Geocities),
+through `kyledrake/Geocities`, and the contributions to One Terabyte of Kilobyte
+Age. Nix McRetro's 2022 reconstruction pipeline expanded that work across
+multiple Archive Team collections. Historical scripts and their history remain
+in the [2022-archived branch](../../tree/2022-archived). Do not execute unreviewed
+legacy scripts against originals.
+
+## Preservation and Licensing
+
+AGPL-3.0-or-later; see [LICENSE](LICENSE) and [agpl3.txt](agpl3.txt). Preserve
+original contributor attribution. Archive content may have different rights
+and is not part of this repository.
 
 **The old web deserves a second life. 💾**
