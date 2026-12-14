@@ -200,6 +200,39 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertNotIn('id="m2"', conflicts)
             self.assertIn('id="m5"', full)
 
+            # More than two pages, mixed filters, sparse IDs and direct links.
+            many = [dict(extras[0], id=i, role="href" if i % 2 else "src")
+                    for i in range(10, 135)]
+            paged = ArchiveDirectory(manifest["records"], manifest["missing"] + many)
+            first_report = paged.route("/missing.html")[1]
+            second_report = paged.route("/missing.html?page=2")[1]
+            last_report = paged.route("/missing.html?page=3")[1]
+            self.assertEqual(first_report.count('<li id="m'), 50)
+            self.assertEqual(second_report.count('<li id="m'), 50)
+            self.assertEqual(last_report.count('<li id="m'), 26)
+            self.assertIn('id="m59"', second_report)
+            self.assertNotIn('id="m59"', first_report)
+            self.assertIn('id="m134"', last_report)
+            self.assertIn('/missing/134#m134', last_report)
+            self.assertEqual(paged.route("/missing/134")[0], 200)
+            self.assertIn('id="m134"', paged.route("/missing/134")[1])
+            self.assertEqual(paged.route("/missing/9")[0], 404)
+            filtered = paged.route("/missing.html?role=href")[1]
+            self.assertIn("of 62 matching occurrences", filtered)
+            self.assertNotIn('id="m10"', filtered)
+            self.assertIn('id="m11"', filtered)
+            self.assertIn("of 125 matching occurrences",
+                          paged.route("/missing.html?reason=not-captured")[1])
+            self.assertIn("of 125 matching occurrences",
+                          paged.route("/missing.html?scope=Host+outside+current+reconstruction")[1])
+            self.assertIn("of 126 matching occurrences",
+                          paged.route("/missing.html?archive=" + many[0]["source_archive_sha256"])[1])
+            for invalid in ("/missing.html?page=0", "/missing.html?page=9999999999",
+                            "/missing.html?page=4", "/missing.html?page=1&page=2",
+                            "/missing.html?unknown=x", "/missing.html?reason=x&role=y",
+                            "/missing/abc"):
+                self.assertEqual(paged.route(invalid)[0], 400)
+
             first_page = (output / "site/r/0/page.html").read_text()
             second_page = (output / "site/r/5/page.html").read_text()
             self.assertIn("../../not-captured", first_page)
@@ -326,7 +359,7 @@ class InternationalPilotTest(unittest.TestCase):
                         for i in (1, 3, 6, 7):
                             self.assertIn(directory.replay_link(rows[i]), body)
                         self.assertIn(directory.replay_link(rows[3]) + "#part", body)
-                        self.assertIn('/missing.html#m1', body)
+                        self.assertIn('/missing/1#m1', body)
                         self.assertIn('href="#local"', body)
                         self.assertIn('href="/not-captured"', body)
                         self.assertNotIn("https://example.com", body)

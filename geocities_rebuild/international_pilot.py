@@ -21,7 +21,7 @@ import posixpath
 import re
 import shutil
 import tarfile
-from urllib.parse import quote_from_bytes, unquote_to_bytes, urljoin, urlsplit
+from urllib.parse import parse_qs, quote_from_bytes, unquote_to_bytes, urlencode, urljoin, urlsplit
 
 MAX_ENTRIES = 10000
 MAX_PAYLOAD = 512 * 1024**2
@@ -32,6 +32,8 @@ EXTEND_PAYLOAD = 2 * 1024**3
 EXTEND_STREAM = 2 * 1024**3
 MAX_CATALOGUE = 100000
 MAX_REFERENCES = 2000000
+MISSING_PAGE_SIZE = 50
+CONFLICT_PREVIEW_SIZE = 8
 HOST = re.compile(rb"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,63}\Z")
 CHARSET = re.compile(rb"<meta\b[^>]{0,2048}?\bcharset\s*=\s*['\"]?\s*([a-zA-Z0-9_.:-]+)", re.I)
 CSS_URL = re.compile(r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)|(@import\s+)(?:\"([^\"]*)\"|'([^']*)')", re.I)
@@ -638,14 +640,21 @@ class ArchiveDirectory:
         self.missing = list(missing)
         if len(self.missing) > MAX_REFERENCES:
             raise ValueError("Missing-reference report limit exceeded")
-        ids = set()
+        self.missing_by_id = {}
+        self.missing_filters = {key: defaultdict(list) for key in
+                                ('reason', 'role', 'scope', 'archive')}
+        self.missing.sort(key=lambda item: item['id'])
         for item in self.missing:
             mid = item["id"]
             source = self.by_id.get(item["source_id"])
-            if (type(mid) is not int or mid < 1 or mid in ids or source is None or
+            if (type(mid) is not int or mid < 1 or mid in self.missing_by_id or source is None or
                     item["source_archive_sha256"] != source["archive_sha256"]):
                 raise ValueError("Invalid missing-reference identity")
-            ids.add(mid)
+            self.missing_by_id[mid] = item
+            for key, value in (("reason", item["reason"]), ("role", item["role"]),
+                               ("scope", self.target_scope(item)),
+                               ("archive", item["source_archive_sha256"])):
+                self.missing_filters[key][value].append(item)
 
     REASONS = {
         "not-captured": ("Not found in this reconstruction",
@@ -748,56 +757,140 @@ class ArchiveDirectory:
         return "<ul>" + "".join("<li>" + escape(str(k)) + ": " + str(v) + "</li>"
                                for k, v in sorted(counts.items())) + "</ul>"
 
-    def missing_page(self, conflicts_only=False):
-        counts = Counter(m["reason"] for m in self.missing)
-        selected = [m for m in self.missing if not conflicts_only or
-                    m["reason"] == "conflicting-candidates"]
+    @staticmethod
+    def missing_link(mid):
+        return "/missing/" + str(mid) + "#m" + str(mid)
+
+    @staticmethod
+    def missing_list_link(key="", value="", number=1):
+        params = {}
+        if key:
+            params[key] = value
+        if number != 1:
+            params["page"] = number
+        return "/missing.html" + ("?" + urlencode(params) if params else "")
+
+    @staticmethod
+    def report_number(value):
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", value):
+            raise ValueError("Invalid report page or reference ID")
+        return int(value)
+
+    def missing_item(self, m, *, detail=False, candidate_page=1):
+        source = self.by_id[m["source_id"]]
+        label = self.REASONS.get(m["reason"], (m["reason"], ""))[0]
+        parts = ['<li id="m%d" value="%d"><strong>%s</strong> - %s<br>Source: %s'
+                 '<br>Role: %s; %s<br>%s' %
+                 (m["id"], m["id"], escape(label), escape(m["target"]),
+                  self.link(self.replay_link(source), source["url"]),
+                  escape(m["role"]), escape(self.target_scope(m)),
+                  self.link(self.missing_link(m["id"]), "Reference " + str(m["id"])))]
+        if m["reason"] == "conflicting-candidates":
+            rows, explanation = self.conflict_details(m)
+            parts.append("<p>" + escape(explanation) + ". No automatic selection.</p>")
+            if rows:
+                rows = sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"]))
+                limit = MISSING_PAGE_SIZE if detail else CONFLICT_PREVIEW_SIZE
+                start = (candidate_page - 1) * limit
+                parts.append("<p>" + str(len(rows)) + " candidate occurrences.</p><ul>")
+                for row in rows[start:start + limit]:
+                    description = ("Source " + row["archive_sha256"] +
+                                   ", member " + str(row["member_ordinal"]) +
+                                   ", SHA-256 " + row["sha256"] +
+                                   (" (same archive)" if row["archive_sha256"] ==
+                                    source["archive_sha256"] else " (other archive)"))
+                    parts.append("<li>" + self.link(self.replay_link(row), row["url"]) +
+                                 " - " + escape(description) + "<br>" +
+                                 escape(member_time_label(row)) + "</li>")
+                parts.append("</ul>")
+                if not detail and len(rows) > limit:
+                    parts.append(self.link(self.missing_link(m["id"]), "All candidate pages"))
+                if detail:
+                    pages = (len(rows) + limit - 1) // limit
+                    if candidate_page > pages:
+                        raise ValueError("Candidate page out of range")
+                    for n, label in ((candidate_page - 1, "Previous candidates"),
+                                     (candidate_page + 1, "Next candidates")):
+                        if 1 <= n <= pages:
+                            parts.append("<p>" + self.link("/missing/" + str(m["id"]) +
+                                         "?page=" + str(n) + "#m" + str(m["id"]), label) + "</p>")
+        elif candidate_page != 1:
+            raise ValueError("No candidate pages for this reference")
+        parts.append("</li>")
+        return "".join(parts)
+
+    def missing_page(self, conflicts_only=False, query=""):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=2,
+                          strict_parsing=True)
+        if any(len(v) != 1 for v in params.values()):
+            raise ValueError("Repeated report parameter")
+        number = self.report_number(params.pop("page", ["1"])[0])
+        if conflicts_only:
+            if params:
+                raise ValueError("Unexpected conflict report filter")
+            params = {"reason": ["conflicting-candidates"]}
+        if len(params) > 1 or any(k not in self.missing_filters for k in params):
+            raise ValueError("Choose one report filter")
+        key, values = next(iter(params.items()), ("", [""]))
+        value = values[0]
+        selected = self.missing_filters[key].get(value, ()) if key else self.missing
+        pages = max(1, (len(selected) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE)
+        if number > pages:
+            raise ValueError("Report page out of range")
+        start = (number - 1) * MISSING_PAGE_SIZE
+        visible = selected[start:start + MISSING_PAGE_SIZE]
         parts = [
             "<p>These are reference occurrences, not unique resources. "
             "The report covers only the current reconstruction. No live fallback.</p>",
             "<p>" + str(len(self.missing)) + " unresolved reference occurrences. "
             '<a href="/missing.html">All occurrences</a> | '
             '<a href="/missing/conflicts">Conflicting candidates only</a></p>',
+            "<p>Older /missing.html#mID bookmarks do not transmit the fragment to "
+            "the server. For reference ID, use /missing/ID (for example /missing/1). "
+            "Replay links use the direct reference address.</p>",
             "<h2>Reasons</h2>",
         ]
-        for reason, count in sorted(counts.items()):
+        for reason, items in sorted(self.missing_filters["reason"].items()):
             label, description = self.REASONS.get(reason, (reason, "Unclassified reason."))
-            parts.append("<p><strong>" + escape(label) + ": " + str(count) +
-                         "</strong> - " + escape(description) + "</p>")
-        parts.extend(("<h2>Displayed occurrences by source archive</h2>",
-                      self.count_list(Counter(m["source_archive_sha256"] for m in selected)),
-                      "<h2>Displayed occurrences by reference role</h2>",
-                      self.count_list(Counter(m["role"] for m in selected)),
-                      "<h2>Displayed occurrences by target scope</h2>",
-                      self.count_list(Counter(self.target_scope(m) for m in selected)),
-                      "<h2>Reference occurrences</h2><ol>"))
-        for m in selected:
-            source = self.by_id[m["source_id"]]
-            label = self.REASONS.get(m["reason"], (m["reason"], ""))[0]
-            parts.append('<li id="m%d" value="%d"><strong>%s</strong> - %s<br>Source: %s'
-                         '<br>Role: %s; %s' %
-                         (m["id"], m["id"], escape(label), escape(m["target"]),
-                          self.link(self.replay_link(source), source["url"]),
-                          escape(m["role"]), escape(self.target_scope(m))))
-            if m["reason"] == "conflicting-candidates":
-                rows, explanation = self.conflict_details(m)
-                parts.append("<p>" + escape(explanation) + ". No automatic selection.</p>")
-                if rows:
-                    parts.append("<ul>")
-                    for row in sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"])):
-                        description = ("Source " + row["archive_sha256"] +
-                                       ", member " + str(row["member_ordinal"]) +
-                                       ", SHA-256 " + row["sha256"] +
-                                       (" (same archive)" if row["archive_sha256"] ==
-                                        source["archive_sha256"] else " (other archive)"))
-                        parts.append("<li>" + self.link(self.replay_link(row), row["url"]) +
-                                     " - " + escape(description) + "<br>" +
-                                     escape(member_time_label(row)) + "</li>")
-                    parts.append("</ul>")
-            parts.append("</li>")
-        parts.append("</ol>")
+            parts.append("<p><strong>" +
+                         self.link(self.missing_list_link("reason", reason), label) +
+                         ": " + str(len(items)) + "</strong> - " + escape(description) + "</p>")
+        for filter_key, heading in (("archive", "Source archive"),
+                                    ("role", "Reference role"), ("scope", "Target scope")):
+            parts.append("<h2>" + heading + " (all occurrences)</h2><ul>")
+            for item_value, items in sorted(self.missing_filters[filter_key].items()):
+                parts.append("<li>" + self.link(self.missing_list_link(filter_key, item_value),
+                             item_value) + ": " + str(len(items)) + "</li>")
+            parts.append("</ul>")
+        if key:
+            parts.append("<p>Filter: " + escape(key + " = " + value) + "</p>")
+        parts.append("<p>Showing " + str(start + 1 if visible else 0) + "-" +
+                     str(start + len(visible)) + " of " + str(len(selected)) +
+                     " matching occurrences; page " + str(number) + " of " + str(pages) + ".</p>")
+        links = []
+        for n, label in ((1, "First"), (number - 1, "Previous"),
+                         (number + 1, "Next"), (pages, "Last")):
+            if 1 <= n <= pages and n != number:
+                links.append(self.link(self.missing_list_link(key, value, n), label))
+        navigation = "<p>" + " | ".join(links) + "</p>"
+        parts.append(navigation + "<h2>Reference occurrences</h2><ol>")
+        parts.extend(self.missing_item(m) for m in visible)
+        parts.append("</ol>" + navigation)
         return self.document("Conflicting references" if conflicts_only else
                              "Missing or unavailable references", "".join(parts))
+
+    def missing_detail(self, mid, query):
+        item = self.missing_by_id.get(mid)
+        if item is None:
+            return 404, self.document("Reference not found", "")
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=1,
+                          strict_parsing=True)
+        if any(k != "page" or len(v) != 1 for k, v in params.items()):
+            raise ValueError("Invalid candidate page query")
+        number = self.report_number(params.get("page", ["1"])[0])
+        return 200, self.document("Missing reference " + str(mid),
+                                  "<ol>" + self.missing_item(item, detail=True,
+                                                             candidate_page=number) + "</ol>")
 
     @staticmethod
     def site_key(stem):
@@ -847,6 +940,8 @@ class ArchiveDirectory:
                 target = self.by_presentation.get(u.path)
                 if target is not None:
                     link = self.replay_link(target)
+                elif u.path == "/missing.html" and re.fullmatch(r"m[1-9][0-9]{0,8}", u.fragment):
+                    return self.missing_link(int(u.fragment[1:]))
                 elif u.path in ("/missing.html", "/not-captured"):
                     link = u.path
                 else:
@@ -983,9 +1078,11 @@ class ArchiveDirectory:
             if u.path in ("/", "/browse", "/browse/"):
                 return 200, self.hosts_page()
             if u.path == "/missing.html":
-                return 200, self.missing_page()
+                return 200, self.missing_page(query=u.query)
             if u.path == "/missing/conflicts":
-                return 200, self.missing_page(conflicts_only=True)
+                return 200, self.missing_page(conflicts_only=True, query=u.query)
+            if u.path.startswith("/missing/"):
+                return self.missing_detail(self.report_number(u.path[len("/missing/"):]), u.query)
             if u.path.startswith("/browse/"):
                 host, sep, group = u.path[len("/browse/"):].partition("/")
                 host = host.lower()
