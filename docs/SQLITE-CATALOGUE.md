@@ -984,3 +984,8 @@ accepted synthetic parity and recovery results. Address skipped and
 unclassified inputs with explicit safe policy, ZIP/7z append support,
 full regression and realistic capacity before native integration. No
 native reconstruction or historical branch changes.
+
+
+## Geo30 - Checkout migration verified (15th December 2026)
+
+[Full compatibility 49306241089](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241089), job 151711345143, completed success at exact checkout upgrade commit 9331ae031703056a9af91a4d50948faf4bb4aa3d. Actual log: 381 tests in 215.528 s, 379 passed, two unchanged capability skips (C compiler/liblzma headers and fs-verity), no failures. Workflow elapsed 245 s. [Scale 49306241259](https://github.com/NixMcRetro/GeoCities/actions/runs/49306241259), job 151711345575, also completed success; actual log OK. Both logs confirm checkout v7 and the exact upgrade commit, with no observed Node.js 20 or ResourceWarning messages. Separate annotation endpoint is not exposed by the connector; the warning assessment is limited to actual logs. All four upgraded workflows passed; no coverage or routing changes. Geo29C3 remains the next implementation milestone. No native acceptance or host changes.
