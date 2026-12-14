@@ -123,12 +123,19 @@ class CatalogueScaleTest(unittest.TestCase):
 
     def test_incremental_publication_against_clean_benchmark(self):
         """Moderate synthetic end-to-end comparison, not a native-scale claim."""
+        self._incremental_publication_profile(512,16,1,"moderate")
+
+    def test_incremental_publication_larger_capacity(self):
+        """More files, denser references, still within production pilot caps."""
+        self._incremental_publication_profile(4096,64,3,"larger")
+
+    def _incremental_publication_profile(self,pages,new_pages,repeats,profile):
         import shutil
         import tarfile
         from io import BytesIO
         from geocities_rebuild.international_pilot import build
         from geocities_rebuild.catalogue_queries import (
-            CatalogueQueries, CandidateLimit, build_dependency_store,
+            CatalogueQueries, CandidateLimit,
             extract_appended_archive_batch, build_append_candidate,
             reconstruct_append_candidate, seal_presentation_inventory,
             renew_dependency_store, seal_publication_stage, publish_sealed_stage)
@@ -145,31 +152,64 @@ class CatalogueScaleTest(unittest.TestCase):
                     for p in root.rglob("*") if p.is_file()}
 
         def audits(directory):
+            # Compare every typed row with an unambiguous length-delimited
+            # digest rather than retaining both complete audit tables.
+            from hashlib import sha256
+            def typed(v):
+                return {"blob":v.hex()} if isinstance(v,bytes) else v
+            result={}
             with CatalogueQueries(directory) as q:
-                return {table:q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
-                        for table,order in (("archives","seq"),("occurrences","id"),
-                                            ("missing","id"),("affine","seq"))}
+                for table,order in (("archives","seq"),("occurrences","id"),
+                                    ("missing","id"),("affine","seq")):
+                    h=sha256()
+                    count=0
+                    for row in q.db.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+                        data=json.dumps([typed(v) for v in row],ensure_ascii=True,
+                            separators=(",",":"),allow_nan=False).encode("ascii")
+                        h.update(len(data).to_bytes(8,"big"));h.update(data)
+                        count+=1
+                    result[table]=(count,h.hexdigest())
+            return result
+
+        def manifest_projection(path):
+            from geocities_rebuild.catalogue import Stream,packed
+            from hashlib import sha256
+            digests={}
+            counts={}
+            metadata={}
+            with path.open("r",encoding="ascii") as stream:
+                for section,row in Stream(stream).entries():
+                    if section=="metadata":
+                        metadata[row[0]]=row[1]
+                    else:
+                        data=packed(row).encode("ascii")
+                        h=digests.setdefault(section,sha256())
+                        h.update(len(data).to_bytes(8,"big"));h.update(data)
+                        counts[section]=counts.get(section,0)+1
+            return metadata,{k:(counts[k],v.hexdigest()) for k,v in digests.items()}
 
         def footprint(root):
-            files=[p.stat() for p in root.rglob("*") if p.is_file()]
-            return dict(files=len(files),logical_bytes=sum(s.st_size for s in files),
-                        allocated_file_bytes=sum(s.st_blocks*512 for s in files))
+            files=logical=allocated=0
+            for p in root.rglob("*"):
+                if p.is_file():
+                    st=p.stat();files+=1;logical+=st.st_size;allocated+=st.st_blocks*512
+            return dict(files=files,logical_bytes=logical,allocated_file_bytes=allocated)
 
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
             sources=base/"sources";sources.mkdir()
             a,b=sources/"a.tar.gz",sources/"b.tar.gz"
             retained=[("stable.gif",b"stable fixture")]
-            for i in range(512):
-                data=(f'<html><p>page {i}</p><img src="stable.gif">'
-                      '<img src="absent.gif"><a href="#anchor">anchor</a>')
+            for i in range(pages):
+                data=(f'<html><p>page {i}</p>'+('<img src="stable.gif">'
+                      '<img src="absent.gif">')*repeats+'<a href="#anchor">anchor</a>')
                 if i%4==0:
                     data+=f'<img src="recover-{i//4%8}.gif">'
                 retained.append((f"page-{i}.html",(data+"</html>").encode()))
             appended=[(f"recover-{i}.gif",f"asset {i}".encode()) for i in range(8)]
             appended += [(f"new-{i}.html",
                           f'<p>new {i}</p><img src="stable.gif"><img src="recover-{i%8}.gif">'.encode())
-                         for i in range(16)]
+                         for i in range(new_pages)]
             write_tar(a,retained);write_tar(b,appended)
             ap,bp=file_digest(a),file_digest(b)
             from geocities_rebuild import catalogue_queries as cq
@@ -185,13 +225,13 @@ class CatalogueScaleTest(unittest.TestCase):
 
             old=base/"old";old_cat=base/"old-catalogue"
             old_dep=base/"old-dependencies";old_inv=base/"old-inventory"
-            events=[]
-            timed("retained_build",lambda:build(a,old,ap,dependency_sink=events.append))
+            timed("retained_build",lambda:build(a,old,ap))
             old_report=timed("retained_catalogue",lambda:build_catalogue(old,old_cat))
             pins=dict(expected_manifest_sha256=file_digest(old/"manifest.json"),
                       expected_catalogue_sha256=old_report["database_sha256"])
-            dep=timed("retained_dependencies",lambda:build_dependency_store(events,old_cat,old_dep,**pins))
             inv=timed("retained_inventory",lambda:seal_presentation_inventory(old,old_cat,old_inv,**pins))
+            dep=timed("retained_dependencies",lambda:renew_dependency_store(old,old_cat,old_inv,old_dep,
+                **dict(pins,expected_inventory_sha256=inv["inventory_sha256"])))
             old_before=tree(old)
             old_cat_pin=file_digest(old_cat/"catalogue.sqlite3")
             old_dep_pin=file_digest(old_dep/"dependencies.sqlite3")
@@ -221,7 +261,7 @@ class CatalogueScaleTest(unittest.TestCase):
             rec=clean_published/"reconstruction"
             expected_site=tree(rec/"site")
             expected_payloads=tree(rec/"payloads")
-            expected_manifest=json.loads((rec/"manifest.json").read_text())
+            expected_manifest=manifest_projection(rec/"manifest.json")
             expected_summary=json.loads((rec/"summary.json").read_text())
             expected_audits=audits(clean_published/"catalogue")
             clean_size=footprint(clean_published)
@@ -257,16 +297,18 @@ class CatalogueScaleTest(unittest.TestCase):
             rec=published/"reconstruction"
             self.assertEqual(tree(rec/"site"),expected_site)
             self.assertEqual(tree(rec/"payloads"),expected_payloads)
-            self.assertEqual(json.loads((rec/"manifest.json").read_text()),expected_manifest)
+            self.assertEqual(manifest_projection(rec/"manifest.json"),expected_manifest)
             self.assertEqual(json.loads((rec/"summary.json").read_text()),expected_summary)
             self.assertEqual(audits(published/"catalogue"),expected_audits)
-            self.assertEqual(result["members"],537)
-            self.assertEqual(result["missing_count"],512)
-            self.assertEqual(result["operations"],dict(regenerated_text=128,copied_text=384,
-                                copied_assets=1,new_assets=8,new_text=16))
-            self.assertEqual(renewed["references"],1696)
+            regenerated=pages//4
+            expected_refs=pages*(2*repeats+1)+regenerated+2*new_pages
+            self.assertEqual(result["members"],pages+1+8+new_pages)
+            self.assertEqual(result["missing_count"],pages*repeats)
+            self.assertEqual(result["operations"],dict(regenerated_text=regenerated,copied_text=pages-regenerated,
+                                copied_assets=1,new_assets=8,new_text=new_pages))
+            self.assertEqual(renewed["references"],expected_refs)
             self.assertEqual(renewed["references"],clean_renewed["references"])
-            for label in ("clean_inventory","clean_renewal","clean_seal","clean_publish",
+            for label in ("retained_dependencies","clean_inventory","clean_renewal","clean_seal","clean_publish",
                           "incremental_build","incremental_inventory","incremental_renewal",
                           "incremental_seal","incremental_publish"):
                 self.assertEqual(inventory_scans[label],1,label)
@@ -278,7 +320,8 @@ class CatalogueScaleTest(unittest.TestCase):
             # performance claim. Existing source preparation is excluded
             # from the incremental total but reported separately.
             import resource
-            report=dict(retained_members=513,appended_members=24,final_members=537,
+            report=dict(profile=profile,retained_members=pages+1,appended_members=8+new_pages,
+                final_members=pages+1+8+new_pages,
                 reference_observations=renewed["references"],missing=result["missing_count"],
                 operations=result["operations"],seconds=timing,inventory_scans=inventory_scans,
                 clean_total_seconds=round(sum(v for k,v in timing.items() if k.startswith("clean_")),6),
@@ -287,6 +330,10 @@ class CatalogueScaleTest(unittest.TestCase):
                 clean_published_footprint=clean_size,incremental_published_footprint=footprint(published),
                 packet_footprint=footprint(packet),candidate_footprint=footprint(candidate),
                 publication_receipt_bytes=(published/"publication.json").stat().st_size,
+                manifest_bytes=(rec/"manifest.json").stat().st_size,
+                inventory_bytes=(published/"inventory"/"inventory.json").stat().st_size,
+                dependency_database_bytes=(published/"dependencies"/"dependencies.sqlite3").stat().st_size,
+                catalogue_database_bytes=(published/"catalogue"/"catalogue.sqlite3").stat().st_size,
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
 
