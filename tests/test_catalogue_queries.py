@@ -1953,3 +1953,120 @@ print(json.dumps(result, sort_keys=True), flush=True)
             self.assertEqual(file_digest(source),source_pin)
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
 
+    def test_synthetic_7z_mixed_append_and_renewal(self):
+        import lzma
+        import struct
+        import zlib
+        import shutil
+        from geocities_rebuild.catalogue import file_digest, packed
+        from geocities_rebuild.catalogue_queries import (
+            extract_appended_archive_batch, verify_append_packet, build_append_candidate,
+            reconstruct_append_candidate, seal_presentation_inventory, renew_dependency_store,
+            seal_publication_stage, publish_sealed_stage)
+        from test_zip_stream import fixture as zip_fixture
+        # Independent fixture construction. Plain 7z headers, solid and
+        # non-solid LZMA2, Copy, exact per-stream CRC and original UTF-16.
+        def sevenzip(names,payloads,*,solid,copy=False,bad_crc=False):
+            def number(x):
+                if x<128:
+                    return bytes([x])
+                raise AssertionError("fixture number too large")
+            groups=[b"".join(payloads)] if solid else payloads
+            compressed=groups if copy else [lzma.compress(g,format=lzma.FORMAT_RAW,
+                filters=[dict(id=lzma.FILTER_LZMA2,dict_size=4096)]) for g in groups]
+            h=b"\x01\x04\x06\x00"+number(len(groups))+b"\x09"
+            h+=b"".join(number(len(g)) for g in compressed)
+            h+=b"\x00\x07\x0b"+number(len(groups))+b"\x00"
+            h+=(b"\x01\x01\x00" if copy else b"\x01\x21\x21\x01\x00")*len(groups)
+            h+=b"\x0c"+b"".join(number(len(g)) for g in groups)+b"\x00\x08"
+            if solid:
+                h+=b"\x0d"+number(len(payloads))+b"\x09"
+                h+=b"".join(number(len(g)) for g in payloads[:-1])
+            h+=b"\x0a\x01"+b"".join(struct.pack("<I",zlib.crc32(g)^(1 if bad_crc else 0))
+                                      for g in payloads)+b"\x00\x00\x05"+number(len(names))
+            raw=b"\x00"+b"".join(n.encode("utf-16le")+b"\0\0" for n in names)
+            h+=b"\x11"+number(len(raw))+raw+b"\x00\x00"
+            body=b"".join(compressed)
+            tail=struct.pack("<QQI",len(body),len(h),zlib.crc32(h))
+            return b"7z\xbc\xaf\x27\x1c\x00\x04"+struct.pack("<I",zlib.crc32(tail))+tail+body+h
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="a.gif"><img src="b.gif"><img src="c.gif">')],
+                [("a.gif",b"tar")]])
+            shutil.rmtree(base/"expanded");shutil.rmtree(cat2)
+            src=base/"sources"
+            zip_path=src/"append.zip"
+            zip_path.write_bytes(zip_fixture([("example.com/site/b.gif",b"zip")]))
+            for label,solid,copy in (("solid",True,False),("non-solid",False,False),("copy",True,True)):
+                with self.subTest(label=label):
+                    seven=src/(label+".7z")
+                    names=["example.com/site/c.gif","example.com/site/é.gif"]
+                    payloads=[b"seven",b"tar"]
+                    seven.write_bytes(sevenzip(names,payloads,solid=solid,copy=copy))
+                    binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                                 expected_catalogue_sha256=opts["old_catalogue_sha256"])
+                    batch=[(p,file_digest(p)) for p in (src/"b.tar.gz",zip_path,seven)]
+                    refused=base/(label+"-refused")
+                    with self.assertRaisesRegex(ValueError,"Unsupported appended archive"):
+                        extract_appended_archive_batch(batch,cat1,refused,**binding)
+                    self.assertFalse(refused.exists())
+                    packet=base/(label+"-packet")
+                    receipt=extract_appended_archive_batch(batch,cat1,packet,
+                        **binding,allow_synthetic_7z=True)
+                    pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+                    obj=verify_append_packet(packet,cat1,**pp)
+                    self.assertEqual(receipt["members"],4)
+                    self.assertEqual(receipt["distinct_payloads"],3)
+                    self.assertEqual([r["member_ordinal"] for r in obj["records"]],[0,0,0,1])
+                    for row,name,payload in zip(obj["records"][2:],names,payloads):
+                        self.assertEqual(row["sevenzip_member"]["raw_utf16le_hex"],name.encode("utf-16le").hex())
+                        self.assertEqual((packet/row["payload"]).read_bytes(),payload)
+                        self.assertIsNone(row["mtime"])
+                    # Repinning cannot hide a changed header projection or payload CRC.
+                    bad=base/(label+"-bad")
+                    shutil.copytree(packet,bad)
+                    bad_data=json.loads((bad/"append.json").read_text())
+                    bad_data["records"][-1]["sevenzip_member"]["crc32"]^=1
+                    (bad/"append.json").chmod(0o600)
+                    (bad/"append.json").write_text(packed(bad_data)+"\n")
+                    with self.assertRaisesRegex(ValueError,"7z occurrence projection"):
+                        verify_append_packet(bad,cat1,**dict(pp,
+                            expected_packet_sha256=file_digest(bad/"append.json")))
+                    if label!="solid":
+                        continue
+                    candidate=base/"candidate"
+                    cand=build_append_candidate(cat1,packet,candidate,**pp)
+                    initial=seal_presentation_inventory(base/"old",cat1,base/"inventory",**binding)
+                    stage=base/"stage";stage.mkdir()
+                    result=reconstruct_append_candidate(base/"old",cat1,dep,base/"inventory",
+                        packet,candidate,stage/"reconstruction",**dict(pp,
+                            expected_candidate_sha256=cand["database_sha256"],
+                            expected_inventory_sha256=initial["inventory_sha256"],
+                            expected_dependency_sha256=opts["dependency_sha256"]))
+                    self.assertEqual(result["members"],5)
+                    self.assertEqual(result["missing"],[])
+                    html=(stage/"reconstruction"/"site"/"r/0/page.html").read_text()
+                    for oid in (1,2,3):
+                        self.assertIn("../"+str(oid)+"/asset.gif",html)
+                    final=build_catalogue(stage/"reconstruction",stage/"catalogue")
+                    pins=dict(expected_manifest_sha256=result["manifest_sha256"],
+                              expected_catalogue_sha256=final["database_sha256"])
+                    inv=seal_presentation_inventory(stage/"reconstruction",stage/"catalogue",
+                                                    stage/"inventory",**pins)
+                    pins["expected_inventory_sha256"]=inv["inventory_sha256"]
+                    renewed=renew_dependency_store(stage/"reconstruction",stage/"catalogue",
+                        stage/"inventory",stage/"dependencies",**pins)
+                    pins.update(expected_dependency_sha256=renewed["database_sha256"],
+                                expected_summary_sha256=result["summary_sha256"])
+                    pub=seal_publication_stage(stage,**pins)
+                    publish_sealed_stage(stage,base/"published",
+                        **dict(pins,expected_publication_sha256=pub["publication_sha256"]))
+                    self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+            bad_source=src/"crc.7z"
+            bad_source.write_bytes(sevenzip(["example.com/site/x"],[b"x"],solid=False,bad_crc=True))
+            with self.assertRaisesRegex(ValueError,"7z member CRC"):
+                extract_appended_archive_batch([(bad_source,file_digest(bad_source))],cat1,
+                    base/"crc-failed",**binding,allow_synthetic_7z=True)
+            self.assertFalse((base/"crc-failed"/"append.json").exists())
+

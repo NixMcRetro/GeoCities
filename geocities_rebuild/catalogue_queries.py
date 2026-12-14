@@ -1760,9 +1760,165 @@ def _verify_zip_layout(archive, members):
         raise ValueError("ZIP end directory evidence mismatch")
 
 
+# Deliberately narrower than the historical 7z decoder trials. The existing
+# preflight accepts synthetic evidence only. Do not use this for real archives.
+def _sevenzip_plain_evidence(archive):
+    """Reparse retained plain-header bytes and check their exact extent/CRCs."""
+    import base64
+    import struct
+    import zlib
+    from .source_inventory import raw_key
+    from .sevenzip_preflight import MAGIC, MAX_HEADER
+    from .sevenzip_header import _Header, _streams, _files, MAX_PAYLOAD
+    def decode(key):
+        value=archive[key]
+        raw=base64.b64decode(value,validate=True)
+        if raw_key(raw)!=value:
+            raise ValueError("Noncanonical 7z header evidence")
+        return raw
+    signature=decode("sevenzip_signature_b64")
+    header=decode("sevenzip_plain_header_b64")
+    if len(signature)!=32 or signature[:8]!=MAGIC+b"\x00\x04" or not 0<len(header)<=MAX_HEADER:
+        raise ValueError("Invalid 7z header evidence")
+    start_crc,offset,size,crc=struct.unpack("<IQQI",signature[8:])
+    if (zlib.crc32(signature[12:])!=start_crc or len(header)!=size
+            or zlib.crc32(header)!=crc or 32+offset+size!=archive["archive_bytes"]
+            or archive["sevenzip_stream_bytes"]!=archive["archive_bytes"]):
+        raise ValueError("7z header extent or CRC mismatch")
+    h=_Header(header)
+    h.expect(1)
+    tag=h.byte()
+    folders,streams=[],[]
+    if tag==4:
+        folders,streams=_streams(h,MAX_PAYLOAD)
+        tag=h.byte()
+    if tag!=5:
+        raise ValueError("Expected plain 7z FilesInfo")
+    members=_files(h,streams)
+    h.expect(0);h.done()
+    end=32
+    for folder in folders:
+        if folder["packed_offset"]!=end:
+            raise ValueError("7z packed extent mismatch")
+        end+=folder["packed_size"]
+    if end!=32+offset or len(members)!=archive["entries"]:
+        raise ValueError("7z archive layout mismatch")
+    for member in members:
+        if member["kind"]=="stream" and member["crc32"] is None:
+            raise ValueError("7z member CRC required")
+    return folders,members
+
+
+def _sevenzip_append_projection(member, archive_pin, oid, ordinal):
+    """Preserve raw UTF-16 and filetimes; project only safe, valid UTF-8 names."""
+    import stat
+    from .source_inventory import components
+    raw=bytes.fromhex(member["raw_utf16le_hex"])
+    if not member["valid_utf16"]:
+        raise ValueError("Invalid 7z UTF-16 name requires review")
+    name=raw.decode("utf-16le","strict")
+    encoded=name.encode("utf-8")
+    if b"\\" in encoded or encoded.startswith(b"/") or re.match(rb"[A-Za-z]:",encoded):
+        raise ValueError("Unsafe 7z member name")
+    components(encoded)
+    directory=member["kind"]=="directory"
+    if member["kind"] not in ("stream","empty_file","directory"):
+        raise ValueError("Unsupported 7z member kind")
+    attributes=member["attributes"]
+    if attributes is not None:
+        # Reject reparse points and nonregular Unix modes. Preserve exact
+        # attributes, not an inferred filesystem link or special file.
+        mode=stat.S_IFMT(attributes>>16)
+        if (attributes & 0x400 or mode not in (0,stat.S_IFDIR if directory else stat.S_IFREG)
+                or (attributes & 16 and not directory)):
+            raise ValueError("Unsupported 7z member attributes")
+    if natural(member["ordinal"])!=ordinal or (directory and member["size"]!=0):
+        raise ValueError("Invalid 7z member ordinal or size")
+    return dict(id=oid,archive_sha256=archive_pin,member_ordinal=ordinal,
+                name=name,name_hex=encoded.hex(),type_hex="35" if directory else "30",
+                size=natural(member["size"]),mtime=None,sevenzip_member=member)
+
+
+def _sevenzip_synthetic_append(source, expected, size, member_limit, payload_limit):
+    """Pinned single-volume, plain-header Copy/LZMA2 synthetic decoder.
+
+    Bounded immutable input, exact EOS and size, packed/folder CRC when
+    supplied, mandatory per-stream CRC. No native decoder or real-data gate.
+    """
+    import lzma
+    import zlib
+    from .source_inventory import raw_key
+    from .sevenzip_virtual import open_virtual_7z
+    from .sevenzip_header import read_header_identity, _read, MAX_PAYLOAD
+    from .tar_stream import MAX_STREAM
+    if not 32<=size<=MAX_STREAM or member_limit<=0 or payload_limit<0:
+        raise CandidateLimit("7z synthetic input budget exceeded")
+    with source.open("rb") as inp:
+        blob=inp.read(size+1)
+    if len(blob)!=size or sha256(blob).hexdigest()!=expected:
+        raise ValueError("7z immutable source pin mismatch")
+    path=raw_key(b"append.7z")
+    claim=packed(dict(version=1,dataset_role="original",collection_id="append-fixture",
+        evidence=[dict(id="synthetic",kind="synthetic",sha256=expected)],
+        archives=[dict(id="7z",format="7z",expected_count=1,evidence_id="synthetic",
+            volumes=[dict(path_b64=path,ordinal=0,size=size,sha256=expected,md5=None,
+                          evidence_id="synthetic")])])).encode("ascii")
+    cursor,report=open_virtual_7z(claim,{path:blob},
+        manifest_sha256=sha256(claim).hexdigest(),archive_id="7z")
+    with cursor:
+        if report["next_header"]["kind_hint"]!="plain_header":
+            raise ValueError("Synthetic append requires plain 7z header")
+        metadata=read_header_identity(cursor,report,max_payload_bytes=max(1,min(MAX_PAYLOAD,payload_limit)))
+        members=metadata["members"]
+        if len(members)>member_limit or sum(m["size"] for m in members)>payload_limit:
+            raise CandidateLimit("7z synthetic member or payload budget exceeded")
+        extra=dict(sevenzip_signature_b64=report["signature_header_b64"],
+                   sevenzip_plain_header_b64=raw_key(_read(cursor,
+                       report["next_header"]["offset"],report["next_header"]["size"])))
+        folders,independent_members=_sevenzip_plain_evidence(dict(extra,
+            archive_bytes=size,sevenzip_stream_bytes=size,entries=len(members)))
+        if folders!=metadata["folders"] or independent_members!=members:
+            raise ValueError("7z header reparse mismatch")
+        data={}
+        for index,folder in enumerate(folders):
+            compressed=_read(cursor,folder["packed_offset"],folder["packed_size"])
+            if folder["packed_crc32"] is not None and zlib.crc32(compressed)!=folder["packed_crc32"]:
+                raise ValueError("7z packed CRC mismatch")
+            if folder["method"]=="copy":
+                plain=compressed
+            else:
+                decoder=lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
+                    filters=[dict(id=lzma.FILTER_LZMA2,dict_size=folder["dictionary"])])
+                try:
+                    plain=decoder.decompress(compressed,max_length=folder["unpack_size"]+1)
+                except lzma.LZMAError as exc:
+                    raise ValueError("Invalid 7z LZMA2 payload") from exc
+                if not decoder.eof or decoder.unused_data:
+                    raise ValueError("Incomplete or trailing 7z payload stream")
+            if (len(plain)!=folder["unpack_size"] or (folder["crc32"] is not None
+                    and zlib.crc32(plain)!=folder["crc32"])):
+                raise ValueError("7z folder size or CRC mismatch")
+            offset=0
+            group=[m for m in members if m["folder"]==index]
+            if len(group)!=folder["substream_count"]:
+                raise ValueError("7z substream count mismatch")
+            for sub,member in enumerate(group):
+                if member["substream"]!=sub:
+                    raise ValueError("7z substream order mismatch")
+                piece=plain[offset:offset+member["size"]]
+                offset+=len(piece)
+                if len(piece)!=member["size"] or zlib.crc32(piece)!=member["crc32"]:
+                    raise ValueError("7z member CRC mismatch")
+                data[member["ordinal"]]=piece
+            if offset!=len(plain):
+                raise ValueError("7z folder extent mismatch")
+        return extra,members,data
+
+
 def extract_appended_archive_batch(sources, catalogue_directory, output, *,
-                               expected_manifest_sha256, expected_catalogue_sha256):
-    """Extract pinned GZIP/BZIP2/XZ TAR or strict ZIP32 to an isolated packet.
+                               expected_manifest_sha256, expected_catalogue_sha256,
+                               allow_synthetic_7z=False):
+    """Extract pinned TAR/ZIP32 or explicitly enabled synthetic 7z to a packet.
 
     Preserve all occurrence metadata and regular payloads, including unindexed
     members. Never materialise archive member names as paths. The packet is
@@ -1811,6 +1967,8 @@ def extract_appended_archive_batch(sources, catalogue_directory, output, *,
                             ".tar.bz2": (bz2.open, "bzip2_stream_bytes"),
                             ".tar.xz": (lzma.open, "xz_stream_bytes"),
                             ".zip": (None, "zip_stream_bytes")}
+        if allow_synthetic_7z is True:
+            codecs_by_suffix[".7z"]=(None,"sevenzip_stream_bytes")
         formats = [v for suffix, v in codecs_by_suffix.items() if source.name.endswith(suffix)]
         if len(formats) != 1:
             raise ValueError("Unsupported appended archive format")
@@ -1930,6 +2088,19 @@ def extract_appended_archive_batch(sources, catalogue_directory, output, *,
                     raise ValueError("Unexpected independent ZIP members")
             total_stream=observed["stream_bytes"]
             archive_extra["zip_end_header_b64"]=observed["end_header_b64"]
+        elif stream_key=="sevenzip_stream_bytes":
+            from io import BytesIO
+            if size>MAX_APPEND_STREAM_BYTES-stream_bytes:
+                raise CandidateLimit("Append stream byte budget exceeded")
+            archive_extra,members,data=_sevenzip_synthetic_append(source,expected,size,
+                MAX_APPEND_MEMBERS-retained-len(records),MAX_APPEND_PAYLOAD_BYTES-payload_bytes)
+            for ordinal,member in enumerate(members):
+                row=_sevenzip_append_projection(member,expected,retained+len(records),ordinal)
+                if member["kind"]!="directory":
+                    payload=data[ordinal] if member["kind"]=="stream" else b""
+                    store_payload(row,BytesIO(payload),sha256(payload).hexdigest())
+                finish_row(row)
+            total_stream=size
         else:
             with opener(source, "rb") as compressed:
                 stream = Bounded(compressed, MAX_APPEND_STREAM_BYTES - stream_bytes)
@@ -2029,9 +2200,11 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                    "mode","uid","gid","uname","gname","mtime","offset","offset_data","linkname","pax"}
     for archive in archives:
         digest = pin(archive["sha256"])
-        stream_keys = set(archive) & {"gzip_stream_bytes","bzip2_stream_bytes","xz_stream_bytes","zip_stream_bytes"}
+        stream_keys = set(archive) & {"gzip_stream_bytes","bzip2_stream_bytes","xz_stream_bytes","zip_stream_bytes","sevenzip_stream_bytes"}
         is_zip="zip_stream_bytes" in stream_keys
-        extra={"zip_end_header_b64"} if is_zip else set()
+        is_7z="sevenzip_stream_bytes" in stream_keys
+        extra={"zip_end_header_b64"} if is_zip else (
+            {"sevenzip_signature_b64","sevenzip_plain_header_b64"} if is_7z else set())
         if (digest in seen or len(stream_keys) != 1 or
                 set(archive) != {"sha256","archive_bytes","entries","regular_payload_bytes"} | stream_keys | extra):
             raise ValueError("Append archive membership mismatch")
@@ -2042,6 +2215,14 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
             raise CandidateLimit("Append archive byte budget exceeded")
         archive_total = 0
         zip_members=[]
+        if is_7z:
+            import zlib
+            from .tar_stream import MAX_STREAM
+            if archive["archive_bytes"]>MAX_STREAM or archive["regular_payload_bytes"]>MAX_STREAM:
+                raise CandidateLimit("7z packet capacity exceeded")
+            folders,sevenzip_members=_sevenzip_plain_evidence(archive)
+            folder_crc=[0]*len(folders)
+            folder_size=[0]*len(folders)
         for ordinal in range(natural(archive["entries"])):
             if position >= len(records):
                 raise ValueError("Append archive member count mismatch")
@@ -2055,6 +2236,12 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                     raise ValueError("ZIP occurrence projection mismatch")
                 required=set(projection)
                 zip_members.append(row["zip_member"])
+            if is_7z:
+                member=sevenzip_members[ordinal]
+                projection=_sevenzip_append_projection(member,digest,oid,ordinal)
+                if any(row.get(k)!=v for k,v in projection.items()):
+                    raise ValueError("7z occurrence projection mismatch")
+                required=set(projection)
             if (not isinstance(row,dict) or not required <= set(row)
                     or natural(row["id"]) != oid or row["archive_sha256"] != digest
                     or natural(row["member_ordinal"]) != ordinal):
@@ -2093,6 +2280,16 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                     if (row["zip_member"]["sha256"]!=payload_digest
                             or row["zip_member"]["crc32"]!=f"{crc:08x}"):
                         raise ValueError("ZIP payload evidence mismatch")
+                if is_7z and member["kind"]=="stream":
+                    index=member["folder"]
+                    crc=0
+                    with obj.open("rb") as stream:
+                        while chunk:=stream.read(1024*1024):
+                            crc=zlib.crc32(chunk,crc)
+                            folder_crc[index]=zlib.crc32(chunk,folder_crc[index])
+                            folder_size[index]+=len(chunk)
+                    if crc!=member["crc32"]:
+                        raise ValueError("7z member payload CRC mismatch")
                 fields.update(("sha256","payload"))
                 key = historical_key(name)
                 if key is not None:
@@ -2115,6 +2312,11 @@ def verify_append_packet(packet_directory, catalogue_directory, *,
                 raise ValueError("Unexpected append member metadata")
         if is_zip:
             _verify_zip_layout(archive,zip_members)
+        if is_7z:
+            for index,folder in enumerate(folders):
+                if (folder_size[index]!=folder["unpack_size"] or (folder["crc32"] is not None
+                        and folder_crc[index]!=folder["crc32"])):
+                    raise ValueError("7z packet folder evidence mismatch")
         if archive_total != natural(archive["regular_payload_bytes"]):
             raise ValueError("Append archive payload total mismatch")
     if (position != len(records) or total != natural(packet["regular_payload_bytes"])
