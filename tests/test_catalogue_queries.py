@@ -11,7 +11,7 @@ from geocities_rebuild.catalogue import (build_catalogue, occurrence_identity,
 from geocities_rebuild.catalogue_queries import (CatalogueQueries, CandidateLimit,
                                                 AddedReferenceKeys, reference_probes,
                                                 build_dependency_store, DependencyQueries,
-                                                SelectivePlan)
+                                                SelectivePlan, regenerate_site)
 from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
 
@@ -689,6 +689,32 @@ class CatalogueQueriesTest(unittest.TestCase):
             dirty={int(r["source_identity"].split(":")[1]) for r in projected
                    if r["requires_render"]}
             self.assertEqual(dirty,{0,1})
+            generated={}
+            reads=[]
+            def payload(row):
+                reads.append(row["id"])
+                return (base/("old" if row["id"]<4 else "expanded")/row["payload"]).read_bytes()
+            def retained(row):
+                return (base/"old"/"site"/row["presentation"]).read_bytes()
+            def emit(name,data):
+                self.assertNotIn(name,generated)
+                generated[name]=data
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                result=regenerate_site(plan,payload,retained,emit)
+            self.assertEqual(reads,[0,1,4])
+            self.assertEqual(result["operations"],{"regenerated_text":2,"copied_text":2,"new_text":1})
+            oracle=base/"expanded"/"site"
+            self.assertEqual(generated,{p.relative_to(oracle).as_posix():p.read_bytes()
+                                        for p in oracle.rglob("*") if p.is_file()})
+            for field in ("missing","source_affine","resolution_counts"):
+                self.assertEqual(result[field],clean[field])
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                with self.assertRaisesRegex(ValueError,"payload fixity"):
+                    regenerate_site(plan,lambda row:b"wrong",retained,lambda n,d:None)
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                with patch("geocities_rebuild.catalogue_queries.MAX_REGEN_BYTES",1):
+                    with self.assertRaises(CandidateLimit):
+                        regenerate_site(plan,payload,retained,lambda n,d:None)
             for i in range(4):
                 rel=Path("site")/"r"/str(i)/"page.html"
                 self.assertEqual((base/"old"/rel).read_bytes()!=(base/"expanded"/rel).read_bytes(),

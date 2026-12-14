@@ -618,3 +618,30 @@ unaffected href whose missing ID shifted, and matched all retained
 missing rows against the clean expanded reconstruction. No full-suite
 rerun. Next Geo28D2: regenerate selected presentations and compare
 complete output/report bytes, including appended documents.
+
+## Geo28D2 - Synthetic selective presentation regeneration (14th December 2026)
+
+Callback-based isolated renderer takes the append-only plan, verified
+payload bytes for dirty/new members, trusted retained presentation bytes,
+and a caller output sink. No native filesystem publication or archive
+ingestion. It copies unaffected retained text and assets, parses dirty
+retained text with exact projected reference comparison, parses appended
+text against the expanded candidate index, verifies raw payload digests,
+and regenerates directory and missing report plus missing/affinity/outcome
+audit data. It never reads the expanded catalogue's missing/affine tables
+or clean derived presentation bytes. The expanded catalogue itself is
+still produced by the clean build fixture, not incremental extraction.
+Unclassified retained references, skipped retained/appended documents and
+unsupported new reference probes require review (reject rather than
+publish); malformed URL join errors are handled as in the pilot.
+Retained derived text is trusted, not independently sealed. Output is
+not atomic and callers must discard partial output after failure.
+Existing plan limits apply, plus 16 MiB individual input/output,
+128 MiB aggregate input and output each, and 100,000 audited references.
+These are logical bounds, not hard process memory limits.
+
+Synthetic fixture compares every generated site file and audit field
+against a clean expanded reconstruction; verifies payload reads only for
+dirty and new text, rejects incorrect payload bytes and tiny byte budget.
+Targeted CI pending. No native use until full integration and independent
+fixity, larger-scale and interruption verification.

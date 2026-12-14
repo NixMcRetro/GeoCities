@@ -5,17 +5,21 @@ Candidate order matches the existing in-memory resolver, including folded
 groups ordered by first exact-path occurrence, not global occurrence ID.
 """
 import codecs
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing, ExitStack
 from hashlib import sha256
+from html import escape
+from itertools import groupby
+import posixpath
 from pathlib import Path
 import sqlite3
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 
 from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
-                                  reference_candidates, choose_reference)
+                                  reference_candidates, choose_reference, decode_text,
+                                  BaseFinder, Presentation, rewrite_css, page)
 from .catalogue import (pin, natural, open_catalogue, occurrence_identity,
                         parse_occurrence_identity, file_digest, packed, unique_pairs)
 
@@ -939,10 +943,196 @@ class SelectivePlan:
             # constant unavailable-resource path used by other roles.
             link_shift = ref["role"] == "href" and old_mid != new_mid
             yield dict(id=ref_id,source_identity=ref["source_identity"],ordinal=ref["ordinal"],
-                       target=ref["target"],role=ref["role"],before=before,after=after,
+                       target=ref["target"],role=ref["role"],ref=ref["ref"],charset=ref["charset"],
+                       before=before,after=after,
                        old_missing_id=old_mid,new_missing_id=new_mid,
                        impacted=impacted,missing_link_shift=link_shift,
                        requires_review=status=="unclassified",
                        requires_render=before!=after or link_shift or status=="unclassified")
         if change is not None or old_missing.fetchone() is not None:
             raise ValueError("Incomplete retained projection")
+
+
+MAX_REGEN_BYTES = 128 * 1024**2
+MAX_REGEN_DOCUMENT = 16 * 1024**2
+
+
+def regenerate_site(plan, read_payload, read_retained, emit):
+    """Synthetic-only selective renderer, using callbacks rather than paths.
+
+    The expanded catalogue is metadata input, not a source of rendered pages,
+    missing rows, or affinity reports. Retained derived bytes are trusted;
+    a future native implementation must independently seal/verify them.
+    Refuse skipped/unclassified retained sources rather than publish a
+    provisional result. An interrupted or failed sink is not a complete site.
+    No archive reads, CLI, native publication or ingestion.
+    """
+    if plan.dependencies.unclassified_page(limit=1)["rows"] or plan.dependencies.skipped_source_page(limit=1)["rows"]:
+        raise ValueError("Retained dependency coverage requires review")
+    retained = plan.inventory["retained_members"]
+    pending = iter(groupby(plan.retained_projection(),key=lambda r:r["source_identity"]))
+    current = next(pending,None)
+    missing, affine, sites = [], [], defaultdict(list)
+    counts, operations = Counter(), Counter()
+    total_input = total_output = reference_count = 0
+
+    def charge(data):
+        nonlocal total_input
+        if not isinstance(data,bytes) or len(data)>MAX_REGEN_DOCUMENT:
+            raise CandidateLimit("Regeneration input document budget exceeded")
+        total_input += len(data)
+        if total_input>MAX_REGEN_BYTES:
+            raise CandidateLimit("Regeneration aggregate input budget exceeded")
+        return data
+
+    def write(name,data):
+        nonlocal total_output
+        total_output += len(data)
+        if len(data)>MAX_REGEN_DOCUMENT or total_output>MAX_REGEN_BYTES:
+            raise CandidateLimit("Regeneration output budget exceeded")
+        emit(name,data)
+
+    def payload(row):
+        data=charge(read_payload(row))
+        if len(data)!=row["size"] or sha256(data).hexdigest()!=row["sha256"]:
+            raise ValueError("Regeneration payload fixity mismatch")
+        return data
+
+    def audit(row, ref, role, outcome):
+        nonlocal reference_count
+        reference_count += 1
+        if reference_count>MAX_DEPENDENCY_REFERENCES:
+            raise CandidateLimit("Regeneration reference budget exceeded")
+        method=outcome["method"]
+        if method=="local-fragment":
+            return ref
+        counts[method]+=1
+        if outcome["cross_archive_only"]:
+            counts["cross-archive-only"]+=1
+        selected=outcome["selected_identity"]
+        if selected is not None:
+            target=plan.expanded.source_member(selected)
+            if target is None or target["sha256"]!=outcome["selected_sha256"] or not target.get("presentation"):
+                raise ValueError("Regeneration selected member mismatch")
+            if method.startswith("same-source-"):
+                affine.append(dict(source_id=row["id"],target_id=target["id"],
+                                   target=ref,role=role,method=method))
+            fragment=urlsplit(ref).fragment
+            return posixpath.relpath(target["presentation"],posixpath.dirname(row["presentation"]))+(
+                "#"+fragment if fragment else "")
+        missing.append(dict(id=len(missing)+1,source=row["url"],source_id=row["id"],
+                            source_archive_sha256=row["archive_sha256"],target=ref,
+                            role=role,reason=method))
+        return "../../missing.html#m"+str(len(missing)) if role=="href" else "../../not-captured"
+
+    for (raw,) in plan.expanded.db.execute("SELECT raw FROM occurrences ORDER BY id"):
+        row=json.loads(raw)
+        if "presentation" not in row:
+            continue
+        name=row["presentation"]
+        if name!=f'r/{row["id"]}/{kind(bytes.fromhex(row["path_hex"]))}':
+            raise ValueError("Noncanonical presentation path")
+        old=row["id"]<retained
+        is_text=name.endswith(("/page.html","/style.css"))
+        if not is_text:
+            data=charge(read_retained(row)) if old else payload(row)
+            if len(data)!=row["size"] or sha256(data).hexdigest()!=row["sha256"]:
+                raise ValueError("Asset fixity mismatch")
+            write(name,data)
+            operations["copied_assets" if old else "new_assets"]+=1
+            continue
+        identity=occurrence_identity(row["archive_sha256"],row["member_ordinal"])
+        projected=[]
+        if old:
+            coverage=plan.dependencies.db.execute(
+                "SELECT coverage,references_count FROM sources WHERE identity=?",(identity,)).fetchone()
+            if coverage is None or coverage[0]!="parser-complete":
+                raise ValueError("Missing retained source coverage")
+            if current is not None and current[0]==identity:
+                projected=list(current[1])
+                current=next(pending,None)
+            if len(projected)!=coverage[1]:
+                raise ValueError("Retained source projection count mismatch")
+        css=name.endswith("/style.css")
+        if row["size"]>MAX_TEXT:
+            raise ValueError("Oversized appended text requires review")
+        if not css:
+            sites[row["host"],bytes.fromhex(row["path_hex"]).split(b"/")[1]].append(row)
+        dirty=not old or any(r["requires_render"] for r in projected)
+        if not dirty:
+            for item in projected:
+                audit(row,item["target"],item["role"],item["after"])
+                if item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
+                    raise ValueError("Retained missing numbering mismatch")
+            write(name,charge(read_retained(row)))
+            operations["copied_text"]+=1
+            continue
+        text,encoding,confidence,declared=decode_text(payload(row),row["host"],css)
+        if (encoding,confidence,declared)!=(row.get("charset"),row.get("charset_confidence"),row.get("declared_charset")):
+            raise ValueError("Decoded source metadata mismatch")
+        base=row["url"]
+        if not css:
+            finder=BaseFinder(); finder.feed(text); finder.close()
+            if finder.base:
+                try:
+                    base=urljoin(base,finder.base)
+                except ValueError:
+                    pass
+        pos=0
+        def rewrite(ref,role):
+            nonlocal pos
+            ref=ref.strip()
+            if ref.startswith("#"):
+                url=ref
+                outcome=dict(tier="local-fragment",method="local-fragment",
+                             selected_identity=None,selected_sha256=None,cross_archive_only=False)
+            else:
+                try:
+                    url=urljoin(base,ref)
+                    urlsplit(url)
+                except (ValueError,UnicodeError):
+                    url=ref
+                    outcome=dict(tier="malformed-url",method="malformed-url",
+                                 selected_identity=None,selected_sha256=None,cross_archive_only=False)
+                else:
+                    # Newly appended unclassified inputs also require review.
+                    outcome=observed_resolution(plan.expanded,dict(target=url,charset=encoding,
+                                                           source_identity=identity))
+            if old:
+                if pos>=len(projected):
+                    raise ValueError("Additional retained parser reference")
+                item=projected[pos]
+                if (item["ref"],item["role"],item["target"],item["charset"],item["after"])!=(
+                        ref,role,url,encoding,outcome):
+                    raise ValueError("Retained parser projection mismatch")
+            pos+=1
+            result=audit(row,url,role,outcome)
+            if old and item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
+                raise ValueError("Regenerated missing numbering mismatch")
+            return result
+        if css:
+            text=re.sub(r'^\s*@charset\s+["\'][^"\']+["\']\s*;', "",text,flags=re.I)
+            result='@charset "UTF-8";\n'+rewrite_css(text,rewrite)
+        else:
+            parser=Presentation(rewrite); parser.feed(text); parser.close()
+            result=re.sub(r"(<head\b[^>]*>)",r'\1<meta charset="utf-8">',
+                          "".join(parser.out),count=1,flags=re.I)
+        if old and pos!=len(projected):
+            raise ValueError("Missing retained parser references")
+        write(name,result.encode("utf-8","replace"))
+        operations["regenerated_text" if old else "new_text"]+=1
+    if current is not None:
+        raise ValueError("Unconsumed retained projection")
+    body='<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
+    for (host,key),rows in sorted(sites.items()):
+        body+="<h2>"+escape(host+"/"+key.decode("utf-8","replace"))+"</h2><ul>"
+        for row in sorted(rows,key=lambda r:(not bool(re.search(r"/index\.html?(?:\?|$)",r["url"],re.I)),r["url"],r["id"])):
+            body+='<li><a href="'+row["presentation"]+'">'+escape(row["url"])+"</a></li>"
+        body+="</ul>"
+    write("index.html",page("GeoCities private directory",body).encode("utf-8"))
+    report='<h1>Missing or unavailable references</h1><p><a href="index.html">Directory</a>. No live fallback.</p><ol>'
+    for m in missing:
+        report+='<li id="m%d">%s - %s (%s)</li>'%(m["id"],escape(m["source"]),escape(m["target"]),escape(m["role"]))
+    write("missing.html",page("Missing resources",report+"</ol>").encode("utf-8","replace"))
+    return dict(operations=dict(operations),missing=missing,source_affine=affine,
+                resolution_counts=dict(counts),input_bytes=total_input,output_bytes=total_output)
