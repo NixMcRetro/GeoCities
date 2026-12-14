@@ -730,3 +730,153 @@ class CatalogueQueriesTest(unittest.TestCase):
                                  i in dirty)
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),db1)
             self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),db2)
+
+
+    def _extended_regeneration_fixture(self, base, entries, *, text_limit=None):
+        from hashlib import sha256
+        from io import BytesIO
+        import tarfile
+        from contextlib import nullcontext
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue import file_digest
+
+        src = base / "sources"
+        src.mkdir()
+        archives = [src / "a.tar.gz", src / "b.tar.gz"]
+        for archive, items in zip(archives, entries):
+            with tarfile.open(archive, "w:gz") as tar:
+                for name, data in items:
+                    info = tarfile.TarInfo("example.com/site/" + name)
+                    info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+        pins = [sha256(p.read_bytes()).hexdigest() for p in archives]
+        events = []
+        with (patch("geocities_rebuild.international_pilot.MAX_TEXT", text_limit)
+              if text_limit is not None else nullcontext()):
+            build(archives[0], base / "old", pins[0], dependency_sink=events.append)
+            build(archives[0], base / "expanded", pins[0], additional=archives[1],
+                  additional_expected=pins[1])
+        cat1, cat2, dep = (base / name for name in ("cat1", "cat2", "deps"))
+        build_catalogue(base / "old", cat1)
+        build_catalogue(base / "expanded", cat2)
+        m1, m2 = (file_digest(base / name / "manifest.json")
+                  for name in ("old", "expanded"))
+        d1, d2 = (file_digest(cat / "catalogue.sqlite3") for cat in (cat1, cat2))
+        receipt = build_dependency_store(events, cat1, dep,
+                    expected_manifest_sha256=m1, expected_catalogue_sha256=d1)
+        options = dict(old_manifest_sha256=m1, old_catalogue_sha256=d1,
+                       expanded_manifest_sha256=m2, expanded_catalogue_sha256=d2,
+                       dependency_sha256=receipt["database_sha256"])
+        retained_manifest = json.loads((base / "old" / "manifest.json").read_text())
+        retained_pins = {
+            occurrence_identity(row["archive_sha256"], row["member_ordinal"]):
+                file_digest(base / "old" / "site" / row["presentation"])
+            for row in retained_manifest["records"]
+            if row.get("presentation", "").endswith(("/page.html", "/style.css"))
+        }
+        reads = []
+        retained_reads = []
+        def payload(row):
+            reads.append(row["id"])
+            root = base / ("old" if row["archive_sha256"] == pins[0] else "expanded")
+            return (root / row["payload"]).read_bytes()
+        def retained(row):
+            retained_reads.append(row["id"])
+            return (base / "old" / "site" / row["presentation"]).read_bytes()
+        return (cat1, cat2, dep, options, retained_pins, payload, retained,
+                reads, retained_reads)
+
+    def test_extended_css_asset_directory_query_and_conflict_parity(self):
+        from geocities_rebuild.catalogue import file_digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            entries = [
+                [("index.html", b'<head><link href="main.css" rel="stylesheet">'
+                  b'<style>p {background:url(recover.gif)}</style></head>'
+                  b'<a href="dir/">dir</a><img src="logo.gif">'
+                  b'<img src="MIXED.gif"><img src="q.gif?A">'
+                  b'<a href="missing.html">missing</a>'
+                  b'<p style="background:url(still.gif)">text</p>'),
+                 ("main.css", b'@charset "UTF-8"; @import "extra.css";'
+                  b'p {background:url(logo.gif)} q {background:url(recover.gif)}'),
+                 ("unchanged.css", b'p {background:url(still.gif)}'),
+                 ("logo.gif", b"old-logo"), ("mixed.gif", b"old-mixed"),
+                 ("q.gif?A", b"upper-query"), ("dir/index.htm", b"<p>old dir</p>"),
+                 ("stable.html", b'<a href="#local">local</a>')],
+                [("logo.gif", b"conflicting-logo"),
+                 ("MIXED.gif", b"conflict-a"), ("MIXED.gif", b"conflict-b"),
+                 ("recover.gif", b"recovered-asset"), ("q.gif?a", b"lower-query"),
+                 ("dir/index.html", b"<p>new dir</p>"),
+                 ("extra.css", b'p {background:url(logo.gif)}'),
+                 ("added.html", b'<img src="logo.gif"><img src="q.gif?A">'
+                  b'<a href="dir/">dir</a><a href="new-missing.html">missing</a>')]]
+            (cat1, cat2, dep, opts, pins, payload, retained,
+             reads, retained_reads) = self._extended_regeneration_fixture(base, entries)
+            generated = {}
+            def emit(name, data):
+                self.assertNotIn(name, generated)
+                generated[name] = data
+            with SelectivePlan(cat1, cat2, dep, **opts) as plan:
+                result = regenerate_site(plan, payload, retained, emit,
+                                         retained_text_pins=pins)
+            oracle = base / "expanded" / "site"
+            self.assertEqual(generated, {p.relative_to(oracle).as_posix(): p.read_bytes()
+                                        for p in oracle.rglob("*") if p.is_file()})
+            clean = json.loads((base / "expanded" / "manifest.json").read_text())
+            for field in ("missing", "source_affine", "resolution_counts"):
+                self.assertEqual(result[field], clean[field], field)
+            self.assertTrue(result["source_affine"])
+            self.assertGreater(result["resolution_counts"]["conflicting-candidates"], 0)
+            self.assertGreater(result["resolution_counts"]["cross-archive-only"], 0)
+            self.assertEqual(result["operations"],
+                             {"regenerated_text": 2, "copied_text": 3,
+                              "copied_assets": 3, "new_assets": 5, "new_text": 3})
+            self.assertEqual(set(reads), {0, 1, *range(8, 16)})
+            self.assertEqual(set(retained_reads), set(range(2, 8)))
+            self.assertEqual(len(reads), len(set(reads)))
+            self.assertEqual(len(retained_reads), len(set(retained_reads)))
+            self.assertEqual(generated["r/5/asset.gif"], b"upper-query")
+            self.assertEqual(generated["r/12/asset.gif"], b"lower-query")
+            with SelectivePlan(cat1, cat2, dep, **opts) as plan:
+                with self.assertRaisesRegex(ValueError, "Asset fixity"):
+                    regenerate_site(plan, payload,
+                                    lambda row: b"tampered" if row["id"] == 3 else retained(row),
+                                    lambda n, d: None, retained_text_pins=pins)
+            for cat, key in ((cat1, "old_catalogue_sha256"),
+                             (cat2, "expanded_catalogue_sha256")):
+                self.assertEqual(file_digest(cat / "catalogue.sqlite3"), opts[key])
+
+    def test_regeneration_rejects_unclassified_and_skipped_documents(self):
+        cases = [
+            ("retained-unclassified", b'<a href="mailto:x@example.com">mail</a>',
+             b"<p>new</p>", None, "Retained dependency coverage"),
+            ("retained-skipped", b"x" * 500, b"<p>new</p>", 100,
+             "Retained dependency coverage"),
+            ("appended-unclassified", b"<p>old</p>",
+             b'<a href="mailto:x@example.com">mail</a>', None, "Unclassified|unclassified|Unsupported|unsupported"),
+            ("appended-skipped", b"<p>old</p>", b"x" * 500, 100,
+             "Oversized appended text"),
+        ]
+        from contextlib import nullcontext
+        for name, old, new, text_limit, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                entries = [[("old.html", old)], [("new.html", new)]]
+                (cat1, cat2, dep, opts, pins, payload, retained,
+                 reads, retained_reads) = self._extended_regeneration_fixture(
+                    base, entries, text_limit=text_limit)
+                emitted = []
+                with SelectivePlan(cat1, cat2, dep, **opts) as plan:
+                    with (patch("geocities_rebuild.catalogue_queries.MAX_TEXT", text_limit)
+                          if text_limit is not None else nullcontext()):
+                        with self.assertRaisesRegex(ValueError, error):
+                            regenerate_site(plan, payload, retained,
+                                            lambda n, d: emitted.append(n),
+                                            retained_text_pins=pins)
+                if name.startswith("retained"):
+                    self.assertEqual(emitted, [])
+                    self.assertEqual(reads, [])
+                    self.assertEqual(retained_reads, [])
+                self.assertNotIn("index.html", emitted)
+                self.assertNotIn("missing.html", emitted)
