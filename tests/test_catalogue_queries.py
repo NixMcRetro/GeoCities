@@ -17,6 +17,29 @@ from test_catalogue import fixture
 
 
 class CatalogueQueriesTest(unittest.TestCase):
+    def test_named_synthetic_capacity_scope(self):
+        from geocities_rebuild import catalogue_queries as cq
+        ordinary = dict(profile="synthetic-default", dependency_sources=10000,
+                        dependency_references=100000, presentation_files=10002, publication_entries=22000)
+        expanded = dict(profile="synthetic-expanded", dependency_sources=12000,
+                        dependency_references=150000, presentation_files=12002, publication_entries=40000)
+        self.assertEqual(cq.synthetic_capacity_limits(), ordinary)
+        with self.assertRaisesRegex(ValueError, "Unknown synthetic capacity"):
+            with cq.synthetic_capacity_profile("native"):
+                self.fail("Unknown profile must not enter")
+        with self.assertRaisesRegex(RuntimeError, "test cleanup"):
+            with cq.synthetic_capacity_profile("synthetic-expanded"):
+                self.assertEqual(cq.synthetic_capacity_limits(), expanded)
+                self.assertEqual(cq.MAX_DEPENDENCY_SOURCES, 10000)
+                self.assertEqual(cq.MAX_DEPENDENCY_REFERENCES, 100000)
+                self.assertEqual(cq.MAX_PRESENTATION_FILES, 10002)
+                self.assertEqual(cq.MAX_PUBLICATION_FILES, 22000)
+                with cq.synthetic_capacity_profile("synthetic-default"):
+                    self.assertEqual(cq.synthetic_capacity_limits(), ordinary)
+                self.assertEqual(cq.synthetic_capacity_limits(), expanded)
+                raise RuntimeError("test cleanup")
+        self.assertEqual(cq.synthetic_capacity_limits(), ordinary)
+
     def test_sqlite_page_budget_geometry_and_exact_boundary(self):
         import sqlite3
         from contextlib import closing

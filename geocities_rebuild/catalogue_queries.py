@@ -6,7 +6,9 @@ groups ordered by first exact-path occurrence, not global occurrence ID.
 """
 import codecs
 from collections import Counter, defaultdict
-from contextlib import closing, ExitStack
+from contextlib import closing, contextmanager, ExitStack
+from contextvars import ContextVar
+from types import MappingProxyType
 from hashlib import sha256
 from html import escape
 from itertools import groupby
@@ -41,6 +43,48 @@ class CandidateLimit(RuntimeError):
 MAX_IMPACT_KEYS = 10000
 MAX_IMPACT_BYTES = 16 * 1024 * 1024
 MAX_REFERENCE_BYTES = 65536
+
+# Named synthetic capacity profiles only. No environment override, arbitrary
+# caller-supplied ceilings, global mutation or native-ingestion authorisation.
+_CAPACITY_PROFILES = MappingProxyType({
+    "synthetic-default": MappingProxyType({}),
+    "synthetic-expanded": MappingProxyType({
+        "MAX_DEPENDENCY_SOURCES": 12000,
+        "MAX_DEPENDENCY_REFERENCES": 150000,
+        "MAX_PRESENTATION_FILES": 12002,
+        "MAX_PUBLICATION_FILES": 40000,
+    }),
+})
+_ACTIVE_CAPACITY = ContextVar("catalogue_capacity_profile", default="synthetic-default")
+
+
+def _capacity_limit(name, default):
+    return _CAPACITY_PROFILES[_ACTIVE_CAPACITY.get()].get(name, default)
+
+
+@contextmanager
+def synthetic_capacity_profile(name):
+    """Explicit scope for a complete disposable synthetic workflow.
+
+    Use the same profile for building, verifying and publishing. It is not
+    permission to ingest native data, nor a whole-process memory/disk quota.
+    """
+    if not isinstance(name, str) or name not in _CAPACITY_PROFILES:
+        raise ValueError("Unknown synthetic capacity profile")
+    token = _ACTIVE_CAPACITY.set(name)
+    try:
+        yield
+    finally:
+        _ACTIVE_CAPACITY.reset(token)
+
+
+def synthetic_capacity_limits():
+    """Effective profile name and the four count limits varied by this trial."""
+    return dict(profile=_ACTIVE_CAPACITY.get(),
+                dependency_sources=_capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES),
+                dependency_references=_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES),
+                presentation_files=_capacity_limit("MAX_PRESENTATION_FILES", MAX_PRESENTATION_FILES),
+                publication_entries=_capacity_limit("MAX_PUBLICATION_FILES", MAX_PUBLICATION_FILES))
 
 
 class ProbeIndex:
@@ -567,7 +611,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
             "OR presentation LIKE '%/style.css'").fetchone()[0]
         expected_counts = catalogue.execute(
             "SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
-        if expected_counts is None or expected_sources > MAX_DEPENDENCY_SOURCES:
+        if expected_counts is None or expected_sources > _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
             raise ValueError("Missing outcome totals or source budget exceeded")
         expected_counts = json.loads(expected_counts[0])
         output.mkdir(mode=0o700)
@@ -595,7 +639,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
                     typ = event.get("event")
                     identity = event.get("source_identity")
                     if typ == "source-start":
-                        if current is not None or source_count >= MAX_DEPENDENCY_SOURCES:
+                        if current is not None or source_count >= _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
                             raise ValueError("Nested source or source budget exceeded")
                         digest, presentation = _dependency_member(catalogue, identity)
                         suffix = {"html": "/page.html", "css": "/style.css"}.get(event.get("kind"))
@@ -609,7 +653,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
                     elif typ == "reference":
                         if current is None or current != identity or natural(event.get("ordinal")) != source_refs + 1:
                             raise ValueError("Unexpected reference source or ordinal")
-                        if reference_count >= MAX_DEPENDENCY_REFERENCES:
+                        if reference_count >= _capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
                             raise CandidateLimit("Dependency reference budget exceeded")
                         charset, target = event.get("charset"), event.get("target")
                         role, method, tier = event.get("role"), event.get("method"), event.get("tier")
@@ -733,6 +777,12 @@ class DependencyQueries:
                     raise ValueError("Dependency schema mismatch")
             if file_digest(database) != expected_database_sha256:
                 raise ValueError("Dependency database fixity mismatch")
+            for table, field, limit in (
+                    ("sources", "sources", _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES)),
+                    ("refs", "references", _capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES))):
+                count = self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                if count != natural(receipt.get(field)) or count > limit:
+                    raise ValueError("Dependency count or capacity profile mismatch")
             _dependency_sidecars(database)
         except BaseException:
             self.db.close()
@@ -926,7 +976,7 @@ class SelectivePlan:
         An exhausted work budget never exposes a partial union.
         """
         from array import array
-        seen = bytearray(MAX_DEPENDENCY_REFERENCES + 1)
+        seen = bytearray(_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES) + 1)
         postings = 0
         for mode,host,path in self.probes:
             for (ref_id,) in self.dependencies.db.execute(
@@ -935,7 +985,7 @@ class SelectivePlan:
                 postings += 1
                 if postings > MAX_PLAN_POSTINGS:
                     raise CandidateLimit("Multi-key plan posting work budget exceeded")
-                if type(ref_id) is not int or not 1 <= ref_id <= MAX_DEPENDENCY_REFERENCES:
+                if type(ref_id) is not int or not 1 <= ref_id <= _capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
                     raise ValueError("Reference ID outside bounded dependency index")
                 seen[ref_id] = 1
         self._impact_ids = array("I",(i for i, present in enumerate(seen) if present))
@@ -1141,7 +1191,7 @@ def _directory_report_chunks(db, expected_pages):
             "ORDER BY host,site,_directory_priority(_directory_url(raw)),url,id")) as rows:
         for host,key,url_bytes,oid,presentation in rows:
             count+=1
-            if count>expected_pages or count>MAX_DEPENDENCY_SOURCES:
+            if count>expected_pages or count>_capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
                 raise ValueError("Directory page membership mismatch")
             group=(host,key)
             if group!=previous:
@@ -1187,7 +1237,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
         terminal = terminal_unavailable(ref["target"],ref["charset"])
         if terminal is None or any(ref[k]!=v for k,v in terminal.items()):
             raise ValueError("Retained dependency coverage requires review")
-    if not isinstance(retained_text_pins, dict) or len(retained_text_pins)>MAX_DEPENDENCY_SOURCES:
+    if not isinstance(retained_text_pins, dict) or len(retained_text_pins)>_capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
         raise ValueError("Independent retained text digest inventory required")
     for identity,digest in retained_text_pins.items():
         parse_occurrence_identity(identity)
@@ -1228,7 +1278,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
     def audit(row, ref, role, outcome):
         nonlocal reference_count
         reference_count += 1
-        if reference_count>MAX_DEPENDENCY_REFERENCES:
+        if reference_count>_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
             raise CandidateLimit("Regeneration reference budget exceeded")
         method=outcome["method"]
         if method=="local-fragment":
@@ -1447,7 +1497,7 @@ def _presentation_snapshot(reconstruction, catalogue_directory, *,
             raise ValueError("Presentation site membership mismatch")
     def entry(name,identity,digest,size,is_text=False):
         nonlocal count,total
-        if count>=MAX_PRESENTATION_FILES:
+        if count>=_capacity_limit("MAX_PRESENTATION_FILES", MAX_PRESENTATION_FILES):
             raise CandidateLimit("Presentation file count budget exceeded")
         path=site/name
         for parent in path.parents:
@@ -1465,7 +1515,7 @@ def _presentation_snapshot(reconstruction, catalogue_directory, *,
         if is_text:
             if identity in text_pins:
                 raise ValueError("Duplicate presentation text identity")
-            if len(text_pins)>=MAX_DEPENDENCY_SOURCES:
+            if len(text_pins)>=_capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
                 raise CandidateLimit("Presentation text source budget exceeded")
             text_pins[identity]=actual
         if count:
@@ -1681,7 +1731,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
             if not name.endswith(("/page.html", "/style.css")):
                 continue  # Static presentation bytes were verified by the inventory.
             sources += 1
-            if sources > MAX_DEPENDENCY_SOURCES:
+            if sources > _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
                 raise CandidateLimit("Reparse source budget exceeded")
             identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
             css = name.endswith("/style.css")
@@ -1732,7 +1782,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                 ref = ref.strip()
                 ordinal += 1
                 references += 1
-                if references > MAX_DEPENDENCY_REFERENCES:
+                if references > _capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
                     raise CandidateLimit("Reparse reference budget exceeded")
                 if ref.startswith("#"):
                     url, status, probes = ref, "local-fragment", None
@@ -1868,7 +1918,7 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
                 if not name.endswith(("/page.html", "/style.css")):
                     continue
                 sources += 1
-                if sources > MAX_DEPENDENCY_SOURCES:
+                if sources > _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
                     raise CandidateLimit("Renewal source budget exceeded")
                 css = name.endswith("/style.css")
                 identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
@@ -1930,7 +1980,7 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
                         outcome = observed_resolution(q, dict(target=url, charset=encoding,
                                                               source_identity=identity))
                     references += 1
-                    if references > MAX_DEPENDENCY_REFERENCES:
+                    if references > _capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
                         raise CandidateLimit("Renewal reference budget exceeded")
                     event = dict(event="reference", source_identity=identity,
                                  ordinal=len(events)+1, ref=ref, target=url, role=role,
@@ -3135,7 +3185,7 @@ def _publication_snapshot(directory, *, sync=False):
                 else:
                     raise ValueError("Publication special file or symlink")
                 discovered+=1
-                if discovered>MAX_PUBLICATION_FILES:
+                if discovered>_capacity_limit("MAX_PUBLICATION_FILES", MAX_PUBLICATION_FILES):
                     raise CandidateLimit("Publication entry budget exceeded")
                 pending.append((item.name,path,kind))
                 if kind=="directory":

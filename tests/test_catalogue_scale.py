@@ -129,6 +129,18 @@ class CatalogueScaleTest(unittest.TestCase):
         """More files, denser references, still within production pilot caps."""
         self._incremental_publication_profile(4096,64,3,"larger")
 
+    def test_incremental_publication_expanded_capacity(self):
+        """Cross the ordinary text-source, reference and inventory count caps."""
+        from geocities_rebuild import catalogue_queries as cq
+        pages, new_pages, repeats = 8192, 2048, 6
+        expected_refs = pages*(2*repeats+1)+pages//4+2*new_pages
+        self.assertGreater(pages+new_pages, cq.MAX_DEPENDENCY_SOURCES)
+        self.assertGreater(expected_refs, cq.MAX_DEPENDENCY_REFERENCES)
+        self.assertGreater(pages+new_pages+9+2, cq.MAX_PRESENTATION_FILES)
+        with cq.synthetic_capacity_profile("synthetic-expanded"):
+            self._incremental_publication_profile(pages,new_pages,repeats,"expanded")
+        self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
+
     def _incremental_publication_profile(self,pages,new_pages,repeats,profile):
         import shutil
         import tarfile
@@ -308,6 +320,16 @@ class CatalogueScaleTest(unittest.TestCase):
                                 copied_assets=1,new_assets=8,new_text=new_pages))
             self.assertEqual(renewed["references"],expected_refs)
             self.assertEqual(renewed["references"],clean_renewed["references"])
+            if profile == "expanded":
+                # Reopening under the ordinary profile must refuse a genuinely
+                # oversized store even with correct independent pins.
+                with cq.synthetic_capacity_profile("synthetic-default"):
+                    with self.assertRaisesRegex(ValueError,"count or capacity profile"):
+                        cq.DependencyQueries(published/"dependencies",
+                            expected_manifest_sha256=file_digest(rec/"manifest.json"),
+                            expected_database_sha256=renewed["database_sha256"])
+                entries=sum(1 for p in published.rglob("*") if p.name!="publication.json")
+                self.assertGreater(entries,cq.MAX_PUBLICATION_FILES)
             for label in ("retained_dependencies","clean_inventory","clean_renewal","clean_seal","clean_publish",
                           "incremental_build","incremental_inventory","incremental_renewal",
                           "incremental_seal","incremental_publish"):
@@ -321,6 +343,7 @@ class CatalogueScaleTest(unittest.TestCase):
             # from the incremental total but reported separately.
             import resource
             report=dict(profile=profile,sqlite_version=sqlite3.sqlite_version,
+                capacity_limits=cq.synthetic_capacity_limits(),
                 retained_members=pages+1,appended_members=8+new_pages,
                 final_members=pages+1+8+new_pages,
                 reference_observations=renewed["references"],missing=result["missing_count"],
