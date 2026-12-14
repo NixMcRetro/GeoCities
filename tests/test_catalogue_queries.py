@@ -2423,3 +2423,60 @@ print(json.dumps(result, sort_keys=True), flush=True)
             renewed=cq.renew_dependency_store(base/"streamed",base/"final",base/"new-inv",
                 base/"renewed",**pins)
             self.assertEqual(renewed["references"],41)
+
+    def test_streamed_inventory_legacy_bytes_topology_and_chunk_budget(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import packed, file_digest
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,pins,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="large.gif">'),
+                 ("large.gif",b"GIF89a"+b"x"*(2*1024**2)),
+                 ("another.html",b"<p>another</p>")],
+                [("new.html",b"<p>new</p>")]])
+            root=base/"old"
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            manifest=json.loads((root/"manifest.json").read_text())
+            identities={row["presentation"]:cq.occurrence_identity(row["archive_sha256"],
+                row["member_ordinal"]) for row in manifest["records"] if "presentation" in row}
+            rows=[]
+            for p in sorted((root/"site").rglob("*")):
+                if p.is_file():
+                    name=p.relative_to(root/"site").as_posix()
+                    rows.append(dict(path=name,identity=identities.get(name),
+                        bytes=p.stat().st_size,sha256=file_digest(p)))
+            expected=dict(protocol=1,manifest_sha256=binding["expected_manifest_sha256"],
+                catalogue_sha256=binding["expected_catalogue_sha256"],
+                files=rows,total_bytes=sum(row["bytes"] for row in rows))
+            data=(packed(expected)+"\n").encode("ascii")
+            receipt=cq.seal_presentation_inventory(root,cat1,base/"inventory",**binding)
+            self.assertEqual((base/"inventory"/"inventory.json").read_bytes(),data)
+            self.assertEqual(receipt["inventory_sha256"],sha256(data).hexdigest())
+            options=dict(binding,expected_inventory_sha256=receipt["inventory_sha256"])
+            self.assertEqual(cq.verify_presentation_inventory(root,cat1,base/"inventory",**options),pins)
+            large=root/"site"/"r/1/asset.gif"
+            n,digest=cq._bounded_file_digest(large,large.stat().st_size,"limit")
+            self.assertEqual((n,digest),(large.stat().st_size,file_digest(large)))
+            with self.assertRaisesRegex(cq.CandidateLimit,"limit"):
+                cq._bounded_file_digest(large,n-1,"limit")
+            for extra in (root/"site"/"r"/"extra",root/"site"/"r"/"1"/"extra"):
+                if extra.parent.name=="r":
+                    extra.mkdir()
+                    (extra/"asset.gif").write_bytes(b"extra")
+                else:
+                    extra.write_bytes(b"extra")
+                with self.assertRaisesRegex(ValueError,"Unexpected"):
+                    cq.verify_presentation_inventory(root,cat1,base/"inventory",**options)
+                if extra.is_dir():
+                    (extra/"asset.gif").unlink()
+                    extra.rmdir()
+                else:
+                    extra.unlink()
+            with patch.object(cq,"MAX_PRESENTATION_INVENTORY",len(data)-1):
+                with self.assertRaises(cq.CandidateLimit):
+                    cq.seal_presentation_inventory(root,cat1,base/"refused",**binding)
+            self.assertFalse((base/"refused").exists())
+            self.assertFalse(list(base.glob(".inventory-*")))
+
