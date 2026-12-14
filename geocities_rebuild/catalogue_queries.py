@@ -1,10 +1,15 @@
-"""Read-only query parity experiment for completed v1 SQLite catalogues.
+"""Query parity and isolated dependency-store experiments for v1 catalogues.
 
-No replay serving, schema writes, payload reads or candidate selection.
+No replay serving, existing catalogue writes, or payload reads.
 Candidate order matches the existing in-memory resolver, including folded
 groups ordered by first exact-path occurrence, not global occurrence ID.
 """
 import codecs
+from collections import Counter
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+import sqlite3
 import json
 import re
 from urllib.parse import urlsplit
@@ -12,7 +17,7 @@ from urllib.parse import urlsplit
 from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
                                   reference_candidates)
 from .catalogue import (pin, natural, open_catalogue, occurrence_identity,
-                        parse_occurrence_identity)
+                        parse_occurrence_identity, file_digest, packed, unique_pairs)
 
 MAX_CANDIDATES = 10000
 MAX_PAGE = 100
@@ -461,3 +466,280 @@ class CatalogueQueries:
         groups, occurrences, equivalent = rows
         return dict(equivalent=equivalent, conflicting=groups-equivalent,
                     occurrences=occurrences)
+
+
+# Separate disposable dependency schema, never a migration of the catalogue.
+DEPENDENCY_APPLICATION = 0x47434431  # GCD1
+DEPENDENCY_VERSION = 1
+MAX_DEPENDENCY_SOURCES = 10000
+MAX_DEPENDENCY_REFERENCES = 100000
+MAX_DEPENDENCY_EVENT = 256 * 1024
+MAX_DEPENDENCY_INPUT = 128 * 1024**2
+MAX_DEPENDENCY_DATABASE = 256 * 1024**2
+DEPENDENCY_SCHEMA = """
+CREATE TABLE sources(
+ identity TEXT PRIMARY KEY, payload TEXT NOT NULL, kind TEXT NOT NULL,
+ coverage TEXT, charset TEXT, references_count INTEGER);
+CREATE TABLE refs(
+ id INTEGER PRIMARY KEY, source TEXT NOT NULL REFERENCES sources(identity),
+ ordinal INTEGER NOT NULL, status TEXT NOT NULL, raw TEXT NOT NULL,
+ UNIQUE(source,ordinal));
+CREATE INDEX reference_status ON refs(status,id);
+CREATE TABLE probes(
+ mode INTEGER NOT NULL, host TEXT NOT NULL, path BLOB NOT NULL,
+ ref_id INTEGER NOT NULL REFERENCES refs(id),
+ PRIMARY KEY(mode,host,path,ref_id)) WITHOUT ROWID;
+"""
+
+
+def _dependency_sidecars(database):
+    for suffix in ("-journal", "-wal", "-shm"):
+        path = database.with_name(database.name + suffix)
+        if path.exists() or path.is_symlink():
+            raise ValueError("Unexpected dependency database sidecar")
+
+
+def _dependency_member(catalogue, identity):
+    archive, ordinal = parse_occurrence_identity(identity)
+    row = catalogue.execute("SELECT digest,presentation FROM occurrences "
+                            "WHERE archive=? AND ordinal=?", (archive, ordinal)).fetchone()
+    if row is None:
+        raise ValueError("Unknown dependency member")
+    return row
+
+
+def build_dependency_store(events, catalogue_directory, output, *,
+                           expected_manifest_sha256, expected_catalogue_sha256):
+    """Validate an observation stream into a new sealed, synthetic-only store.
+
+    Independently pinned catalogue supplies source membership and outcome
+    totals; it cannot prove that each individual reference was captured.
+    The event producer is trusted. No archive or payload access occurs.
+    """
+    manifest_pin = pin(expected_manifest_sha256)
+    catalogue_pin = pin(expected_catalogue_sha256)
+    catalogue_directory, output = Path(catalogue_directory).resolve(), Path(output).resolve()
+    if (catalogue_directory == output or catalogue_directory in output.parents
+            or output in catalogue_directory.parents):
+        raise ValueError("Dependency output must be separate from catalogue")
+    with closing(open_catalogue(catalogue_directory,
+                               expected_manifest_sha256=manifest_pin,
+                               expected_database_sha256=catalogue_pin)) as catalogue:
+        expected_sources = catalogue.execute(
+            "SELECT COUNT(*) FROM occurrences WHERE presentation LIKE '%/page.html' "
+            "OR presentation LIKE '%/style.css'").fetchone()[0]
+        expected_counts = catalogue.execute(
+            "SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
+        if expected_counts is None or expected_sources > MAX_DEPENDENCY_SOURCES:
+            raise ValueError("Missing outcome totals or source budget exceeded")
+        expected_counts = json.loads(expected_counts[0])
+        output.mkdir(mode=0o700)
+        database = output / "dependencies.sqlite3"
+        current = None
+        source_count = reference_count = source_refs = total_bytes = 0
+        source_charset = None
+        completed = False
+        counts = Counter()
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA journal_mode=DELETE")
+            db.execute("PRAGMA page_size=4096")
+            db.execute("PRAGMA max_page_count=65536")
+            db.executescript(DEPENDENCY_SCHEMA)
+            db.execute(f"PRAGMA application_id={DEPENDENCY_APPLICATION}")
+            db.execute(f"PRAGMA user_version={DEPENDENCY_VERSION}")
+            with db:
+                for event in events:
+                    if completed or not isinstance(event, dict):
+                        raise ValueError("Unexpected event after completion or invalid event")
+                    raw = packed(event)
+                    total_bytes += len(raw)
+                    if len(raw) > MAX_DEPENDENCY_EVENT or total_bytes > MAX_DEPENDENCY_INPUT:
+                        raise CandidateLimit("Dependency event byte budget exceeded")
+                    typ = event.get("event")
+                    identity = event.get("source_identity")
+                    if typ == "source-start":
+                        if current is not None or source_count >= MAX_DEPENDENCY_SOURCES:
+                            raise ValueError("Nested source or source budget exceeded")
+                        digest, presentation = _dependency_member(catalogue, identity)
+                        suffix = {"html": "/page.html", "css": "/style.css"}.get(event.get("kind"))
+                        if (suffix is None or not presentation or not presentation.endswith(suffix)
+                                or digest != pin(event.get("payload_sha256"))):
+                            raise ValueError("Source kind or payload mismatch")
+                        db.execute("INSERT INTO sources(identity,payload,kind) VALUES(?,?,?)",
+                                   (identity, digest, event["kind"]))
+                        current, source_refs, source_charset = identity, 0, None
+                        source_count += 1
+                    elif typ == "reference":
+                        if current is None or current != identity or natural(event.get("ordinal")) != source_refs + 1:
+                            raise ValueError("Unexpected reference source or ordinal")
+                        if reference_count >= MAX_DEPENDENCY_REFERENCES:
+                            raise CandidateLimit("Dependency reference budget exceeded")
+                        charset, target = event.get("charset"), event.get("target")
+                        role, method, tier = event.get("role"), event.get("method"), event.get("tier")
+                        if (not all(isinstance(v,str) and v for v in (charset,role,method,tier))
+                                or not isinstance(target,str) or not isinstance(event.get("ref"),str)
+                                or type(event.get("cross_archive_only")) is not bool
+                                or (source_charset is not None and source_charset != charset)):
+                            raise ValueError("Invalid reference fields or source charset")
+                        source_charset = charset
+                        selected = event.get("selected_identity")
+                        digest = event.get("selected_sha256")
+                        if selected is not None:
+                            actual, presentation = _dependency_member(catalogue, selected)
+                            if actual != pin(digest) or not presentation:
+                                raise ValueError("Selected member digest mismatch")
+                        elif digest is not None or event["cross_archive_only"]:
+                            raise ValueError("Invalid unselected reference")
+                        if method == "local-fragment":
+                            if tier != method or selected is not None or not target.startswith("#") or event["ref"] != target:
+                                raise ValueError("Invalid local fragment")
+                            status, probes = "local-fragment", None
+                        else:
+                            counts[method] += 1
+                            if event["cross_archive_only"]:
+                                counts["cross-archive-only"] += 1
+                            probes = reference_probes(target, charset)
+                            status = "indexed" if probes is not None else "unclassified"
+                        reference_count += 1
+                        source_refs += 1
+                        db.execute("INSERT INTO refs VALUES(?,?,?,?,?)",
+                                   (reference_count, identity, source_refs, status, raw))
+                        if probes is not None:
+                            for mode, keys in enumerate(probes):
+                                db.executemany("INSERT INTO probes VALUES(?,?,?,?)",
+                                               ((mode, host, path, reference_count)
+                                                for host, path in sorted(keys)))
+                    elif typ == "source-end":
+                        coverage = event.get("coverage")
+                        charset = event.get("charset")
+                        if (current is None or current != identity
+                                or natural(event.get("references")) != source_refs
+                                or coverage not in ("parser-complete", "skipped-text-limit")
+                                or (coverage == "skipped-text-limit" and
+                                    (source_refs != 0 or charset is not None))
+                                or (coverage == "parser-complete" and
+                                    (not isinstance(charset,str) or not charset
+                                     or (source_charset is not None and charset != source_charset)))):
+                            raise ValueError("Invalid source completion")
+                        db.execute("UPDATE sources SET coverage=?,charset=?,references_count=? WHERE identity=?",
+                                   (coverage, charset, source_refs, identity))
+                        current = None
+                    elif typ == "build-end":
+                        if (current is not None or type(event.get("protocol")) is not int
+                                or event["protocol"] != DEPENDENCY_VERSION
+                                or natural(event.get("sources")) != source_count
+                                or natural(event.get("references")) != reference_count
+                                or source_count != expected_sources
+                                or dict(counts) != expected_counts):
+                            raise ValueError("Observation totals or coverage mismatch")
+                        completed = True
+                    else:
+                        raise ValueError("Unknown dependency event")
+                if not completed:
+                    raise ValueError("Incomplete observation stream")
+                if (db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+                        or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
+                    raise ValueError("Dependency integrity check failed")
+                totals = dict(db.execute("SELECT status,COUNT(*) FROM refs GROUP BY status"))
+                skipped = db.execute("SELECT COUNT(*) FROM sources WHERE coverage='skipped-text-limit'").fetchone()[0]
+        _dependency_sidecars(database)
+        size = database.stat().st_size
+        if not 0 < size <= MAX_DEPENDENCY_DATABASE:
+            raise CandidateLimit("Dependency database size budget exceeded")
+        receipt = dict(protocol=DEPENDENCY_VERSION, manifest_sha256=manifest_pin,
+                       catalogue_sha256=catalogue_pin, database_sha256=file_digest(database),
+                       database_bytes=size, sources=source_count, references=reference_count,
+                       status_counts=totals, skipped_sources=skipped)
+        # Exclusive publication last. Trusted quiescent scratch, not a
+        # power-loss durability or hostile-filesystem guarantee.
+        database.chmod(0o400)
+        with (output / "complete.json").open("x", encoding="utf-8") as f:
+            f.write(packed(receipt) + "\n")
+        return receipt
+
+
+class DependencyQueries:
+    """Sealed, independently pinned read-only indexed dependency pages."""
+    def __init__(self, directory, *, expected_manifest_sha256, expected_database_sha256):
+        directory = Path(directory).resolve()
+        database, marker = directory / "dependencies.sqlite3", directory / "complete.json"
+        if (database.is_symlink() or marker.is_symlink() or not database.is_file()
+                or not marker.is_file() or marker.stat().st_size > 65536):
+            raise ValueError("Invalid dependency publication")
+        receipt = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
+        if (not isinstance(receipt,dict) or type(receipt.get("protocol")) is not int
+                or receipt["protocol"] != DEPENDENCY_VERSION
+                or receipt.get("manifest_sha256") != pin(expected_manifest_sha256)
+                or receipt.get("database_sha256") != pin(expected_database_sha256)
+                or not 0 < natural(receipt.get("database_bytes")) <= MAX_DEPENDENCY_DATABASE
+                or database.stat().st_size != receipt["database_bytes"]):
+            raise ValueError("Dependency receipt mismatch")
+        _dependency_sidecars(database)
+        self.db = sqlite3.connect(database.as_uri()+"?mode=ro", uri=True)
+        try:
+            self.db.execute("PRAGMA query_only=ON")
+            self.db.execute("PRAGMA trusted_schema=OFF")
+            self.db.execute("BEGIN")
+            header = tuple(self.db.execute("PRAGMA "+p).fetchone()[0]
+                           for p in ("application_id","user_version"))
+            if header != (DEPENDENCY_APPLICATION, DEPENDENCY_VERSION):
+                raise ValueError("Dependency header mismatch")
+            def schema(db):
+                return db.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name").fetchall()
+            with closing(sqlite3.connect(":memory:")) as trusted:
+                trusted.executescript(DEPENDENCY_SCHEMA)
+                if schema(self.db) != schema(trusted):
+                    raise ValueError("Dependency schema mismatch")
+            if file_digest(database) != expected_database_sha256:
+                raise ValueError("Dependency database fixity mismatch")
+            _dependency_sidecars(database)
+        except BaseException:
+            self.db.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self,*exc):
+        self.db.close()
+
+    def impact_key_page(self, host, path, *, folded=False, after=0, limit=50):
+        """One indexed probe posting list; union/deduplicate IDs across keys.
+
+        A separate page for each key prevents an unbounded OR/IN query.
+        No candidate selection, and no claim of complete coverage.
+        """
+        bounded_page(after,limit)
+        if after < 0 or type(folded) is not bool:
+            raise ValueError("Invalid impact cursor or mode")
+        keys = AddedReferenceKeys([(host,path)])
+        if folded and not keys.folded:
+            raise ValueError("Query or question-mark paths cannot be folded")
+        key = next(iter(keys.folded if folded else keys.exact))
+        rows = self.db.execute(
+            "SELECT p.ref_id,r.raw FROM probes p JOIN refs r ON r.id=p.ref_id "
+            "WHERE p.mode=? AND p.host=? AND p.path=? AND p.ref_id>? "
+            "ORDER BY p.ref_id LIMIT ?", (int(folded),*key,after,limit)).fetchall()
+        return dict(rows=[dict(id=i, reference=json.loads(raw)) for i,raw in rows],
+                    next_after=rows[-1][0] if len(rows)==limit else None)
+
+    def unclassified_page(self, *, after=0, limit=50):
+        bounded_page(after,limit)
+        if after < 0:
+            raise ValueError("Invalid impact cursor")
+        rows = self.db.execute("SELECT id,raw FROM refs WHERE status='unclassified' "
+                               "AND id>? ORDER BY id LIMIT ?", (after,limit)).fetchall()
+        return dict(rows=[dict(id=i, reference=json.loads(raw)) for i,raw in rows],
+                    next_after=rows[-1][0] if len(rows)==limit else None)
+
+    def skipped_source_page(self, *, after="", limit=50):
+        bounded_page(0,limit)
+        if after:
+            parse_occurrence_identity(after)
+        elif after != "":
+            raise ValueError("Invalid source cursor")
+        rows = self.db.execute("SELECT identity FROM sources WHERE coverage='skipped-text-limit' "
+                               "AND identity>? ORDER BY identity LIMIT ?", (after,limit)).fetchall()
+        return dict(rows=[r[0] for r in rows],
+                    next_after=rows[-1][0] if len(rows)==limit else None)

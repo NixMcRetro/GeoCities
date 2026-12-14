@@ -9,7 +9,8 @@ from unittest.mock import patch
 from geocities_rebuild.catalogue import (build_catalogue, occurrence_identity,
                                         parse_occurrence_identity)
 from geocities_rebuild.catalogue_queries import (CatalogueQueries, CandidateLimit,
-                                                AddedReferenceKeys, reference_probes)
+                                                AddedReferenceKeys, reference_probes,
+                                                build_dependency_store, DependencyQueries)
 from geocities_rebuild.international_pilot import ArchiveDirectory, kind, reference_candidates
 from test_catalogue import fixture
 
@@ -420,3 +421,97 @@ class CatalogueQueriesTest(unittest.TestCase):
                               "potential-impact", "potential-impact"])
             self.assertEqual([r["source_identity"] for r in rows],
                              ["a"*64 + ":" + str(i % 3) for i in range(5)])
+
+    def test_dependency_store_indexed_impact_and_sealing(self):
+        from hashlib import sha256
+        from io import BytesIO
+        import tarfile
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source_dir = base/"sources"
+            source_dir.mkdir()
+            source = source_dir/"sample.tar.gz"
+            items = [
+                ("example.com/site/index.html",
+                 b'<img src="logo.gif"><img src="logo.gif"><img src="missing.gif">'
+                 b'<img src="q.gif?A"><a href="#local">local</a>'
+                 b'<a href="mailto:x@example.com">mail</a>'),
+                ("example.com/site/logo.gif",b"old"),
+                ("example.com/site/q.gif?A",b"query"),
+                ("example.com/site/empty.css",b""),
+                ("example.com/site/large.html",b"x"*1000)]
+            with tarfile.open(source,"w:gz") as tar:
+                for name,data in items:
+                    info=tarfile.TarInfo(name)
+                    info.size=len(data)
+                    tar.addfile(info,BytesIO(data))
+            source_pin=sha256(source.read_bytes()).hexdigest()
+            events=[]
+            root=base/"build"
+            with patch("geocities_rebuild.international_pilot.MAX_TEXT",500):
+                build(source,root,source_pin,dependency_sink=events.append)
+            cat=base/"catalogue"
+            build_catalogue(root,cat)
+            manifest_pin=file_digest(root/"manifest.json")
+            catalogue_pin=file_digest(cat/"catalogue.sqlite3")
+            kwargs=dict(expected_manifest_sha256=manifest_pin,
+                        expected_catalogue_sha256=catalogue_pin)
+            out=base/"dependencies"
+            receipt=build_dependency_store(iter(events),cat,out,**kwargs)
+            self.assertEqual(receipt["sources"],3)
+            self.assertEqual(receipt["references"],6)
+            self.assertEqual(receipt["status_counts"],
+                             {"indexed":4,"local-fragment":1,"unclassified":1})
+            self.assertEqual(receipt["skipped_sources"],1)
+            opts=dict(expected_manifest_sha256=manifest_pin,
+                      expected_database_sha256=receipt["database_sha256"])
+            with DependencyQueries(out,**opts) as query:
+                host="example.com"
+                first=query.impact_key_page(host,b"/site/logo.gif",limit=1)
+                second=query.impact_key_page(host,b"/site/logo.gif",after=first["next_after"],limit=1)
+                self.assertEqual([first["rows"][0]["id"],second["rows"][0]["id"]],[1,2])
+                self.assertEqual(query.impact_key_page(host,b"/site/LOGO.GIF",folded=True)["rows"],
+                                 first["rows"]+second["rows"])
+                self.assertEqual(query.impact_key_page(host,b"/site/missing.gif")["rows"][0]["id"],3)
+                self.assertEqual(query.impact_key_page(host,b"/site/q.gif?A")["rows"][0]["id"],4)
+                self.assertEqual(query.impact_key_page(host,b"/site/q.gif?a")["rows"],[])
+                with self.assertRaises(ValueError):
+                    query.impact_key_page(host,b"/site/q.gif?A",folded=True)
+                self.assertEqual(query.unclassified_page()["rows"][0]["id"],6)
+                self.assertEqual(query.skipped_source_page()["rows"],[source_pin+":4"])
+                plan=query.db.execute("EXPLAIN QUERY PLAN SELECT p.ref_id,r.raw FROM probes p "
+                                      "JOIN refs r ON r.id=p.ref_id WHERE p.mode=? AND p.host=? "
+                                      "AND p.path=? AND p.ref_id>? ORDER BY p.ref_id LIMIT ?",
+                                      (0,host,b"/site/logo.gif",0,10)).fetchall()
+                self.assertTrue(any("SEARCH p USING PRIMARY KEY" in r[3] for r in plan),plan)
+                self.assertFalse(any("SCAN p" in r[3] for r in plan),plan)
+            variants=[events[:-1],events+[events[-1]],events[1:]]
+            broken=[dict(e) for e in events]
+            next(e for e in broken if e["event"]=="reference")["selected_sha256"]="f"*64
+            variants.append(broken)
+            for i,variant in enumerate(variants):
+                failed=base/("failed"+str(i))
+                with self.assertRaises(ValueError):
+                    build_dependency_store(iter(variant),cat,failed,**kwargs)
+                self.assertFalse((failed/"complete.json").exists())
+                with self.assertRaises(ValueError):
+                    DependencyQueries(failed,**opts)
+            with self.assertRaises(FileExistsError):
+                build_dependency_store(events,cat,out,**kwargs)
+            with self.assertRaises(ValueError):
+                DependencyQueries(out,**dict(opts,expected_manifest_sha256="f"*64))
+            with self.assertRaises(ValueError):
+                build_dependency_store(events,cat,base/"wrong",**dict(kwargs,expected_catalogue_sha256="f"*64))
+            database=out/"dependencies.sqlite3"
+            database.chmod(0o600)
+            with database.open("r+b") as f:
+                f.seek(-1,2)
+                b=f.read(1)
+                f.seek(-1,2)
+                f.write(bytes([b[0]^1]))
+            with self.assertRaises(ValueError):
+                DependencyQueries(out,**opts)
+            self.assertEqual(file_digest(root/"manifest.json"),manifest_pin)
+            self.assertEqual(file_digest(cat/"catalogue.sqlite3"),catalogue_pin)

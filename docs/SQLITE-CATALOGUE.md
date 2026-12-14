@@ -509,3 +509,37 @@ job 151643694820, 29 s workflow, 15 tests in 0.844 s;
 job 151643694453, 41 s workflow, 13 tests in 11.473 s.
 All passed, no observed ResourceWarning; the observation test passed.
 No full-suite rerun, native capture, or proof of global incremental parity.
+
+## Geo28C1 - Isolated indexed dependency-store prototype (14th December 2026)
+
+A separate GCD1/protocol 1 SQLite database consumes Geo28B observation
+events against an independently pinned sealed catalogue and source
+manifest. It validates source membership/kind/digest, selected member
+identity/digest, source and reference sequencing, completion totals and
+resolver outcome counts. Every observed reference has a stable source
+and per-source ordinal. Exact and folded probes use the Geo28A recorder
+and an indexed (mode,host,raw path,reference ID) posting list. Query or
+literal question-mark names are never folded. Local fragments are
+separate; unclassified references and skipped text sources are explicitly
+pageable. Completeness remains limited to trusted parser observations:
+aggregate counts and membership cannot authenticate each event or prove
+all references were captured. No independent resolver selection validation
+or verified added archive inventory yet.
+
+Limits: 10,000 sources, 100,000 observed references, 256 KiB per canonical
+event, 128 MiB total event bytes, 256 MiB database page budget, and 100
+rows per query. These are pilot limits, not physical journal/temporary
+allocation, memory, or filesystem quotas. Input stream may be incomplete;
+publication is exclusive, after integrity/foreign-key checks and closed
+database SHA-256. Reopening requires independent manifest/database pins,
+schema/header and fixity checks, rejects sidecars, uses a read-only
+transaction. Trusted quiescent files only, no crash-resumable ingestion,
+power-loss guarantee or malicious producer protection. Query one probe
+posting list at a time and union/deduplicate by local reference ID within
+the same sealed snapshot; unclassified and skipped pages require review.
+No existing catalogue schema change, archive reads or replay deployment.
+
+Synthetic test uses a real small fixture build and observation stream,
+checks exact/case/query/missing/success posting lists, unknown and skipped
+rows, indexed query plan, bad completion/selection/pins, exclusive
+publication and same-size tamper rejection. Targeted CI pending.
