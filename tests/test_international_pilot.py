@@ -329,6 +329,42 @@ class InternationalPilotTest(unittest.TestCase):
                     server.shutdown()
                     thread.join()
 
+    def test_candidate_site_grouping(self):
+        host = "www.example.com"
+        paths = [b"/Area/1234/index.html", b"/Area/1234/sub/page.html",
+                 b"/Area/1235/index.html", b"/Area/Sub/4321/index.html",
+                 b"/area/1234/index.html", b"/Account/index.html",
+                 b"/Account/sub/page.html", b"/index.html", b"/home.htm",
+                 b"/Area/Sub/4321/page.html?q=A", b"/Account/123/index.html"]
+        def row(i, h, p):
+            return dict(id=i, host=h, path_hex=p.hex(), archive_sha256="a"*64,
+                        member_ordinal=i, sha256="b"*64, presentation=f"r/{i}/{kind(p)}",
+                        url="http://" + h + p.decode("ascii"))
+        rows = [row(i, host, p) for i, p in enumerate(paths)]
+        rows += [row(len(rows), "ar.example.com", paths[0])]
+        rows += [row(len(rows), host, paths[0])]
+        directory = ArchiveDirectory(rows)
+        groups = directory.site_groups[host]
+        self.assertEqual(set().union(*groups.values()), set(paths))
+        self.assertEqual(sum(map(len, groups.values())), len(paths))
+        self.assertEqual(groups["neighbourhood", b"Area/1234"], set(paths[:2]))
+        self.assertEqual(groups["neighbourhood", b"Area/Sub/4321"], {paths[3], paths[9]})
+        self.assertEqual(groups["host-root", b""], {paths[7], paths[8]})
+        self.assertEqual(groups["directory", b"Account"], {paths[5], paths[6], paths[10]})
+        self.assertIn(("neighbourhood", b"area/1234"), groups)
+        self.assertEqual(len(directory.site_groups["ar.example.com"]), 1)
+        link = directory.site_link(host, "neighbourhood", b"Area/1234")
+        self.assertIn(link, directory.route("/browse/" + host)[1])
+        status, body = directory.route(link)
+        self.assertEqual(status, 200)
+        self.assertIn("2 occurrences", body)
+        self.assertIn(directory.history_link(host, paths[1]), body)
+        self.assertNotIn(directory.history_link(host, paths[2]), body)
+        self.assertEqual(directory.route(link + "/extra")[0], 404)
+        self.assertEqual(directory.route("/sites/" + host + "/directory/unknown")[0], 404)
+        self.assertEqual(directory.route("/sites/" + host + "/host-root/")[0], 200)
+        self.assertEqual(directory.route("/browse/" + host + "/Area")[0], 200)
+
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
         self.assertIsNone(historical_key(b"ar.example.com/../bad"))

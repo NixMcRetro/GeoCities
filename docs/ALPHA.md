@@ -96,8 +96,14 @@ workspace. No archive is read or extracted and no presentation file is changed.
 python3 -m geocities_rebuild.international_pilot serve /path/to/completed-workspace --browse --port 8769
 ```
 
-The home page lists original hostnames, then top-level directory groups and
-HTML URL keys. These groups are not yet a verified neighbourhood/site taxonomy.
+The home page lists original hostnames and inferred candidate site groups.
+Host-level pages are separate; four-digit address directories in the first
+or second directory level beneath a top-level name are grouped as candidate
+neighbourhood addresses, with area/subarea headings. Other top-level
+directories are account/directory candidates. These are path-shape heuristics,
+not verified memberships or ownership. Every HTML URL key belongs to exactly
+one candidate group per host; host boundaries and case are preserved.
+Original top-level groups remain accessible for comparison.
 The `/history/<host>/<path>` entry alias resolves exact member path bytes
 (case-sensitive), including encoded query-bearing filenames. Exact directory
 index candidates may also be offered. Multiple occurrences, even with identical

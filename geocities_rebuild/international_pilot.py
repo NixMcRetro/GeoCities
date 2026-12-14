@@ -474,6 +474,7 @@ class ArchiveDirectory:
         self.by_presentation = {}
         self.by_replay = {}
         self.groups = defaultdict(lambda: defaultdict(set))
+        self.site_groups = defaultdict(lambda: defaultdict(set))
         for row in records:
             if "presentation" not in row:
                 continue
@@ -498,6 +499,29 @@ class ArchiveDirectory:
                 stem = path.partition(b"?")[0]
                 group = stem.split(b"/")[1]
                 self.groups[host][group].add(path)
+                self.site_groups[host][self.site_key(stem)].add(path)
+
+    @staticmethod
+    def site_key(stem):
+        # Conservative path-shape inference, never merge hosts or case.
+        # Numeric addresses in the historical neighbourhood layout are
+        # candidates, not proof of ownership or historical membership.
+        parts = stem.lstrip(b"/").split(b"/")
+        if len(parts) == 1:
+            return ("host-root", b"")
+        if len(parts) >= 3 and re.fullmatch(rb"[0-9]{4}", parts[1]):
+            return ("neighbourhood", b"/".join(parts[:2]))
+        if len(parts) >= 4 and re.fullmatch(rb"[0-9]{4}", parts[2]):
+            return ("neighbourhood", b"/".join(parts[:3]))
+        return ("directory", parts[0])
+
+    @staticmethod
+    def site_link(host, category, prefix):
+        return "/sites/" + host + "/" + category + "/" + quote_from_bytes(prefix, safe="")
+
+    @staticmethod
+    def site_label(category, prefix):
+        return "Host-level pages" if category == "host-root" else prefix.decode("utf-8", "replace")
 
     @staticmethod
     def replay_link(row):
@@ -564,37 +588,68 @@ class ArchiveDirectory:
         items = []
         for host, groups in sorted(self.groups.items()):
             items.append("<li>" + self.link(self.browse_link(host), host) +
-                         f" - {len(groups):,} directory groups</li>")
+                         f" - {len(self.site_groups[host]):,} candidate site groups; "
+                         f"{sum(len(p) for p in groups.values()):,} HTML URL keys</li>")
         return self.document("GeoCities - Historical directory",
-                             "<p>Choose an original hostname. Groups are top-level "
-                             "historical paths, not verified individual websites.</p><ul>" +
+                             "<p>Choose an original hostname. Candidate sites are inferred from "
+                             "historical path shapes, not verified owners or memberships.</p><ul>" +
                              "".join(items) + "</ul>")
 
     def host_page(self, host):
         groups = self.groups.get(host)
         if groups is None:
             return None
-        items = []
+        body = "<p>Candidate sites are inferred, not verified. Original path case is retained.</p>"
+        sites = self.site_groups[host]
+        neighbourhoods = defaultdict(list)
+        for (category, prefix), paths in sorted(sites.items()):
+            if category == "neighbourhood":
+                neighbourhoods[prefix.rsplit(b"/", 1)[0]].append((prefix, paths))
+        def site_item(category, prefix, paths):
+            return ("<li>" + self.link(self.site_link(host, category, prefix),
+                                      self.site_label(category, prefix)) +
+                    f" - {len(paths):,} HTML URL keys</li>")
+        if neighbourhoods:
+            body += "<h2>Numbered neighbourhood address candidates</h2>"
+            for area, entries in sorted(neighbourhoods.items()):
+                body += "<h3>" + escape(area.decode("utf-8", "replace")) + "</h3><ul>"
+                body += "".join(site_item("neighbourhood", prefix, paths) for prefix, paths in entries)
+                body += "</ul>"
+        body += "<h2>Other directory / account candidates and host-level pages</h2><ul>"
+        body += "".join(site_item(category, prefix, paths)
+                        for (category, prefix), paths in sorted(sites.items())
+                        if category != "neighbourhood")
+        body += "</ul><h2>Original top-level directory groups</h2><ul>"
         for group, paths in sorted(groups.items()):
-            items.append("<li>" + self.link(self.browse_link(host, group),
-                                          group.decode("utf-8", "replace")) +
-                         f" - {len(paths):,} HTML URL keys</li>")
-        return self.document(host, "<ul>" + "".join(items) + "</ul>")
+            body += ("<li>" + self.link(self.browse_link(host, group), group.decode("utf-8", "replace")) +
+                     f" - {len(paths):,} HTML URL keys</li>")
+        return self.document(host, body + "</ul>")
+
+    def site_page(self, host, category, prefix):
+        paths = self.site_groups.get(host, {}).get((category, prefix))
+        if paths is None:
+            return None
+        return self.paths_page(host, paths, self.site_label(category, prefix),
+                               "<p>Inferred grouping only; all captured URL keys and variants are retained.</p>")
 
     def group_page(self, host, group):
         paths = self.groups.get(host, {}).get(group)
         if paths is None:
             return None
+        return self.paths_page(host, paths, group.decode("utf-8", "replace"), "")
+
+    def paths_page(self, host, paths, label, intro):
         items = []
         def order(path):
-            return (not bool(re.search(rb"/index\.html?(?:\?|$)", path, re.I)), path)
+            return (not bool(re.search(rb"/index\.html?(?:\?|$)", path, re.I)), path.count(b"/"), path)
         for path in sorted(paths, key=order):
             rows = self.index[host, path]
             items.append("<li>" + self.link(self.history_link(host, path),
                                           historic_url(host, path)) +
                          (f" - {len(rows)} occurrences" if len(rows) > 1 else "") + "</li>")
-        return self.document(host + "/" + group.decode("utf-8", "replace"),
-                             "<ul>" + "".join(items) + "</ul>")
+        return self.document(host + " - " + label,
+                             "<p>" + self.link(self.browse_link(host), "Back to host") + "</p>" +
+                             intro + "<ul>" + "".join(items) + "</ul>")
 
     def lookup(self, host, path):
         rows = self.index.get((host, path), [])
@@ -629,6 +684,10 @@ class ArchiveDirectory:
                 host, sep, group = u.path[len("/browse/"):].partition("/")
                 host = host.lower()
                 body = self.group_page(host, unquote_to_bytes(group)) if sep and group else self.host_page(host)
+            elif u.path.startswith("/sites/"):
+                parts = u.path[len("/sites/"):].split("/", 2)
+                body = (self.site_page(parts[0].lower(), parts[1], unquote_to_bytes(parts[2]))
+                        if len(parts) == 3 and "/" not in parts[2] else None)
             elif u.path.startswith("/history/"):
                 host, sep, rest = u.path[len("/history/"):].partition("/")
                 if not sep:
