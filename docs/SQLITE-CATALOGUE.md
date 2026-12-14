@@ -128,3 +128,18 @@ or decoder limits removed. Close the test's read-only SQLite connection
 explicitly to address the observed resource warning.
 
 New workflows must be validated in CI; no speedup is claimed until measured.
+
+### Selective CI validation
+
+All four workflows passed on 6a30c1e11de49b94b120c9d1b63d0b8a2543cd30:
+
+- Catalogue fast [49272076230](https://github.com/NixMcRetro/GeoCities/actions/runs/49272076230): 30 s elapsed, four tests in 0.031 s.
+- Reconstruction fast [49272076170](https://github.com/NixMcRetro/GeoCities/actions/runs/49272076170): 40 s elapsed, 12 tests in 13.216 s.
+- Catalogue scale [49272076361](https://github.com/NixMcRetro/GeoCities/actions/runs/49272076361): 50 s elapsed; identical synthetic manifest and database size; total catalogue verification 18.4331 s.
+- Full compatibility [49272076332](https://github.com/NixMcRetro/GeoCities/actions/runs/49272076332): 280 s elapsed; 357 tests in 248.398 s, 355 passed, two skipped. No ResourceWarning observed in retrieved logs.
+
+The targeted workflow elapsed time was 83.6% lower than the preceding
+183-second full run. These are different hosted runs, not controlled
+hardware timings. Initial simultaneous validation of all four workflows
+was intentional; routine allowlisted changes have narrower path triggers.
+No full coverage removed. Native query parity remains the next gate.
