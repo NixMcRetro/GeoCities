@@ -1,107 +1,94 @@
-# GeoCities Reconstruction
+# 🌐 GeoCities Reconstruction
 
-Modern, preservation-first reconstruction tooling for the Archive Team
-GeoCities collections. This is a work in progress, not yet a production
-restoration pipeline.
+**Rebuilding a little corner of the old web, one preserved file at a time.**
 
-> **Restart here (13th December 2026):** Read the [current technical handover](docs/HANDOVER.md), then the
-> [architecture and research checkpoint](docs/ARCHITECTURE.md),
-> [roadmap](docs/ROADMAP.md), and [agent safety rules](AGENTS.md).
-> The [November handover](docs/HANDOVER-2026-11-23.md) is historical;
-> confirm current hardware availability before any machine-level work.
+A modern, preservation-first reconstruction toolkit for the Archive Team
+GeoCities collections, bringing the 2022 preservation work forward to current
+operating systems.
 
-This repository descends from
-[Dragan Espenschied's original work](https://github.com/despens/Geocities),
-through `kyledrake/Geocities`. The original tools were developed for Ubuntu
-12.04 and released under AGPL-3.0-or-later. The historic project licence is
-retained in `LICENSE` and `agpl3.txt`.
+## Current Status - Alpha
 
-The earlier NixMcRetro reconstruction scripts and history live on
-[`2022-archived`](../../tree/2022-archived). Do not run the old
-scripts against originals without separate review: some delete, move or
-rewrite archive files.
+On 14th December 2026, a bounded real TAR.GZ pilot successfully reconstructed
+archived HTML and assets for private HTTP browsing on an Ubuntu server,
+including international GeoCities hosts. This is an operator-reported functional
+milestone, not a full restoration or production release. Visual fidelity,
+missing-resource recovery, cross-archive integration, and Apache deployment
+remain open.
 
-## Current status
+- [Current technical handover](docs/HANDOVER.md)
+- [Alpha scope and pilot instructions](docs/ALPHA.md)
+- [Architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), and
+  [agent instructions](AGENTS.md)
+- [Historical 2022 implementation](../../tree/2022-archived)
 
-**Phase 5E - synthetic-only:** the development branch now includes bounded source and decoder trials, exact URL/capture chronology, explicit cohort and source provenance, parent-pinned canonical manifest, four candidate storage backends, and a test-only publication/recovery marker. See [Phase 5](docs/PHASE-5.md), [current handover](docs/HANDOVER.md), [decoder gate](docs/7Z-DECODER-GATE.md), and [kernel containment](docs/KERNEL-CONTAINMENT.md) for measured results and unresolved gates. These are not production ingestion, immutable storage, or historical replay; no backend/decoder selected. Live kernel/scratch/snapshot and physical durability remain open.
+## What Are We Rebuilding?
 
+- Preserve original archive data, filename bytes, case, metadata, and distinct
+  occurrences.
+- Resolve historical URLs without collapsing regional hosts or silently
+  discarding conflicting variants.
+- Support resumable, verifiable reconstruction and private local browsing.
+- Replace obsolete platform dependencies and retain useful earlier preservation
+  work with reproducible tests.
 
-The original `develop-ubuntu-2604` CLI remains a **read-only pilot**:
-- source preflight checks and a deliberately small test fixture;
-- SHA-256 inventory, timestamps and original filename-byte recording;
-- reporting of case-insensitive filename collisions;
-- symlink recording without following directory symlinks;
-- refusal to overwrite manifests or write them inside the source;
-- compatibility tests for Ubuntu 26.04.
+The alpha includes a read-only inventory CLI, bounded TAR reconstruction pilot,
+synthetic demonstrations, and research prototypes for storage, URL resolution,
+and archive decoding. Experimental Phase 5E components are not production
+features; the specialist diagnostic campaign remains suspended. Stage D and
+Phase 5F are not authorised by this milestone. No final backend or decoder has
+been selected.
 
-**Not implemented:** extracting real 7z/tar collections, full-scale
-reconstruction, database migrations, archive serving or resumable batches.
+## Platform
 
-## Platforms
+The sole supported target is Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu
+26.04 container CI. The TAR pilot uses Python 3.12+ standard-library tooling.
+macOS may be used for remote administration, not as a supported reconstruction
+server. PostgreSQL is not currently required.
 
-Sole target: Ubuntu Server 26.04.1 LTS on a case-sensitive Linux filesystem.
-CI targets Ubuntu 26.04 only. The pilot uses only the Python 3.12+
-standard library and does not require PostgreSQL yet.
+Keep source collections immutable. Use a separate working directory on a
+case-sensitive filesystem, verify available storage, and serve privately.
+Apache is preferred for future deployment; the alpha preview uses a temporary
+loopback HTTP server. Do not expose it publicly.
 
-The intended deployment is a private local server, with Apache preferred.
-SQLite metadata and content-addressed storage now have synthetic-only
-prototypes; production URL resolution and final backend selection remain open. Preserve exact filename
-bytes and case; apply historical URL aliases only in the resolution layer.
-Keep original collections immutable and confirm storage capacity before any
-full archive run.
+## Try the Synthetic Demonstration
 
-## Try the non-destructive pilot
+From the repository root:
 
-From the repository root on Ubuntu (Python 3.12 or newer):
+```sh
+python3 -m geocities_rebuild.demo /tmp/geocities-demo
+python3 -m unittest discover -s tests -v
+```
+
+The demo generates fictional data and refuses an existing output directory.
+See [alpha instructions](docs/ALPHA.md) for the bounded real-data pilot.
+The original read-only inventory CLI is also available:
 
 ```sh
 python3 scripts/create_fixture.py /tmp/geocities-fixture
 python3 -m geocities_rebuild preflight --source /tmp/geocities-fixture
 python3 -m geocities_rebuild scan --source /tmp/geocities-fixture --output /tmp/geocities-test.manifest.json
-python3 -m unittest discover -s tests -v
 ```
 
-The fixture generator refuses to reuse an existing directory. The scan reads
-and hashes files but never changes the source. The manifest is created only
-if the requested output does not already exist. Remove the temporary fixture
-and manifest manually when finished.
+## The Digital Time Capsules
 
-For local paths, copy `config.example.toml` to `config.local.toml` and edit
-it. The local config is excluded from Git.
+The intended source collections include the Archive Team GeoCities Snapshot,
+Chronomex, JCN Grab, Latecomer, and Santiago Grab. Source completeness and
+published fixity must be verified independently. Never upload archive content,
+private inventories, or credentials to this repository.
 
-```sh
-python3 -m geocities_rebuild --config config.local.toml preflight
-python3 -m geocities_rebuild --config config.local.toml scan --output /tmp/my-test.manifest.json
-```
+## A Little History
 
-The default scan limit is 10,000 entries and is deliberately unsuitable for
-the full GeoCities collection. The preflight does not yet establish the disk
-capacity needed for complete reconstruction.
+This repository descends from [Dragan Espenschied's original work](https://github.com/despens/Geocities),
+through `kyledrake/Geocities`, and the contributions to One Terabyte of Kilobyte
+Age. Nix McRetro's 2022 reconstruction pipeline expanded that work across
+multiple Archive Team collections. Historical scripts and their history remain
+in the [2022-archived branch](../../tree/2022-archived). Do not execute unreviewed
+legacy scripts against originals.
 
-## Synthetic Phase 3 comparison
+## Preservation and Licensing
 
-See [Phase 3 policy and benchmark results](docs/PHASE-3.md). The two prototype
-stores compare identical deterministic data, never an original archive:
+AGPL-3.0-or-later; see [LICENSE](LICENSE) and [agpl3.txt](agpl3.txt). Preserve
+original contributor attribution. Archive content may have different rights
+and is not part of this repository.
 
-```sh
-python3 -m geocities_rebuild.storage_benchmark
-```
-
-The generator is capped at 10,000 occurrences and 64 MiB aggregate payloads.
-It uses disposable temporary workspaces only. Do not extrapolate CI timings
-or storage ratios to the real collection or N100.
-
-## Phase 4 - source-first reconstruction
-
-See [Phase 4](docs/PHASE-4.md) for the synthetic-only source discovery and per-volume fixity pilot. Original collections are authoritative subject to verification; Rebuild v5 is historical comparison only. No real-data execution or backend selection is authorised.
-
-## Roadmap and review
-
-See [docs/ROADMAP.md](docs/ROADMAP.md). Develop on a separate branch and
-review before merging into `main`. Historical branches remain unchanged.
-
-## Licence and attribution
-
-AGPL-3.0-or-later. Preserve original author and contributor attribution when
-carrying forward historical scripts. Archive content may have different rights
-and is **not** part of this Git repository.
+**The old web deserves a second life. 💾**

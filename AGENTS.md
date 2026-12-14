@@ -7,8 +7,8 @@ These instructions apply to all contributors and coding agents. Consult
 ## Scope and environment
 
 - Sole target: **Ubuntu Server 26.04.1 LTS** (x86-64), with Ubuntu 26.04 container CI. No Ubuntu 24.04 compatibility requirement.
-- Project phase: early, **non-destructive, synthetic-fixture-only modernisation**.
-- A dedicated N100 is intended for this project; actual host allocation, OS, capacity and availability remain unverified. Do not access or modify it without approval.
+- Project phase: **alpha, preservation-first reconstruction**. A bounded operator-approved real TAR pilot has succeeded; CI and research remain synthetic-only. No unrestricted real-data processing or production deployment.
+- The intended N100 has served a bounded private pilot. Confirm current host allocation, OS, capacity and availability before further work. Do not access or modify it without approval.
 - Treat all external/archive disks as protected; never assume free capacity or backup availability.
 - Deployment is private/local-only; Apache preferred. Storage backend and resolver design remain benchmark-dependent.
 - Prefer working in this repo and GitHub Actions on disposable fixtures; optionally use a Mac-local checkout.
@@ -38,4 +38,4 @@ These instructions apply to all contributors and coding agents. Consult
 ## When starting a session
 
 Read `docs/HANDOVER.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
-Inspect the current repository and draft PR #1. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.
+Inspect the current repository and relevant pull request state. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.

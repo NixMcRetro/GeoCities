@@ -1,5 +1,9 @@
 # Current development handover
 
+## Controlling alpha checkpoint - 14th December 2026
+
+The project now prioritises functional, private GeoCities website reconstruction. A bounded real TAR.GZ pilot succeeded with actual HTML and asset requests, including regional hosts. See [alpha scope and instructions](ALPHA.md). This supersedes earlier synthetic-only operational status for that specifically approved pilot, not the preservation or approval boundaries. Specialist diagnostic work is suspended; existing safeguards and historical evidence remain intact. No Stage D, Phase 5F, production backend selection, public deployment or unrestricted original-data processing. Continue normal engineering tests and private operator-approved reconstruction. Earlier entries below are historical.
+
 13th December 2026. This is the primary public technical restart point; GitHub
 contains the code, decisions, documentation and CI history. Private historical
 evidence, inventories, machine-specific details and any real archive data stay
