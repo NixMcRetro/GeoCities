@@ -159,3 +159,82 @@ class CatalogueQueriesTest(unittest.TestCase):
                     q.missing_scope_page([])
                 with self.assertRaises(ValueError):
                     q.missing_scope_page("Same historical host", scan_limit=1001)
+
+    def test_derived_presentation_rewrite_parity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "input"
+            fixture(root, 6, 3)
+            path = root / "manifest.json"
+            m = json.loads(path.read_text())
+            m["archives"].append({"sha256": "c"*64})
+            keys = [b"/site/index.html", b"/site/logo.gif", b"/site/logo.gif",
+                    b"/site/main.css", b"/site/\xff.html?X", b"/site/page.html"]
+            for i, row in enumerate(m["records"]):
+                row.update(path_hex=keys[i].hex(),
+                           presentation=f"r/{i}/{kind(keys[i])}")
+                if i == 2:
+                    row.update(archive_sha256="c"*64, member_ordinal=1,
+                               sha256="d"*64)
+            for item in m["missing"]:
+                item["source_archive_sha256"] = m["records"][item["source_id"]]["archive_sha256"]
+            path.write_text(json.dumps(m))
+            summary_path = root / "summary.json"
+            summary = json.loads(summary_path.read_text())
+            summary["archive_count"] = 2
+            summary_path.write_text(json.dumps(summary))
+            out = base / "db"
+            build_catalogue(root, out)
+            directory = ArchiveDirectory(m["records"], m["missing"])
+            html = (
+                '<html><head><link href="../3/style.css">'
+                '<style>p {background:url(../2/asset.gif)}</style></head>'
+                '<body><a href="../4/page.html#part">raw query</a>'
+                '<img src="../2/asset.gif" onerror="bad()">'
+                '<img src="../1/asset.gif"><img src="../2/asset.gif">'
+                '<a href="../../missing.html#m1">missing</a>'
+                '<a href="../../not-captured">not captured</a>'
+                '<a href="#local">local</a>'
+                '<a href="https://live.example/">external</a>'
+                '<a href="//live.example/">network path</a>'
+                '<a href="../1/asset.gif?live=1">query</a>'
+                '<a href="../1/wrong.gif">wrong kind</a>'
+                '<a href="../01/asset.gif">leading zero</a>'
+                '<a href="../999/asset.gif">unknown</a></body></html>'
+            )
+            css = ('@import "../3/style.css";'
+                   'p{background:url(../2/asset.gif)}'
+                   'q{background:url(https://live.example/a)}')
+            with CatalogueQueries(out) as q:
+                for oid, text in ((0, html), (3, css), (5, "")):
+                    self.assertEqual(q.rewrite_presentation(oid, text),
+                                     directory.rewrite_presentation(m["records"][oid], text))
+                rewritten = q.rewrite_presentation(0, html)
+                for i in (1, 2, 3, 4):
+                    self.assertIn(directory.replay_link(m["records"][i]), rewritten)
+                self.assertIn("%FF.html%3FX#part", rewritten)
+                self.assertIn('/missing/1#m1', rewritten)
+                self.assertIn('href="#local"', rewritten)
+                self.assertNotIn("live.example", rewritten)
+                self.assertNotIn("onerror=", rewritten)
+                self.assertEqual(rewritten.count('href="/not-captured"'), 7)
+                for row in m["records"]:
+                    self.assertEqual(q.presentation_row("/" + row["presentation"]), row)
+                for bad in ("/r/01/asset.gif", "/r/1/wrong.gif",
+                            "/r/1/asset.gif?x", "/r/999/asset.gif",
+                            "/r/9223372036854775808/asset.gif"):
+                    self.assertIsNone(q.presentation_row(bad))
+                with self.assertRaises(ValueError):
+                    q.rewrite_presentation(1, html)
+                with self.assertRaises(ValueError):
+                    q.rewrite_presentation(99, html)
+                with patch("geocities_rebuild.catalogue_queries.MAX_REWRITE_BYTES", 3):
+                    with self.assertRaises(ValueError):
+                        q.rewrite_presentation(0, "éé")
+                with patch("geocities_rebuild.catalogue_queries.MAX_REWRITE_LOOKUPS", 1):
+                    with self.assertRaises(CandidateLimit):
+                        q.rewrite_presentation(0, html)
+                    self.assertEqual(q.rewrite_presentation(
+                        0, '<img src="../2/asset.gif"><img src="../2/asset.gif">'),
+                        directory.rewrite_presentation(m["records"][0],
+                        '<img src="../2/asset.gif"><img src="../2/asset.gif">'))

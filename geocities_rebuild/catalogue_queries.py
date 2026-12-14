@@ -10,12 +10,15 @@ import sqlite3
 import re
 from urllib.parse import urlsplit
 
-from .international_pilot import ArchiveDirectory, reference_candidates
+from .international_pilot import (ArchiveDirectory, MAX_TEXT, historical_key, kind,
+                                  reference_candidates)
 from .catalogue import pin, natural
 
 MAX_CANDIDATES = 10000
 MAX_PAGE = 100
 MAX_SCOPE_SCAN = 1000
+MAX_REWRITE_LOOKUPS = 10000
+MAX_REWRITE_BYTES = 4 * MAX_TEXT
 SCOPES = frozenset(("Same historical host", "Other indexed host",
                     "Host outside current reconstruction",
                     "Non-HTTP or unclassified target"))
@@ -51,6 +54,36 @@ def bounded_page(after, limit):
         raise ValueError("Invalid continuation ID")
     if type(limit) is not int or not 1 <= limit <= MAX_PAGE:
         raise ValueError("Invalid page size")
+
+
+
+class PresentationIndex:
+    """Request-local lookup for the existing derived-presentation rewriter."""
+
+    def __init__(self, catalogue):
+        self.catalogue = catalogue
+        self.lookups = 0
+        self.cache = {}
+
+    def get(self, path, default=None):
+        if path not in self.cache:
+            self.lookups += 1
+            if self.lookups > MAX_REWRITE_LOOKUPS:
+                raise CandidateLimit("Presentation lookup budget exceeded")
+            self.cache[path] = self.catalogue.presentation_row(path)
+        row = self.cache[path]
+        return row if row is not None else default
+
+
+class PresentationReplay:
+    """Use the existing rewriter verbatim, with no filesystem mapping."""
+
+    replay_link = staticmethod(ArchiveDirectory.replay_link)
+    missing_link = staticmethod(ArchiveDirectory.missing_link)
+    rewrite_presentation = ArchiveDirectory.rewrite_presentation
+
+    def __init__(self, catalogue):
+        self.by_presentation = PresentationIndex(catalogue)
 
 
 class CatalogueQueries:
@@ -166,6 +199,52 @@ class CatalogueQueries:
             return None
         value = json.loads(row[0])
         return value if ArchiveDirectory.replay_link(value) == request else None
+
+
+    @staticmethod
+    def _presentation_identity(row):
+        if row is None:
+            return None
+        path = bytes.fromhex(row["path_hex"])
+        host = row["host"]
+        if (historical_key(host.encode("ascii") + path) != (host, path) or
+                row["presentation"] != f'r/{natural(row["id"])}/{kind(path)}'):
+            raise ValueError("Invalid catalogue presentation identity")
+        pin(row["archive_sha256"])
+        natural(row["member_ordinal"])
+        return "/" + row["presentation"]
+
+    def presentation_row(self, path):
+        """Accept only the exact derived presentation name for an indexed ID."""
+        if not isinstance(path, str):
+            raise ValueError("Expected presentation path")
+        match = re.fullmatch(r"/r/(0|[1-9][0-9]{0,18})/[^/]+", path)
+        if not match:
+            return None
+        oid = int(match[1])
+        if oid >= 2**63:
+            return None
+        row = self.occurrence(oid)
+        return row if self._presentation_identity(row) == path else None
+
+    def rewrite_presentation(self, oid, text):
+        """Rewrite caller-supplied derived HTML/CSS only; no reads or serving.
+
+        The shared legacy rewriter preserves the prior occurrence choices
+        and local missing-reference routes. The request-local lookup cache
+        is bounded by distinct candidate paths. This is not a new resolver,
+        sanitizer, or streaming output limit.
+        """
+        natural(oid)
+        if not isinstance(text, str):
+            raise ValueError("Expected derived presentation text")
+        if len(text) > MAX_REWRITE_BYTES or len(text.encode("utf-8")) > MAX_REWRITE_BYTES:
+            raise ValueError("Derived presentation exceeds input budget")
+        row = self.occurrence(oid)
+        if (self._presentation_identity(row) is None or
+                not row["presentation"].endswith(("/page.html", "/style.css"))):
+            raise ValueError("Unknown or non-text presentation")
+        return PresentationReplay(self).rewrite_presentation(row, text)
 
     def missing_scope_page(self, scope, *, after=0, limit=50,
                            scan_limit=MAX_SCOPE_SCAN):
