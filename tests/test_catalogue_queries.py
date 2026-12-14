@@ -2147,3 +2147,58 @@ print(json.dumps(result, sort_keys=True), flush=True)
                 cq.publish_sealed_stage(stage,base/"published",**publication)
                 self.assertEqual(scan.call_count,2)
 
+    def test_large_probe_union_bounded_work_and_global_pagination(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            # 160 exact plus folded probes exceed the previous 256 cap.
+            # Repeated targets and mixed case exercise duplicate postings.
+            names=[f"image-{i:03d}.gif" for i in range(160)]
+            old=[("index.html",("".join(f'<img src="{n}"><img src="{n.upper()}">' for n in names)
+                +'<img src="still-missing.gif"><a href="#local">local</a>').encode())]
+            new=[(n, f"fixture {i}".encode()) for i,n in enumerate(names)]
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[old,new])
+            with cq.SelectivePlan(cat1,cat2,dep,**opts) as plan:
+                self.assertEqual(len(plan.probes),320)
+                calls=[]
+                plan.dependencies.db.set_trace_callback(
+                    lambda sql: calls.append(sql) if "SELECT ref_id FROM probes" in sql else None)
+                ids=[];cursor=0
+                while cursor is not None:
+                    page=plan.impact_page(after=cursor,limit=7)
+                    ids.extend(row["id"] for row in page["rows"])
+                    self.assertTrue(all(row["changed"] for row in page["rows"]))
+                    cursor=page["next_after"]
+                self.assertEqual(ids,list(range(1,321)))
+                self.assertEqual(len(calls),320)
+                self.assertEqual(plan.impact_page(after=999,limit=1)["rows"],[])
+                self.assertEqual(len(calls),320)
+                projected=list(plan.retained_projection())
+                self.assertEqual(sum(row["impacted"] for row in projected),320)
+                self.assertEqual(len(calls),320)
+            with patch.object(cq,"MAX_PLAN_POSTINGS",1):
+                with cq.SelectivePlan(cat1,cat2,dep,**opts) as plan:
+                    with self.assertRaisesRegex(cq.CandidateLimit,"posting work"):
+                        plan.impact_page(limit=1)
+                    self.assertIsNone(plan._impact_ids)
+            # Candidate-only adapter uses the same plan-local union.
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            source=base/"sources"/"b.tar.gz"
+            packet=base/"packet"; candidate=base/"candidate"
+            receipt=cq.extract_appended_archive_batch([(source,file_digest(source))],cat1,packet,**binding)
+            pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+            cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+            with cq.CandidateSelectivePlan(cat1,candidate,dep,
+                old_manifest_sha256=opts["old_manifest_sha256"],
+                old_catalogue_sha256=opts["old_catalogue_sha256"],
+                packet_sha256=receipt["packet_sha256"],
+                candidate_sha256=cand["database_sha256"],
+                dependency_sha256=opts["dependency_sha256"]) as plan:
+                self.assertEqual([row["id"] for row in plan.impact_page(after=310,limit=20)["rows"]],
+                                 list(range(311,321)))
+                self.assertIsNone(plan.impact_page(after=310,limit=20)["next_after"])
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
+            self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
+

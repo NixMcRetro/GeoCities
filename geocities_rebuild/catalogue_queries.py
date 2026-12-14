@@ -754,7 +754,8 @@ class DependencyQueries:
 
 MAX_APPEND_MEMBERS = 100000
 MAX_APPEND_RAW_BYTES = 128 * 1024**2
-MAX_PLAN_PROBES = 256
+MAX_PLAN_PROBES = 2 * MAX_IMPACT_KEYS
+MAX_PLAN_POSTINGS = 2_000_000
 
 
 def verified_append_keys(old, expanded):
@@ -870,6 +871,7 @@ class SelectivePlan:
                 (sorted(keys.exact),sorted(keys.folded))) for host,path in group)
             if len(self.probes) > MAX_PLAN_PROBES:
                 raise CandidateLimit("Multi-key plan probe budget exceeded")
+            self._impact_ids = None
         except BaseException:
             self.stack.close()
             raise
@@ -880,21 +882,43 @@ class SelectivePlan:
     def __exit__(self,*exc):
         self.stack.close()
 
-    def impact_page(self, *, after=0, limit=50):
-        """Merge bounded posting prefixes into a deduplicated global ID page.
+    def _prepare_impact_ids(self):
+        """Scan each posting once, using a bounded bitmap of reference IDs.
 
-        At most (limit+1) IDs per probe. A global continuation is safe since
-        each posting contributes its first limit+1 IDs beyond the same cursor.
+        The complete union belongs only to this pinned plan. No disk writes,
+        unbounded posting lists, per-page rescans or reusable external cache.
+        An exhausted work budget never exposes a partial union.
         """
+        from array import array
+        seen = bytearray(MAX_DEPENDENCY_REFERENCES + 1)
+        postings = 0
+        for mode,host,path in self.probes:
+            for (ref_id,) in self.dependencies.db.execute(
+                    "SELECT ref_id FROM probes WHERE mode=? AND host=? AND path=? "
+                    "ORDER BY ref_id",(mode,host,path)):
+                postings += 1
+                if postings > MAX_PLAN_POSTINGS:
+                    raise CandidateLimit("Multi-key plan posting work budget exceeded")
+                if type(ref_id) is not int or not 1 <= ref_id <= MAX_DEPENDENCY_REFERENCES:
+                    raise ValueError("Reference ID outside bounded dependency index")
+                seen[ref_id] = 1
+        self._impact_ids = array("I",(i for i, present in enumerate(seen) if present))
+
+    def impact_page(self, *, after=0, limit=50):
+        """Page globally ordered unique IDs from a bounded, plan-local union.
+
+        First access scans all matching postings subject to the total work
+        budget. Subsequent pages only seek the compact ID array and recompute
+        the outcomes for the requested page.
+        """
+        from bisect import bisect_right
         bounded_page(after,limit)
         if after < 0:
             raise ValueError("Invalid impact cursor")
-        ids = set()
-        for mode,host,path in self.probes:
-            ids.update(r[0] for r in self.dependencies.db.execute(
-                "SELECT ref_id FROM probes WHERE mode=? AND host=? AND path=? "
-                "AND ref_id>? ORDER BY ref_id LIMIT ?",(mode,host,path,after,limit+1)))
-        ordered = sorted(ids)
+        if self._impact_ids is None:
+            self._prepare_impact_ids()
+        start = bisect_right(self._impact_ids,after)
+        ordered = self._impact_ids[start:start+limit+1]
         rows = []
         for ref_id in ordered[:limit]:
             raw = self.dependencies.db.execute("SELECT raw FROM refs WHERE id=?",(ref_id,)).fetchone()
@@ -2551,6 +2575,7 @@ class CandidateSelectivePlan(SelectivePlan):
                 (sorted(keys.exact),sorted(keys.folded))) for host,path in group)
             if len(self.probes)>MAX_PLAN_PROBES:
                 raise CandidateLimit("Multi-key plan probe budget exceeded")
+            self._impact_ids = None
         except BaseException:
             self.stack.close()
             raise
