@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from geocities_rebuild.catalogue import (build_catalogue, benchmark, Stream,
                                         open_catalogue, file_digest, resumable_stage,
-                                        stage_checkpoint)
+                                        stage_checkpoint, verify_completed_stage, publish_stage)
 from geocities_rebuild.catalogue_queries import CatalogueQueries
 
 
@@ -261,3 +261,60 @@ catalogue.resumable_stage(root, out, expected_manifest_sha256=mp,
             self.assertEqual(file_digest(manifest), pins["expected_manifest_sha256"])
             self.assertEqual(file_digest(summary), pins["expected_summary_sha256"])
 
+
+    def test_stage_independent_verification_and_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, stage, out = base/"input", base/"stage", base/"published"
+            fixture(root, 7, 13)
+            pins = dict(expected_manifest_sha256=file_digest(root/"manifest.json"),
+                        expected_summary_sha256=file_digest(root/"summary.json"))
+            resumable_stage(root, stage, batch_rows=3, **pins)
+            before = file_digest(stage/"stage.sqlite3")
+            verified = verify_completed_stage(root, stage, **pins)
+            self.assertEqual(verified["stage_sha256"], before)
+            self.assertEqual(file_digest(stage/"stage.sqlite3"), before)
+            report = publish_stage(root, stage, out, **pins)
+            self.assertEqual(report["source_stage_sha256"], before)
+            self.assertEqual(file_digest(stage/"stage.sqlite3"), before)
+            self.assertEqual(json.loads((out/"complete.json").read_text()), report)
+            with CatalogueQueries(out, expected_manifest_sha256=pins["expected_manifest_sha256"],
+                                  expected_database_sha256=report["database_sha256"]) as q:
+                self.assertEqual(q.occurrence(0)["id"], 0)
+                self.assertEqual(q.db.execute("SELECT COUNT(*) FROM missing").fetchone(), (13,))
+                self.assertIsNone(q.db.execute("SELECT name FROM sqlite_schema WHERE "
+                                               "name='ingestion_checkpoint'").fetchone())
+            self.assertTrue(all(r["indexed_search"] for r in benchmark(out)["queries"].values()))
+            with self.assertRaises(FileExistsError):
+                publish_stage(root, stage, out, **pins)
+            self.assertEqual(file_digest(out/"catalogue.sqlite3"), report["database_sha256"])
+            for label, sql in (
+                ("prefix", "UPDATE occurrences SET size=2 WHERE id=0"),
+                ("incomplete", "UPDATE ingestion_checkpoint SET raw=json_set(raw,'$.complete',json('false'))"),
+                ("counter", "UPDATE ingestion_checkpoint SET raw=json_set(raw,'$.processed',999)"),
+                ("extra", "INSERT INTO metadata VALUES('extra','null')"),
+            ):
+                bad = base/label
+                shutil.copytree(stage, bad)
+                with closing(sqlite3.connect(bad/"stage.sqlite3")) as db, db:
+                    db.execute(sql)
+                bad_before = file_digest(bad/"stage.sqlite3")
+                with self.assertRaises(ValueError):
+                    verify_completed_stage(root, bad, **pins)
+                with self.assertRaises(ValueError):
+                    publish_stage(root, bad, base/(label+"-output"), **pins)
+                self.assertFalse((base/(label+"-output")).exists())
+                self.assertEqual(file_digest(bad/"stage.sqlite3"), bad_before)
+            failed = base/"failed"
+            with patch("geocities_rebuild.catalogue.os.link", side_effect=OSError("fixture failure")):
+                with self.assertRaises(OSError):
+                    publish_stage(root, stage, failed, **pins)
+            self.assertTrue((failed/"catalogue.sqlite3").exists())
+            self.assertFalse((failed/"complete.json").exists())
+            with self.assertRaises(ValueError):
+                CatalogueQueries(failed)
+            with self.assertRaises(FileExistsError):
+                publish_stage(root, stage, failed, **pins)
+            self.assertEqual(file_digest(stage/"stage.sqlite3"), before)
+            self.assertEqual(file_digest(root/"manifest.json"), pins["expected_manifest_sha256"])
+            self.assertEqual(file_digest(root/"summary.json"), pins["expected_summary_sha256"])

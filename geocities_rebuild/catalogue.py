@@ -686,6 +686,185 @@ def resumable_stage(root, output, *, expected_manifest_sha256,
                 previously_committed=committed, complete=True)
 
 
+
+def stage_source_job(root, expected_manifest_sha256, expected_summary_sha256):
+    """Read-only pinned source identity for independent verification."""
+    root = Path(root).resolve()
+    manifest, summary = root/"manifest.json", root/"summary.json"
+    size = manifest.stat().st_size
+    if size > MAX_MANIFEST or summary.stat().st_size > MAX_VALUE:
+        raise ValueError("Stage source exceeds input budget")
+    mp, sp = pin(expected_manifest_sha256), pin(expected_summary_sha256)
+    if file_digest(manifest) != mp or file_digest(summary) != sp:
+        raise ValueError("Stage source pin mismatch")
+    data = json.loads(summary.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
+    counts = {section: natural(data[key]) for section, key in SUMMARY_KEYS.items()}
+    if any(counts[s] > MAX_ROWS[s] for s in TABLES):
+        raise ValueError("Stage source row budget exceeded")
+    return dict(protocol=STAGE_PROTOCOL, manifest_sha256=mp,
+                manifest_bytes=size, summary_sha256=sp, counts=counts)
+
+
+def reject_stage_sidecars(database):
+    for suffix in ("-journal", "-wal", "-shm"):
+        path = database.with_name(database.name + suffix)
+        if path.exists() or path.is_symlink():
+            raise ValueError("Stage requires clean recovery before verification")
+
+
+def check_source_projection(db, root, job):
+    """Independent full readback, not the ingestion checkpoint's own assertion."""
+    marker = dict(source_manifest_sha256=job["manifest_sha256"],
+                  source_manifest_bytes=job["manifest_bytes"], counts=job["counts"])
+    verify_legacy_rows(db, root/"manifest.json", marker, job["manifest_sha256"])
+    if db.execute("SELECT raw FROM metadata WHERE key='payload_layout'").fetchone() != ('"sha256-v1"',):
+        raise ValueError("Unsupported payload layout")
+    if db.execute("""SELECT 1 FROM missing m JOIN occurrences o ON o.id=m.source
+                     WHERE o.archive<>m.archive OR o.host IS NULL LIMIT 1""").fetchone():
+        raise ValueError("Missing reference source identity mismatch")
+    if db.execute("""SELECT 1 FROM affine a JOIN occurrences s ON s.id=a.source
+                     JOIN occurrences t ON t.id=a.target
+                     WHERE s.host IS NULL OR t.host IS NULL LIMIT 1""").fetchone():
+        raise ValueError("Invalid affine occurrence identity")
+    if file_digest(root/"summary.json") != job["summary_sha256"]:
+        raise ValueError("Stage summary changed during verification")
+
+
+def verified_stage_connection(root, stage, job):
+    """Hold verified read snapshot; caller closes connection."""
+    database = stage/"stage.sqlite3"
+    if (database.is_symlink() or not database.is_file() or
+            not 0 < database.stat().st_size <= MAX_DATABASE):
+        raise ValueError("Invalid stage database")
+    for name in ("complete.json", "catalogue.sqlite3"):
+        if (stage/name).exists() or (stage/name).is_symlink():
+            raise ValueError("Not an isolated stage")
+    reject_stage_sidecars(database)
+    db = sqlite3.connect(database.as_uri()+"?mode=ro", uri=True)
+    try:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        with closing(sqlite3.connect(":memory:")) as reference:
+            reference.executescript(SCHEMA + INDEXES + STAGE_SCHEMA)
+            if schema_rows(db) != schema_rows(reference):
+                raise ValueError("Unexpected stage schema")
+        if (db.execute("PRAGMA application_id").fetchone() != (STAGE_APPLICATION_ID,) or
+                db.execute("PRAGMA user_version").fetchone() != (STAGE_PROTOCOL,)):
+            raise ValueError("Unexpected stage header")
+        state = stage_checkpoint(db)
+        if (not isinstance(state, dict) or set(state) != {"job","processed","complete"} or
+                state["job"] != job or state["complete"] is not True):
+            raise ValueError("Stage checkpoint incomplete or wrong source")
+        processed = natural(state["processed"])
+        check_source_projection(db, root, job)
+        if processed != sum(job["counts"].values()) + db.execute(
+                "SELECT COUNT(*) FROM metadata").fetchone()[0]:
+            raise ValueError("Completed stage checkpoint count mismatch")
+        reject_stage_sidecars(database)
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+
+def verify_completed_stage(root, stage, *, expected_manifest_sha256,
+                           expected_summary_sha256):
+    root, stage = Path(root).resolve(), Path(stage).resolve()
+    job = stage_source_job(root, expected_manifest_sha256, expected_summary_sha256)
+    with closing(verified_stage_connection(root, stage, job)):
+        digest = file_digest(stage/"stage.sqlite3")
+        return dict(result="VERIFIED_STAGE", counts=job["counts"],
+                    stage_sha256=digest, source_manifest_sha256=job["manifest_sha256"],
+                    source_summary_sha256=job["summary_sha256"])
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish_stage(root, stage, output, *, expected_manifest_sha256,
+                  expected_summary_sha256):
+    """Prototype publication into an exclusive new directory; retain stage.
+
+    Trusted quiescent local filesystem only. Publication is marker-last;
+    failed output is retained, never repaired or overwritten automatically.
+    No production deployment, physical quota or power-loss claim.
+    """
+    root, stage, output = map(lambda p: Path(p).resolve(), (root, stage, output))
+    for protected in (root, stage):
+        if output == protected or protected in output.parents or output in protected.parents:
+            raise ValueError("Publication directory must be separate")
+    job = stage_source_job(root, expected_manifest_sha256, expected_summary_sha256)
+    source = stage/"stage.sqlite3"
+    with closing(verified_stage_connection(root, stage, job)):
+        source_size = source.stat().st_size
+        if shutil.disk_usage(output.parent).free < 2*source_size + 512*1024**2:
+            raise ValueError("Insufficient publication scratch budget")
+        stage_digest = file_digest(source)
+        output.mkdir(mode=0o700)
+        database = output/"catalogue.sqlite3"
+        # Snapshot is held and source is trusted/quiescent. Copy closed
+        # rollback-journal database bytes, not its checkpoint sidecars.
+        with source.open("rb") as src, database.open("xb") as dst:
+            shutil.copyfileobj(src, dst, length=1024**2)
+        if (file_digest(database) != stage_digest or
+                file_digest(source) != stage_digest):
+            raise ValueError("Stage copy fixity mismatch")
+        reject_stage_sidecars(source)
+        # Transform only the disposable copy, never the source stage.
+        with closing(sqlite3.connect(database.as_uri()+"?mode=rw", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE ingestion_checkpoint")
+            db.execute(f"PRAGMA application_id={APPLICATION_ID}")
+            db.execute(f"PRAGMA user_version={CATALOGUE_VERSION}")
+            db.commit()
+        # Independently reopen and verify the final published representation.
+        with closing(sqlite3.connect(database.as_uri()+"?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("BEGIN")
+            check_schema(db)
+            if (db.execute("PRAGMA application_id").fetchone() != (APPLICATION_ID,) or
+                    db.execute("PRAGMA user_version").fetchone() != (CATALOGUE_VERSION,)):
+                raise ValueError("Publication header identity mismatch")
+            check_source_projection(db, root, job)
+        reject_stage_sidecars(database)
+        if file_digest(source) != stage_digest:
+            raise ValueError("Stage changed during publication")
+        os.chmod(database, 0o400)
+        with database.open("rb") as f:
+            os.fsync(f.fileno())
+        report = dict(result="PASS", catalogue_version=CATALOGUE_VERSION,
+                      counts=job["counts"], source_manifest_bytes=job["manifest_bytes"],
+                      source_manifest_sha256=job["manifest_sha256"],
+                      source_summary_sha256=job["summary_sha256"],
+                      source_stage_sha256=stage_digest,
+                      row_roundtrip_verified=True, sqlite_integrity_verified=True,
+                      database_bytes=database.stat().st_size,
+                      database_sha256=file_digest(database))
+        # Prepare and sync the full marker before making it visible.
+        # Exclusive hard link prevents replacement, including after failure.
+        prepared = output/"prepared.json"
+        with prepared.open("x", encoding="utf-8") as f:
+            f.write(json.dumps(report, indent=2)+"\n")
+            f.flush()
+            os.fchmod(f.fileno(), 0o400)
+            os.fsync(f.fileno())
+        sync_directory(output)
+        sync_directory(output.parent)
+        os.link(prepared, output/"complete.json")
+        sync_directory(output)
+    return report
+
+
 def benchmark(output, **verification):
     """Read-only lookup diagnostics; sample real keys locally, emit no keys."""
     db = open_catalogue(output, **verification)
