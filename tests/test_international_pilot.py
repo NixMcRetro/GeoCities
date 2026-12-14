@@ -221,23 +221,31 @@ class InternationalPilotTest(unittest.TestCase):
                 occurrence(3, host, b"/Site/page.html?x=a", "a", "4"),
                 occurrence(4, "br.example.com", b"/Site/index.htm", "b", "5"),
                 occurrence(5, host, b"/Site/literal%3F.html", "a", "6")]
+        rows.extend([occurrence(6, host, b"/Site/logo.gif", "a", "7"),
+                     occurrence(7, host, b"/Site/style.css", "a", "8"),
+                     occurrence(8, host, b"/Site/unknown.exe", "a", "9")])
         directory = ArchiveDirectory(rows)
+        self.assertEqual(directory.replay_link(dict(rows[2], id=99, presentation="r/99/page.html")),
+                         directory.replay_link(rows[2]))
+        self.assertIsNone(directory.replay_row(directory.replay_link(rows[2]) + "?extra=1"))
+        with self.assertRaises(ValueError):
+            ArchiveDirectory([rows[0], rows[0]])
         self.assertEqual(directory.route("/history/ar.example.com/Site/page.html?x=A"),
-                         (302, "/r/2/page.html"))
+                         (302, directory.replay_link(rows[2])))
         self.assertEqual(directory.route("/history/ar.example.com/Site/page.html%3Fx%3Da"),
-                         (302, "/r/3/page.html"))
+                         (302, directory.replay_link(rows[3])))
         self.assertEqual(directory.route("/history/ar.example.com/Site/literal%253F.html"),
-                         (302, "/r/5/page.html"))
+                         (302, directory.replay_link(rows[5])))
         self.assertEqual(directory.route("/history/br.example.com/Site/"),
-                         (302, "/r/4/page.html"))
+                         (302, directory.replay_link(rows[4])))
         self.assertEqual(directory.route("/history/ar.example.com/site/index.htm")[0], 404)
         self.assertEqual(directory.route("/history/ar.example.com/Site/page.html?x=B")[0], 404)
         self.assertEqual(directory.route("/history/ar.example.com/../outside")[0], 404)
         self.assertEqual(directory.route("https://example.com/")[0], 400)
         status, body = directory.route("/history/ar.example.com/Site/index.htm")
         self.assertEqual(status, 200)
-        self.assertIn('/r/0/page.html', body)
-        self.assertIn('/r/1/page.html', body)
+        self.assertIn(directory.replay_link(rows[0]), body)
+        self.assertIn(directory.replay_link(rows[1]), body)
         self.assertIn("aaaaaaaaaaaa", body)
         self.assertIn("bbbbbbbbbbbb", body)
         self.assertIn("ar.example.com", directory.route("/")[1])
@@ -253,7 +261,16 @@ class InternationalPilotTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             site = Path(tmp) / "site"
             (site / "r/2").mkdir(parents=True)
-            (site / "r/2/page.html").write_text("<p>fixture</p>")
+            (site / "r/2/page.html").write_text(
+                '<p>fixture</p><img src="../6/asset.gif"><link href="../7/style.css">'
+                '<a href="../3/page.html#part">Next</a><a href="../../missing.html#m1">Missing</a>'
+                '<a href="../1/page.html">Other source</a><a href="#local">Local</a>'
+                '<a href="https://example.com/">External</a>')
+            for i, filename, payload in ((6, "asset.gif", b"GIF89a"),
+                                         (7, "style.css", b'body{background:url("../6/asset.gif")}'),
+                                         (8, "asset.download", b"opaque")):
+                (site / f"r/{i}").mkdir()
+                (site / f"r/{i}/{filename}").write_bytes(payload)
             handler = partial(BrowseHandler, directory=str(site), archive_directory=directory)
             with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                 thread = Thread(target=server.serve_forever, daemon=True)
@@ -264,13 +281,44 @@ class InternationalPilotTest(unittest.TestCase):
                         conn.request("GET", "/history/ar.example.com/Site/page.html?x=A")
                         response = conn.getresponse()
                         self.assertEqual(response.status, 302)
-                        self.assertEqual(response.getheader("Location"), "/r/2/page.html")
+                        self.assertEqual(response.getheader("Location"), directory.replay_link(rows[2]))
                         self.assertIn("script-src 'none'", response.getheader("Content-Security-Policy"))
                         self.assertEqual(response.read(), b"")
+                        conn.request("GET", directory.replay_link(rows[2]))
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertIn("text/html", response.getheader("Content-Type"))
+                        body = response.read().decode()
+                        for i in (1, 3, 6, 7):
+                            self.assertIn(directory.replay_link(rows[i]), body)
+                        self.assertIn(directory.replay_link(rows[3]) + "#part", body)
+                        self.assertIn('/missing.html#m1', body)
+                        self.assertIn('href="#local"', body)
+                        self.assertIn('href="/not-captured"', body)
+                        self.assertNotIn("https://example.com", body)
+                        conn.request("GET", directory.replay_link(rows[6]))
+                        response = conn.getresponse()
+                        self.assertEqual(response.getheader("Content-Type"), "image/gif")
+                        self.assertEqual(response.read(), b"GIF89a")
+                        conn.request("GET", directory.replay_link(rows[7]))
+                        response = conn.getresponse()
+                        self.assertIn(directory.replay_link(rows[6]), response.read().decode())
+                        conn.request("GET", directory.replay_link(rows[8]))
+                        response = conn.getresponse()
+                        self.assertEqual(response.getheader("Content-Disposition"), "attachment")
+                        self.assertEqual(response.read(), b"opaque")
+                        conn.request("HEAD", directory.replay_link(rows[2]))
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.read(), b"")
+                        conn.request("GET", directory.replay_link(rows[2]) + "/bad")
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, 404)
+                        response.read()
                         conn.request("GET", "/r/2/page.html")
                         response = conn.getresponse()
                         self.assertEqual(response.status, 200)
-                        self.assertEqual(response.read(), b"<p>fixture</p>")
+                        self.assertIn(b"../6/asset.gif", response.read())
                         conn.request("HEAD", "/browse/")
                         response = conn.getresponse()
                         self.assertEqual(response.status, 200)

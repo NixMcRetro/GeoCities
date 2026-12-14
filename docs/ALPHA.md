@@ -23,7 +23,7 @@ Substitute actual paths and verified transfer digest. If no independent digest
 is available, omit the flag but do not claim source equivalence. Forward
 localhost:8765 through SSH if administering remotely. Keep the server bound to
 loopback, and use a separate browser profile for untrusted archived content.
-Stop the temporary server with Control-C.
+Use SSH with a remote PTY (`ssh -t`) for interactive forwarding; stop the temporary server with Control-C and check the remote listener if needed.
 
 The pilot stores original regular payload bytes by SHA-256, with a separate
 occurrence manifest and checksums, and generates a derived presentation tree.
@@ -102,9 +102,17 @@ The `/history/<host>/<path>` entry alias resolves exact member path bytes
 (case-sensitive), including encoded query-bearing filenames. Exact directory
 index candidates may also be offered. Multiple occurrences, even with identical
 raw payloads, present an explicit source/member choice because their derived
-links may differ. A unique occurrence redirects to its existing numbered
-presentation URL. The browser still uses numbered internal replay links:
-persistent readable addresses throughout navigation are a later improvement.
+links may differ. A unique occurrence redirects to a persistent source-specific replay URL;
+variant choices use the same URL form:
+`/replay/<full-source-sha256>/<member-ordinal>/<host>/<encoded-member-path>`.
+The source digest and member ordinal distinguish occurrences independently of
+the build-local ID. On request, the server translates already resolved
+presentation references to replay URLs, including HTML, CSS, assets, and
+fragments, without re-extracting archives or changing stored presentation.
+Missing links retain the local report or unavailable route; no live fallback.
+Numbered presentation URLs remain available as a compatibility baseline.
+This is a bounded pilot; only canonical manifest-derived replay paths are
+accepted, and replay is not evidence of capture-time coherence.
 The original index and missing-resource report remain available. The service
 continues to bind only to loopback and serve the derived site with its existing
 restrictive headers.

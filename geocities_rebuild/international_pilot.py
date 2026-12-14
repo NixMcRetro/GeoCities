@@ -471,6 +471,8 @@ class ArchiveDirectory:
         if len(records) > 2 * MAX_ENTRIES:
             raise ValueError("Directory occurrence limit exceeded")
         self.index = defaultdict(list)
+        self.by_presentation = {}
+        self.by_replay = {}
         self.groups = defaultdict(lambda: defaultdict(set))
         for row in records:
             if "presentation" not in row:
@@ -483,11 +485,59 @@ class ArchiveDirectory:
                     row["presentation"] != f"r/{oid}/{kind(path)}" or
                     not re.fullmatch(r"[0-9a-f]{64}", row["archive_sha256"])):
                 raise ValueError("Invalid presentation occurrence in manifest")
+            if type(row["member_ordinal"]) is not int or row["member_ordinal"] < 0:
+                raise ValueError("Invalid source member ordinal")
+            replay = self.replay_link(row)
+            presentation = "/" + row["presentation"]
+            if replay in self.by_replay or presentation in self.by_presentation:
+                raise ValueError("Duplicate presentation identity")
+            self.by_replay[replay] = row
+            self.by_presentation[presentation] = row
             self.index[host, path].append(row)
             if row["presentation"].endswith("/page.html"):
                 stem = path.partition(b"?")[0]
                 group = stem.split(b"/")[1]
                 self.groups[host][group].add(path)
+
+    @staticmethod
+    def replay_link(row):
+        # Full source digest and source-local ordinal survive reordered builds.
+        return ("/replay/" + row["archive_sha256"] + "/" +
+                str(row["member_ordinal"]) + "/" + row["host"] +
+                quote_from_bytes(bytes.fromhex(row["path_hex"]), safe="/"))
+
+    def replay_row(self, request):
+        # Only manifest-derived canonical paths are accepted; never translate
+        # an arbitrary historical pathname into a filesystem path.
+        return self.by_replay.get(urlsplit(request).path) if not urlsplit(request).query else None
+
+    def rewrite_presentation(self, row, text):
+        # Work from the existing derived presentation, not original HTML or
+        # a second URL resolver. Preserve the previously chosen occurrences.
+        base = "/" + row["presentation"]
+        def rewrite(ref, role):
+            if ref.startswith("#"):
+                return ref
+            try:
+                u = urlsplit(urljoin(base, ref))
+                if u.scheme or u.netloc or u.query:
+                    return "/not-captured"
+                target = self.by_presentation.get(u.path)
+                if target is not None:
+                    link = self.replay_link(target)
+                elif u.path in ("/missing.html", "/not-captured"):
+                    link = u.path
+                else:
+                    return "/not-captured"
+                return link + ("#" + u.fragment if u.fragment else "")
+            except (ValueError, UnicodeError):
+                return "/not-captured"
+        if row["presentation"].endswith("/style.css"):
+            return rewrite_css(text, rewrite)
+        parser = Presentation(rewrite)
+        parser.feed(text)
+        parser.close()
+        return "".join(parser.out)
 
     @staticmethod
     def history_link(host, path):
@@ -559,7 +609,7 @@ class ArchiveDirectory:
         for row in sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"], r["id"])):
             label = ("Source " + row["archive_sha256"][:12] +
                      ", member " + str(row["member_ordinal"]))
-            items.append("<li>" + self.link("/" + row["presentation"], label) +
+            items.append("<li>" + self.link(self.replay_link(row), label) +
                          " - " + escape(row["sha256"][:16]) +
                          " - " + escape(row["url"]) + "</li>")
         return self.document(historic_url(host, path),
@@ -591,7 +641,7 @@ class ArchiveDirectory:
                     path += b"?" + u.query.encode("utf-8")
                 rows = self.lookup(host, path)
                 if len(rows) == 1:
-                    return 302, "/" + rows[0]["presentation"]
+                    return 302, self.replay_link(rows[0])
                 body = self.variants_page(host, path, rows) if rows else None
             else:
                 return None
@@ -608,6 +658,38 @@ class BrowseHandler(Handler):
         super().__init__(*args, **kwargs)
 
     def send_head(self):
+        if self.path.startswith("/replay/"):
+            try:
+                row = self.archive_directory.replay_row(self.path)
+            except (ValueError, UnicodeError):
+                row = None
+            if row is None:
+                self.send_error(404, "Historical occurrence not captured")
+                return None
+            original = self.path
+            self.path = "/" + row["presentation"]
+            try:
+                if not row["presentation"].endswith(("/page.html", "/style.css")):
+                    # Use the existing MIME and attachment handling for assets.
+                    return super().send_head()
+                local = Path(self.directory) / row["presentation"]
+                with local.open("rb") as f:
+                    data = f.read(4 * MAX_TEXT + 1)
+                if len(data) > 4 * MAX_TEXT:
+                    self.send_error(413, "Presentation exceeds replay limit")
+                    return None
+                data = self.archive_directory.rewrite_presentation(
+                    row, data.decode("utf-8")).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", self.guess_type(str(local)))
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                return BytesIO(data)
+            except (OSError, UnicodeError, ValueError):
+                self.send_error(404, "Presentation unavailable")
+                return None
+            finally:
+                self.path = original
         result = self.archive_directory.route(self.path)
         if result is None:
             return super().send_head()
