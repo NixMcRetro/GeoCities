@@ -460,6 +460,16 @@ are not independently verified or proven exhaustive. No live migration,
 payload access, actual selection or complete dependency graph. Synthetic
 tests compare old/new candidate tiers and cover duplicate payloads,
 raw encoding, query exclusions, directory indexes, folded variants,
-unclassified rows and stable-source pagination. Targeted CI pending.
+unclassified rows and stable-source pagination. Targeted CI passed (see below).
 Full dependency capture, actual source-affinity parity, independently
 verified addition keys and clean-build comparison remain separate gates.
+
+[Catalogue fast CI 49285097791](https://github.com/NixMcRetro/GeoCities/actions/runs/49285097791)
+at 59b8a62997ba1c6feaa06cc73d87e5539a42aafe completed successfully,
+job 151637585044, 27 s workflow, 15 tests in 0.834 s, including both
+new impact tests. No ResourceWarning observed. Full Geo27 compatibility
+skips were the unavailable C compiler/liblzma header fixture and
+fs-verity fixture unavailable or not permitted. No full-suite rerun for
+this exact-allowlisted Geo28A change. Next capture all reference outcomes
+in a separate synthetic dependency model, including source-affine
+selection parity; prove coverage before any real archive integration.
