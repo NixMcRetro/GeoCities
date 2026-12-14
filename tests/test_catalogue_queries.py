@@ -732,7 +732,7 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),db2)
 
 
-    def _extended_regeneration_fixture(self, base, entries, *, text_limit=None):
+    def _extended_regeneration_fixture(self, base, entries, *, text_limit=None, expanded_events=None):
         from hashlib import sha256
         from io import BytesIO
         import tarfile
@@ -755,7 +755,8 @@ class CatalogueQueriesTest(unittest.TestCase):
               if text_limit is not None else nullcontext()):
             build(archives[0], base / "old", pins[0], dependency_sink=events.append)
             build(archives[0], base / "expanded", pins[0], additional=archives[1],
-                  additional_expected=pins[1])
+                  additional_expected=pins[1], dependency_sink=(
+                      expanded_events.append if expanded_events is not None else None))
         cat1, cat2, dep = (base / name for name in ("cat1", "cat2", "deps"))
         build_catalogue(base / "old", cat1)
         build_catalogue(base / "expanded", cat2)
@@ -1265,7 +1266,8 @@ class CatalogueQueriesTest(unittest.TestCase):
         from geocities_rebuild.catalogue import file_digest
         from geocities_rebuild.catalogue_queries import (
             extract_appended_tar_batch, build_append_candidate,
-            seal_presentation_inventory, reconstruct_append_candidate)
+            seal_presentation_inventory, reconstruct_append_candidate, renew_dependency_store,
+            verify_retained_reparse)
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
             entries=[
@@ -1287,7 +1289,9 @@ class CatalogueQueriesTest(unittest.TestCase):
                  ("added.html",b'<img src="logo.gif"><img src="q.gif?A">'
                   b'<a href="dir/">dir</a><a href="new-missing.html">missing</a>'),
                  ("copy.gif",b"old-logo")]]
-            cat1,cat2,dep,opts,_,_,_,_,_ = self._extended_regeneration_fixture(base,entries)
+            expanded_events=[]
+            cat1,cat2,dep,opts,_,_,_,_,_ = self._extended_regeneration_fixture(
+                base,entries,expanded_events=expanded_events)
             old=base/"old"
             clean=base/"expanded"
             def tree(root):
@@ -1296,6 +1300,7 @@ class CatalogueQueriesTest(unittest.TestCase):
             expected_site=tree(clean/"site")
             expected_objects=tree(clean/"payloads")
             expected_manifest=json.loads((clean/"manifest.json").read_text())
+            expected_summary=json.loads((clean/"summary.json").read_text())
             with CatalogueQueries(cat2) as q:
                 expected_rows={table:q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall()
                     for table,order in (("archives","seq"),("occurrences","id"),("missing","id"),("affine","seq"))}
@@ -1320,6 +1325,7 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(tree(output/"site"),expected_site)
             self.assertEqual(tree(output/"payloads"),expected_objects)
             self.assertEqual(json.loads((output/"manifest.json").read_text()),expected_manifest)
+            self.assertEqual(json.loads((output/"summary.json").read_text()),expected_summary)
             self.assertEqual(result["members"],17)
             self.assertEqual(result["distinct_payloads"],len(expected_objects))
             self.assertEqual(result["operations"],dict(regenerated_text=2,copied_text=3,
@@ -1333,6 +1339,48 @@ class CatalogueQueriesTest(unittest.TestCase):
                 for table,order in (("archives","seq"),("occurrences","id"),("missing","id"),("affine","seq")):
                     self.assertEqual(q.db.execute(f"SELECT * FROM {table} ORDER BY {order}").fetchall(),
                                      expected_rows[table])
+            renewal_binding=dict(expected_manifest_sha256=result["manifest_sha256"],
+                                 expected_catalogue_sha256=published["database_sha256"])
+            new_inventory=base/"expanded-inventory"
+            inv_receipt=seal_presentation_inventory(output,final,new_inventory,**renewal_binding)
+            renewal_binding["expected_inventory_sha256"]=inv_receipt["inventory_sha256"]
+            renewed=base/"renewed"
+            before=tree(output)
+            renewed_receipt=renew_dependency_store(output,final,new_inventory,renewed,**renewal_binding)
+            expected_refs=[e for e in expanded_events if e["event"]=="reference"]
+            with DependencyQueries(renewed,expected_manifest_sha256=result["manifest_sha256"],
+                    expected_catalogue_sha256=published["database_sha256"],
+                    expected_database_sha256=renewed_receipt["database_sha256"]) as q:
+                self.assertEqual([json.loads(raw) for (raw,) in q.db.execute(
+                    "SELECT raw FROM refs ORDER BY id")],expected_refs)
+            self.assertEqual(renewed_receipt["sources"],expanded_events[-1]["sources"])
+            self.assertEqual(renewed_receipt["references"],len(expected_refs))
+            self.assertEqual(verify_retained_reparse(output,final,renewed,new_inventory,
+                **renewal_binding,expected_dependency_sha256=renewed_receipt["database_sha256"]),
+                renewed_receipt["verification"])
+            with self.assertRaises(FileExistsError):
+                renew_dependency_store(output,final,new_inventory,renewed,**renewal_binding)
+            with self.assertRaises(ValueError):
+                renew_dependency_store(output,final,new_inventory,output/"inside",**renewal_binding)
+            with self.assertRaises(ValueError):
+                renew_dependency_store(output,final,new_inventory,base/"bad-renewal",
+                    **dict(renewal_binding,expected_inventory_sha256="f"*64))
+            self.assertFalse((base/"bad-renewal").exists())
+            # A newly sealed but false derived page must fail semantic validation.
+            page_path=output/"site"/expected_manifest["records"][0]["presentation"]
+            data=page_path.read_bytes()
+            page_path.write_bytes(data+b"tampered")
+            false_inventory=base/"false-inventory"
+            false_receipt=seal_presentation_inventory(output,final,false_inventory,
+                expected_manifest_sha256=result["manifest_sha256"],
+                expected_catalogue_sha256=published["database_sha256"])
+            with self.assertRaisesRegex(ValueError,"derived presentation mismatch"):
+                renew_dependency_store(output,final,false_inventory,base/"false-renewal",
+                    **dict(renewal_binding,expected_inventory_sha256=false_receipt["inventory_sha256"]))
+            self.assertFalse((base/"false-renewal").exists())
+            page_path.write_bytes(data)
+            self.assertEqual(tree(output),before)
+            self.assertEqual(file_digest(final/"catalogue.sqlite3"),published["database_sha256"])
             self.assertEqual(tree(old),retained_before)
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
             self.assertEqual(file_digest(candidate/"candidate.sqlite3"),cand["database_sha256"])

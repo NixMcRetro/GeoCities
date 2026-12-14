@@ -1470,6 +1470,129 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
                 text_payload_bytes=input_bytes, derived_bytes=output_bytes)
 
 
+def renew_dependency_store(reconstruction, catalogue_directory, inventory_directory,
+                           output, *, expected_manifest_sha256, expected_catalogue_sha256,
+                           expected_inventory_sha256):
+    """Generate a fresh dependency store from the expanded original payloads.
+
+    Does not consume retained observations, selective projections or clean
+    reconstruction inputs. Reopen with the independent semantic verifier
+    before returning the new pin. Synthetic, trusted single-writer scratch;
+    publication durability is a separate gate.
+    """
+    from tempfile import TemporaryDirectory
+    root, catalogue, inventory, output = (Path(p).resolve() for p in
+        (reconstruction, catalogue_directory, inventory_directory, output))
+    if any(output == p or output in p.parents or p in output.parents
+           for p in (root, catalogue, inventory)):
+        raise ValueError("Dependency renewal output must be separate")
+    if output.exists():
+        raise FileExistsError(output)
+    binding = dict(expected_manifest_sha256=expected_manifest_sha256,
+                   expected_catalogue_sha256=expected_catalogue_sha256)
+    verify_presentation_inventory(root, catalogue, inventory, **binding,
+                                  expected_inventory_sha256=expected_inventory_sha256)
+
+    def observations():
+        sources = references = payload_bytes = event_bytes = 0
+        with CatalogueQueries(catalogue, expected_manifest_sha256=expected_manifest_sha256,
+                              expected_database_sha256=expected_catalogue_sha256) as q:
+            for (raw,) in q.db.execute(
+                    "SELECT raw FROM occurrences WHERE presentation IS NOT NULL ORDER BY id"):
+                row = json.loads(raw)
+                name = row["presentation"]
+                if not name.endswith(("/page.html", "/style.css")):
+                    continue
+                sources += 1
+                if sources > MAX_DEPENDENCY_SOURCES:
+                    raise CandidateLimit("Renewal source budget exceeded")
+                css = name.endswith("/style.css")
+                identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
+                digest, size = pin(row["sha256"]), natural(row["size"])
+                if row.get("presentation_skipped") or size > MAX_TEXT:
+                    raise ValueError("Renewal skipped text requires review")
+                payload_bytes += size
+                if size > MAX_REGEN_DOCUMENT or payload_bytes > MAX_REGEN_BYTES:
+                    raise CandidateLimit("Renewal payload budget exceeded")
+                rel = Path("payloads") / "sha256" / digest[:2] / digest
+                obj = root / rel
+                if (row["payload"] != rel.as_posix()
+                        or any((root / p).is_symlink() for p in (rel, *rel.parents)
+                               if p != Path(".")) or not obj.is_file()):
+                    raise ValueError("Invalid renewal payload path")
+                with obj.open("rb") as stream:
+                    data = stream.read(size + 1)
+                if len(data) != size or sha256(data).hexdigest() != digest:
+                    raise ValueError("Renewal payload fixity mismatch")
+                text, encoding, confidence, declared = decode_text(data, row["host"], css)
+                if (encoding, confidence, declared) != (row.get("charset"),
+                        row.get("charset_confidence"), row.get("declared_charset")):
+                    raise ValueError("Renewal decoded source metadata mismatch")
+                base = row["url"]
+                if not css:
+                    finder = BaseFinder(); finder.feed(text); finder.close()
+                    if finder.base:
+                        try:
+                            base = urljoin(base, finder.base)
+                        except ValueError:
+                            pass
+                yield dict(event="source-start", source_identity=identity,
+                           payload_sha256=digest, kind="css" if css else "html")
+                # Buffer one source only. Bound event bytes while the parser
+                # invokes the callback, before handing them to the store.
+                events = []
+                def observe(ref, role):
+                    nonlocal references, event_bytes
+                    ref = ref.strip()
+                    if ref.startswith("#"):
+                        url = ref
+                        outcome = dict(tier="local-fragment", method="local-fragment",
+                                       selected_identity=None, selected_sha256=None,
+                                       cross_archive_only=False)
+                    else:
+                        try:
+                            url = urljoin(base, ref)
+                        except (ValueError, UnicodeError) as exc:
+                            raise ValueError("Unclassified renewal reference requires review") from exc
+                        outcome = observed_resolution(q, dict(target=url, charset=encoding,
+                                                              source_identity=identity))
+                    references += 1
+                    if references > MAX_DEPENDENCY_REFERENCES:
+                        raise CandidateLimit("Renewal reference budget exceeded")
+                    event = dict(event="reference", source_identity=identity,
+                                 ordinal=len(events)+1, ref=ref, target=url, role=role,
+                                 charset=encoding, **outcome)
+                    length = len(packed(event))
+                    event_bytes += length
+                    if length > MAX_DEPENDENCY_EVENT or event_bytes > MAX_DEPENDENCY_INPUT:
+                        raise CandidateLimit("Renewal observation byte budget exceeded")
+                    events.append(event)
+                    return ref  # No derived bytes are published by this pass.
+                if css:
+                    text = re.sub(r'^\s*@charset\s+["\'][^"\']+["\']\s*;', "", text, flags=re.I)
+                    rewrite_css(text, observe)
+                else:
+                    parser = Presentation(observe); parser.feed(text); parser.close()
+                yield from events
+                yield dict(event="source-end", source_identity=identity,
+                           coverage="parser-complete", references=len(events), charset=encoding)
+        yield dict(event="build-end", protocol=DEPENDENCY_VERSION,
+                   sources=sources, references=references)
+
+    # Keep the candidate private to this operation until the semantic check
+    # passes. An exception must not leave a completed store at output.
+    with TemporaryDirectory(prefix=".dependency-renewal-", dir=output.parent) as tmp:
+        staged = Path(tmp) / "dependencies"
+        receipt = build_dependency_store(observations(), catalogue, staged, **binding)
+        verification = verify_retained_reparse(root, catalogue, staged, inventory, **binding,
+            expected_inventory_sha256=expected_inventory_sha256,
+            expected_dependency_sha256=receipt["database_sha256"])
+        if output.exists():
+            raise FileExistsError(output)
+        staged.rename(output)
+    return dict(receipt, verification=verification)
+
+
 # Synthetic-only independent TAR append extraction. No expanded clean build,
 # retained payload copying, catalogue mutation, or site publication.
 MAX_APPEND_ARCHIVES = 8
@@ -2074,13 +2197,30 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
                             allow_nan=False)+"\n").encode("ascii")
         if len(encoded)>MAX_APPEND_RAW_BYTES:
             raise CandidateLimit("Integration manifest byte budget exceeded")
-        # Minimum importer summary; no claim to native operational summary
-        # or completed publication. Written last, only after all output.
-        summary=dict(archive_count=len(archives),entries=len(records),
-                     missing_references=len(result["missing"]),
-                     source_affine_references=len(result["source_affine"]),
+        # Same corpus-level fields as a clean pilot build. Incremental
+        # operation counts remain separate, and are not clean-build metrics.
+        html_rows = [r for r in records if r.get("presentation", "").endswith("/page.html")]
+        site_keys = {(r["host"], bytes.fromhex(r["path_hex"]).split(b"/")[1]) for r in html_rows}
+        key_digests = defaultdict(set)
+        for row in records:
+            if "host" in row:
+                key_digests[row["host"], row["path_hex"]].add(row["sha256"])
+        stored_bytes = sum(stored.values())
+        summary=dict(archive_count=len(archives), archives=archives,
                      resolution_counts=result["resolution_counts"],
-                     payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()))
+                     source_affine_references=len(result["source_affine"]),
+                     entries=len(records), regular_files=sum("sha256" in r for r in records),
+                     distinct_payloads=len(stored), payload_layout="sha256-v1",
+                     payload_bytes=payload_bytes, stored_payload_bytes=stored_bytes,
+                     deduplicated_payload_bytes=payload_bytes-stored_bytes,
+                     hosts=dict(Counter(r["host"] for r in records if "host" in r)),
+                     sites=len(site_keys), html_pages=len(html_rows),
+                     missing_references=len(result["missing"]),
+                     charsets=dict(Counter(r["charset"] for r in records if "charset" in r)),
+                     conflicting_keys=sum(len(digests)>1 for digests in key_digests.values()))
+        if len(archives)==1:
+            summary["archive_sha256"]=archives[0]["sha256"]
+        # Summary is written last; this is not a publication receipt.
         with (output/"manifest.json").open("xb") as f:
             f.write(encoded)
         with (output/"summary.json").open("x",encoding="ascii") as f:
