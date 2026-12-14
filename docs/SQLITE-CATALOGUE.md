@@ -582,4 +582,12 @@ against the complete parser observation for all retained references,
 including a previously successful case-fallback becoming ambiguous,
 same-source conflict, duplicate equal payload, recovered missing,
 directory tier and query exclusions. Checks stable prefix rejection,
-deduplication, keyset continuation and bounds. Targeted CI pending.
+deduplication, keyset continuation and bounds. Targeted CI passed (below).
+
+[Catalogue fast 49291928758](https://github.com/NixMcRetro/GeoCities/actions/runs/49291928758),
+job 151661346486, at 66b7efb0f996b05fb99eb4f44fed1c9b1bb54df8: 63 s workflow,
+17 tests in 1.062 s, all passed, no observed ResourceWarning.
+The synthetic comparison identified all five changed retained-reference
+outcomes; unchanged candidates and query exclusion also passed.
+No full-suite rerun. Next: selective rendering and report numbering
+parity, including unaffected pages that reference renumbered missing IDs.
