@@ -498,6 +498,14 @@ Synthetic old/new builds compare stable reference identities, source
 affinity, changed exact/case candidates, recovered missing targets,
 local fragments, unsupported/malformed URLs, CSS, zero-reference and
 skipped pages, counters, and byte-identical observed/unobserved output.
-Sink failure must propagate and cannot emit build-end. CI pending.
+Sink failure must propagate and cannot emit build-end. CI passed (below).
 Next: independent versioned dependency store, bounded indexed probe
 queries, verified additions and selective-vs-full reconstruction parity.
+
+Both targeted workflows verified at f058f31287827e9673928509feff504633981e1a:
+[Catalogue fast 49286854568](https://github.com/NixMcRetro/GeoCities/actions/runs/49286854568),
+job 151643694820, 29 s workflow, 15 tests in 0.844 s;
+[Reconstruction fast 49286854442](https://github.com/NixMcRetro/GeoCities/actions/runs/49286854442),
+job 151643694453, 41 s workflow, 13 tests in 11.473 s.
+All passed, no observed ResourceWarning; the observation test passed.
+No full-suite rerun, native capture, or proof of global incremental parity.
