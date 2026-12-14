@@ -542,4 +542,13 @@ No existing catalogue schema change, archive reads or replay deployment.
 Synthetic test uses a real small fixture build and observation stream,
 checks exact/case/query/missing/success posting lists, unknown and skipped
 rows, indexed query plan, bad completion/selection/pins, exclusive
-publication and same-size tamper rejection. Targeted CI pending.
+publication and same-size tamper rejection. Targeted CI passed (below).
+
+[Catalogue fast 49287888388](https://github.com/NixMcRetro/GeoCities/actions/runs/49287888388),
+job 151647309351, at 54885b745dd2e0b75e7e03e578493fa0509fc2c0:
+30 s workflow, 16 tests in 0.987 s, all passed, including the indexed
+dependency-store/sealing test. No observed ResourceWarning. No full-suite
+rerun for exact-allowlisted paths. Next Geo28C2: validate added source
+identities and raw URL keys against pinned catalogue snapshots, bounded
+multi-key impact plans, independently recompute resolution and affinity
+for affected references. Scale and clean-build parity remain outstanding.
