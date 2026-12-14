@@ -1,0 +1,52 @@
+name: GeoCities catalogue - fast
+
+# The catalogue query adapter imports the pilot resolver, so pilot changes
+# must also run catalogue regression. Shared/unknown paths still run full CI.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'geocities_rebuild/catalogue.py'
+      - 'geocities_rebuild/catalogue_queries.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_catalogue_queries.py'
+      - 'geocities_rebuild/international_pilot.py'
+      - '.github/workflows/catalogue-fast.yml'
+      - '.github/workflows/compatibility.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'geocities_rebuild/catalogue.py'
+      - 'geocities_rebuild/catalogue_queries.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_catalogue_queries.py'
+      - 'geocities_rebuild/international_pilot.py'
+      - '.github/workflows/catalogue-fast.yml'
+      - '.github/workflows/compatibility.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    name: Ubuntu 26.04 catalogue regression
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.04
+    timeout-minutes: 5
+    steps:
+      - name: Install minimal standard-library runtime
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Compile catalogue and resolver
+        run: python3 -m py_compile geocities_rebuild/catalogue.py geocities_rebuild/catalogue_queries.py geocities_rebuild/international_pilot.py tests/test_catalogue.py tests/test_catalogue_queries.py
+      - name: Run importer and query parity tests
+        run: |
+          PYTHONPATH=tests python3 -m unittest -v test_catalogue test_catalogue_queries

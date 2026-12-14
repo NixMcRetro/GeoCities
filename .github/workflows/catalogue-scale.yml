@@ -1,0 +1,35 @@
+name: GeoCities catalogue - scale
+
+# On-demand isolated benchmark. Weekly and milestone full compatibility
+# runs also discover this test; no scale coverage is deleted.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/test_catalogue_scale.py'
+      - '.github/workflows/catalogue-scale.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/test_catalogue_scale.py'
+      - '.github/workflows/catalogue-scale.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    name: Ubuntu 26.04 catalogue scale benchmark
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:26.04
+    timeout-minutes: 10
+    steps:
+      - name: Install minimal standard-library runtime
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Run large streaming catalogue fixture
+        run: python3 -m unittest discover -s tests -p 'test_catalogue_scale.py' -v

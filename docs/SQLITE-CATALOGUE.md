@@ -109,3 +109,22 @@ queries, encoding, unsupported/malformed URLs, missing pages and limits.
 Completion-marker checks are not full reopening fixity verification.
 No HTTP adapter, real parity validation, resumable import or complete
 resolved-reference graph yet. Do not replace the existing preview.
+
+## Query parity and CI routing (14th December 2026)
+
+[Full compatibility run 49270484998](https://github.com/NixMcRetro/GeoCities/actions/runs/49270484998)
+passed 355 tests, with two skipped and no failures (357 run in 147.658 s).
+The new query parity test passed. Native parity remains unverified.
+
+Routine exact-allowlisted catalogue changes now trigger a minimal Ubuntu
+26.04 workflow for importer and query tests. Changes to the pilot resolver
+also trigger catalogue parity. The existing TAR pilot workflow is retained.
+The expensive 120,000/800,000 synthetic fixture moves unchanged into
+test_catalogue_scale.py, still discovered by the full suite; a dedicated
+scale workflow can be dispatched separately and runs on its own changes.
+Shared/unknown paths and workflow changes still trigger full compatibility;
+weekly schedule and manual milestone runs remain intact. No test assertions
+or decoder limits removed. Close the test's read-only SQLite connection
+explicitly to address the observed resource warning.
+
+New workflows must be validated in CI; no speedup is claimed until measured.

@@ -1,7 +1,7 @@
 name: Ubuntu 26.04 compatibility
 
-# Full suite for all non-documentation changes outside the isolated TAR pilot.
-# A separate fast workflow covers that exact allowlist.
+# Full suite for changes outside the exact reconstruction/catalogue fast allowlists.
+# New modules, shared code, scale fixtures and workflows default to full testing.
 on:
   push:
     branches: [main]
@@ -10,6 +10,10 @@ on:
       - '**/*.md'
       - 'geocities_rebuild/international_pilot.py'
       - 'tests/test_international_pilot.py'
+      - 'geocities_rebuild/catalogue.py'
+      - 'geocities_rebuild/catalogue_queries.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_catalogue_queries.py'
   pull_request:
     branches: [main]
     paths-ignore:
@@ -17,6 +21,10 @@ on:
       - '**/*.md'
       - 'geocities_rebuild/international_pilot.py'
       - 'tests/test_international_pilot.py'
+      - 'geocities_rebuild/catalogue.py'
+      - 'geocities_rebuild/catalogue_queries.py'
+      - 'tests/test_catalogue.py'
+      - 'tests/test_catalogue_queries.py'
   schedule:
     - cron: '23 18 * * 0'
   workflow_dispatch:

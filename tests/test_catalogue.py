@@ -1,5 +1,5 @@
 """Synthetic-only SQLite catalogue prototype tests."""
-from hashlib import sha256
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -48,7 +48,7 @@ class CatalogueTest(unittest.TestCase):
             self.assertTrue(result["row_roundtrip_verified"])
             self.assertEqual(result["counts"]["missing"],11)
             self.assertEqual((root/"manifest.json").read_bytes(), before)
-            with sqlite3.connect((out/"catalogue.sqlite3").as_uri()+"?mode=ro",uri=True) as db:
+            with closing(sqlite3.connect((out/"catalogue.sqlite3").as_uri()+"?mode=ro",uri=True)) as db:
                 self.assertEqual(db.execute("SELECT id FROM occurrences WHERE host=? AND path=?",
                                             ("example.com",b"/Logo.gif")).fetchall(),[(0,)])
                 self.assertEqual(db.execute("SELECT id FROM occurrences WHERE host=? AND folded=? ORDER BY id",
@@ -85,15 +85,3 @@ class CatalogueTest(unittest.TestCase):
             values=list(Stream(StringIO(data)).entries())
         self.assertEqual(values,[("records",{"a":123456789,"b":"x"*200}),
                                  ("metadata",("regular_payload_bytes",1234567))])
-
-    def test_beyond_pilot_record_scale(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            base=Path(tmp); root=base/"input"; fixture(root,120000,800000)
-            report=build_catalogue(root,base/"catalogue")
-            self.assertEqual(report["counts"]["records"],120000)
-            self.assertEqual(report["counts"]["missing"],800000)
-            report["benchmark"]=benchmark(base/"catalogue")
-            self.assertTrue(all(v["indexed_search"] for v in report["benchmark"]["queries"].values()))
-            import resource
-            report["peak_process_rss_kib"]=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            print("SQLITE_CATALOGUE_SCALE "+json.dumps(report,sort_keys=True),flush=True)

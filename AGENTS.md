@@ -32,7 +32,7 @@ These instructions apply to all contributors and coding agents. Consult
 - Make processing resumable and provenance-preserving; explicit checksums, immutable source manifests, dry-run plans and conflict quarantine precede any mutation.
 - No automatic deduplication that discards conflicting file variants.
 - Prefer safe, isolated static presentation of historic sites over exposing the old Python 2/Twisted proxy.
-- Run relevant tests before committing where practical and verify applicable Ubuntu 26.04 CI after code pushes to `main`. Markdown-only changes skip CI; isolated TAR pilot changes run the fast pilot regression workflow; all other code, test, config or workflow changes run the full suite. Run the full suite manually before major milestones; it also runs weekly. Investigate failures promptly; do not treat a failed or pending run as passing.
+- Run relevant tests before committing where practical and verify applicable Ubuntu 26.04 CI after code pushes to `main`. Markdown-only changes skip CI. Exact allowlisted TAR pilot or catalogue changes run their targeted workflows (pilot resolver changes also trigger catalogue parity). All other code, test, config or workflow changes run the full suite. The dedicated catalogue scale workflow is available on demand and runs on scale-fixture/workflow changes; full discovery still includes the large test. Unknown or new paths default to full CI. Run the full suite manually before major milestones; it also runs weekly. Investigate failures promptly; do not treat a failed or pending run as passing.
 - Document changes, limitations, verified test results, storage requirements and proposed next actions in GitHub.
 
 ## When starting a session
