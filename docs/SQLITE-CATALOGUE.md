@@ -193,3 +193,9 @@ completed successfully (25 s elapsed) at fbcfa463a5446846a5e76d4aecb7e56178fede3
 The follow-up covers non-ASCII and surrogate hostnames without passing
 them to SQLite as text parameters; its CI must be verified separately.
 No native or HTTP replay parity claimed for these additions.
+
+Follow-up [catalogue fast CI 49277048588](https://github.com/NixMcRetro/GeoCities/actions/runs/49277048588)
+completed successfully at ef9e73e5ef6efdbb9b7c9970079b75dec0ea0f01:
+25 s workflow elapsed, five tests passed in 0.093 s, including both
+query parity and scope/version/replay identity tests. No ResourceWarning
+in retrieved test logs. No full-suite or native rerun for this change.
