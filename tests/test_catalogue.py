@@ -318,3 +318,86 @@ catalogue.resumable_stage(root, out, expected_manifest_sha256=mp,
             self.assertEqual(file_digest(stage/"stage.sqlite3"), before)
             self.assertEqual(file_digest(root/"manifest.json"), pins["expected_manifest_sha256"])
             self.assertEqual(file_digest(root/"summary.json"), pins["expected_summary_sha256"])
+
+    def test_publication_process_exit_boundaries(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root, stage = base/"input", base/"stage"
+            fixture(root, 7, 13)
+            pins = dict(expected_manifest_sha256=file_digest(root/"manifest.json"),
+                        expected_summary_sha256=file_digest(root/"summary.json"))
+            resumable_stage(root, stage, batch_rows=3, **pins)
+            before = file_digest(stage/"stage.sqlite3")
+            worker = """
+import os, sys
+from pathlib import Path
+from geocities_rebuild import catalogue
+root, stage, out = map(Path, sys.argv[1:4])
+boundary, mp, sp = sys.argv[4:]
+original_copy = catalogue.shutil.copyfileobj
+original_sync = catalogue.sync_directory
+original_link = catalogue.os.link
+def copy(src, dst, length=0):
+    if boundary == 'partial-copy':
+        dst.write(src.read(4096))
+        dst.flush()
+        os.fsync(dst.fileno())
+        os._exit(72)
+    original_copy(src, dst, length)
+    if boundary == 'copied':
+        dst.flush()
+        os.fsync(dst.fileno())
+        os._exit(72)
+def link(src, dst):
+    if boundary == 'prepared':
+        os._exit(72)
+    original_link(src, dst)
+    if boundary == 'linked':
+        os._exit(72)
+def sync(path):
+    original_sync(path)
+    if boundary == 'synced' and path == out and (out/'complete.json').exists():
+        os._exit(72)
+catalogue.shutil.copyfileobj = copy
+catalogue.os.link = link
+catalogue.sync_directory = sync
+catalogue.publish_stage(root, stage, out, expected_manifest_sha256=mp,
+                        expected_summary_sha256=sp)
+"""
+            for boundary in ("partial-copy", "copied", "prepared", "linked", "synced"):
+                with self.subTest(boundary=boundary):
+                    out = base/boundary
+                    result = subprocess.run([sys.executable, "-B", "-c", worker,
+                        str(root), str(stage), str(out), boundary,
+                        pins["expected_manifest_sha256"], pins["expected_summary_sha256"]],
+                        timeout=30, check=False)
+                    self.assertEqual(result.returncode, 72)
+                    self.assertTrue((out/"catalogue.sqlite3").is_file())
+                    visible = boundary in ("linked", "synced")
+                    self.assertEqual((out/"complete.json").exists(), visible)
+                    self.assertEqual((out/"prepared.json").exists(),
+                                     boundary in ("prepared", "linked", "synced"))
+                    if visible:
+                        marker = json.loads((out/"complete.json").read_text())
+                        self.assertEqual(marker["source_stage_sha256"], before)
+                        with CatalogueQueries(out,
+                                expected_manifest_sha256=pins["expected_manifest_sha256"],
+                                expected_database_sha256=marker["database_sha256"]) as q:
+                            self.assertEqual(q.db.execute("SELECT COUNT(*) FROM occurrences").fetchone(), (7,))
+                            self.assertEqual(q.db.execute("SELECT COUNT(*) FROM missing").fetchone(), (13,))
+                    else:
+                        with self.assertRaises(ValueError):
+                            CatalogueQueries(out)
+                    old_output = file_digest(out/"catalogue.sqlite3")
+                    with self.assertRaises(FileExistsError):
+                        publish_stage(root, stage, out, **pins)
+                    self.assertEqual(file_digest(out/"catalogue.sqlite3"), old_output)
+                    self.assertEqual(file_digest(stage/"stage.sqlite3"), before)
+            fresh = publish_stage(root, stage, base/"fresh", **pins)
+            self.assertEqual(fresh["source_stage_sha256"], before)
+            self.assertEqual(verify_completed_stage(root, stage, **pins)["stage_sha256"], before)
+            self.assertEqual(file_digest(root/"manifest.json"), pins["expected_manifest_sha256"])
+            self.assertEqual(file_digest(root/"summary.json"), pins["expected_summary_sha256"])
