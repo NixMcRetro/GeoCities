@@ -188,6 +188,52 @@ def page(title, body):
     return ('<!doctype html><html><head><meta charset="utf-8"><title>' +
             escape(title) + '</title></head><body>' + body + '</body></html>')
 
+def reference_candidates(url, encoding, index, folded):
+    """Return the first eligible candidate tier, without choosing an occurrence."""
+    try:
+        u = urlsplit(url)
+        if u.scheme.lower() not in ("http", "https") or u.username or u.password or (
+                u.port is not None and u.port not in (80, 443)):
+            return [], "unsupported-url"
+        host = u.hostname
+        if not host:
+            return [], "unsupported-url"
+        host = host.lower()
+        path = unquote_to_bytes(u.path or "/")
+        paths = [path]
+        try:
+            alternate = path.decode("utf-8").encode(encoding)
+            if alternate != path:
+                paths.append(alternate)
+        except (UnicodeError, LookupError):
+            pass
+        query = b"?" + u.query.encode("utf-8") if u.query else b""
+        for p in paths:
+            matches = index.get((host, p + query), [])
+            if matches:
+                return matches, "exact" if p == path else "charset-path"
+            if not query and b"?" not in p:
+                options = [p.rstrip(b"/") + b"/" + name for name in
+                           (b"index.html", b"index.htm", b"Index.html", b"INDEX.HTM")]
+                matches = [r for candidate in options for r in index.get((host, candidate), [])]
+                if matches:
+                    return matches, "directory-index"
+        # Exact paths and exact index candidates always precede case fallback.
+        if not query and b"?" not in path:
+            for p in paths:
+                matches = folded.get((host, p.lower()), [])
+                if matches:
+                    return matches, "unique-case"
+                options = [p.rstrip(b"/").lower() + b"/" + name for name in
+                           (b"index.html", b"index.htm")]
+                matches = [r for candidate in options for r in folded.get((host, candidate), [])]
+                if matches:
+                    return matches, "unique-case-index"
+    except (ValueError, UnicodeError):
+        return [], "malformed-url"
+    return [], "not-captured"
+
+
 def build(source, root, expected=None, *, additional=None, additional_expected=None):
     root = root.resolve()
     sources = [(source.resolve(strict=True), expected)]
@@ -300,48 +346,8 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
         return None, "conflicting-candidates"
 
     def resolve(url, encoding, source_sha):
-        try:
-            u = urlsplit(url)
-            if u.scheme.lower() not in ("http", "https") or u.username or u.password or (
-                    u.port is not None and u.port not in (80, 443)):
-                return None, "unsupported-url"
-            host = u.hostname
-            if not host:
-                return None, "unsupported-url"
-            host = host.lower()
-            path = unquote_to_bytes(u.path or "/")
-            paths = [path]
-            try:
-                alternate = path.decode("utf-8").encode(encoding)
-                if alternate != path:
-                    paths.append(alternate)
-            except (UnicodeError, LookupError):
-                pass
-            query = b"?" + u.query.encode("utf-8") if u.query else b""
-            for p in paths:
-                matches = index.get((host, p + query), [])
-                if matches:
-                    return choose(matches, "exact" if p == path else "charset-path", source_sha)
-                if not query and b"?" not in p:
-                    options = [p.rstrip(b"/") + b"/" + name for name in
-                               (b"index.html", b"index.htm", b"Index.html", b"INDEX.HTM")]
-                    matches = [r for candidate in options for r in index.get((host, candidate), [])]
-                    if matches:
-                        return choose(matches, "directory-index", source_sha)
-            # Exact paths and exact index candidates always precede case fallback.
-            if not query and b"?" not in path:
-                for p in paths:
-                    matches = folded.get((host, p.lower()), [])
-                    if matches:
-                        return choose(matches, "unique-case", source_sha)
-                    options = [p.rstrip(b"/").lower() + b"/" + name for name in
-                               (b"index.html", b"index.htm")]
-                    matches = [r for candidate in options for r in folded.get((host, candidate), [])]
-                    if matches:
-                        return choose(matches, "unique-case-index", source_sha)
-        except (ValueError, UnicodeError):
-            return None, "malformed-url"
-        return None, "not-captured"
+        matches, method = reference_candidates(url, encoding, index, folded)
+        return choose(matches, method, source_sha) if matches else (None, method)
     for row in records:
         if "presentation" not in row:
             continue
@@ -467,11 +473,12 @@ class Handler(SimpleHTTPRequestHandler):
 class ArchiveDirectory:
     """Read-only navigation over a completed, bounded occurrence manifest."""
 
-    def __init__(self, records):
+    def __init__(self, records, missing=()):
         if len(records) > 2 * MAX_ENTRIES:
             raise ValueError("Directory occurrence limit exceeded")
         self.index = defaultdict(list)
         self.by_presentation = {}
+        self.by_id = {}
         self.by_replay = {}
         self.groups = defaultdict(lambda: defaultdict(set))
         self.site_groups = defaultdict(lambda: defaultdict(set))
@@ -494,12 +501,127 @@ class ArchiveDirectory:
                 raise ValueError("Duplicate presentation identity")
             self.by_replay[replay] = row
             self.by_presentation[presentation] = row
+            if oid in self.by_id:
+                raise ValueError("Duplicate occurrence ID")
+            self.by_id[oid] = row
             self.index[host, path].append(row)
             if row["presentation"].endswith("/page.html"):
                 stem = path.partition(b"?")[0]
                 group = stem.split(b"/")[1]
                 self.groups[host][group].add(path)
                 self.site_groups[host][self.site_key(stem)].add(path)
+
+        self.indexed_hosts = {host for host, _ in self.index}
+        self.folded = defaultdict(list)
+        for (host, path), rows in self.index.items():
+            if b"?" not in path:
+                self.folded[host, path.lower()].extend(rows)
+        self.missing = list(missing)
+        if len(self.missing) > 200000:
+            raise ValueError("Missing-reference report limit exceeded")
+        ids = set()
+        for item in self.missing:
+            mid = item["id"]
+            source = self.by_id.get(item["source_id"])
+            if (type(mid) is not int or mid < 1 or mid in ids or source is None or
+                    item["source_archive_sha256"] != source["archive_sha256"]):
+                raise ValueError("Invalid missing-reference identity")
+            ids.add(mid)
+
+    REASONS = {
+        "not-captured": ("Not found in this reconstruction",
+                         "No eligible match in the currently indexed archives. Other collections may contain it."),
+        "conflicting-candidates": ("Conflicting candidates",
+                                   "Different payloads remain plausible. No version was selected automatically."),
+        "unsupported-url": ("Unsupported URL",
+                            "The URL scheme, authority, or port is outside the replay resolver's supported rules."),
+        "malformed-url": ("Malformed URL",
+                          "The resolver could not interpret this URL."),
+    }
+
+    def target_scope(self, item):
+        try:
+            url = urlsplit(item["target"])
+            if url.scheme.lower() not in ("http", "https") or not url.hostname:
+                return "Non-HTTP or unclassified target"
+            host = url.hostname.lower()
+            if host == self.by_id[item["source_id"]]["host"]:
+                return "Same historical host"
+            if host in self.groups or host in self.indexed_hosts:
+                return "Other indexed host"
+            return "Host outside current reconstruction"
+        except (ValueError, UnicodeError):
+            return "Non-HTTP or unclassified target"
+
+    def conflict_details(self, item):
+        source = self.by_id[item["source_id"]]
+        # The recorded charset is required for exactly the original candidate tier.
+        if not source.get("charset"):
+            return [], "Source charset unavailable"
+        rows, tier = reference_candidates(item["target"], source["charset"],
+                                         self.index, self.folded)
+        same = [r for r in rows if r["archive_sha256"] == source["archive_sha256"]]
+        if len({r["sha256"] for r in rows}) < 2 or (
+                same and len({r["sha256"] for r in same}) == 1):
+            return [], "Recorded conflict not reproduced; no candidate selected"
+        explanation = ("Multiple distinct payloads in source archive" if same
+                       else "Different payloads; no candidate in source archive")
+        return rows, tier + " - " + explanation
+
+    @staticmethod
+    def count_list(counts):
+        return "<ul>" + "".join("<li>" + escape(str(k)) + ": " + str(v) + "</li>"
+                               for k, v in sorted(counts.items())) + "</ul>"
+
+    def missing_page(self, conflicts_only=False):
+        counts = Counter(m["reason"] for m in self.missing)
+        selected = [m for m in self.missing if not conflicts_only or
+                    m["reason"] == "conflicting-candidates"]
+        parts = [
+            "<p>These are reference occurrences, not unique resources. "
+            "The report covers only the current reconstruction. No live fallback.</p>",
+            "<p>" + str(len(self.missing)) + " unresolved reference occurrences. "
+            '<a href="/missing.html">All occurrences</a> | '
+            '<a href="/missing/conflicts">Conflicting candidates only</a></p>',
+            "<h2>Reasons</h2>",
+        ]
+        for reason, count in sorted(counts.items()):
+            label, description = self.REASONS.get(reason, (reason, "Unclassified reason."))
+            parts.append("<p><strong>" + escape(label) + ": " + str(count) +
+                         "</strong> - " + escape(description) + "</p>")
+        parts.extend(("<h2>Displayed occurrences by source archive</h2>",
+                      self.count_list(Counter(m["source_archive_sha256"] for m in selected)),
+                      "<h2>Displayed occurrences by reference role</h2>",
+                      self.count_list(Counter(m["role"] for m in selected)),
+                      "<h2>Displayed occurrences by target scope</h2>",
+                      self.count_list(Counter(self.target_scope(m) for m in selected)),
+                      "<h2>Reference occurrences</h2><ol>"))
+        for m in selected:
+            source = self.by_id[m["source_id"]]
+            label = self.REASONS.get(m["reason"], (m["reason"], ""))[0]
+            parts.append('<li id="m%d" value="%d"><strong>%s</strong> - %s<br>Source: %s'
+                         '<br>Role: %s; %s' %
+                         (m["id"], m["id"], escape(label), escape(m["target"]),
+                          self.link(self.replay_link(source), source["url"]),
+                          escape(m["role"]), escape(self.target_scope(m))))
+            if m["reason"] == "conflicting-candidates":
+                rows, explanation = self.conflict_details(m)
+                parts.append("<p>" + escape(explanation) + ". No automatic selection.</p>")
+                if rows:
+                    parts.append("<ul>")
+                    for row in sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"])):
+                        description = ("Source " + row["archive_sha256"] +
+                                       ", member " + str(row["member_ordinal"]) +
+                                       ", SHA-256 " + row["sha256"] +
+                                       (" (same archive)" if row["archive_sha256"] ==
+                                        source["archive_sha256"] else " (other archive)"))
+                        parts.append("<li>" + self.link(self.replay_link(row), row["url"]) +
+                                     " - " + escape(description) + "</li>")
+                    parts.append("</ul>")
+            parts.append("</li>")
+        parts.append("</ol>")
+        return self.document("Conflicting references" if conflicts_only else
+                             "Missing or unavailable references", "".join(parts))
 
     @staticmethod
     def site_key(stem):
@@ -680,6 +802,10 @@ class ArchiveDirectory:
                 return 400, self.document("Invalid request", "")
             if u.path in ("/", "/browse", "/browse/"):
                 return 200, self.hosts_page()
+            if u.path == "/missing.html":
+                return 200, self.missing_page()
+            if u.path == "/missing/conflicts":
+                return 200, self.missing_page(conflicts_only=True)
             if u.path.startswith("/browse/"):
                 host, sep, group = u.path[len("/browse/"):].partition("/")
                 host = host.lower()
@@ -773,7 +899,7 @@ def serve(root, port, browse=False):
     handler = partial(Handler, directory=str(root/"site"))
     if browse:
         manifest = json.loads((root/"manifest.json").read_text())
-        directory = ArchiveDirectory(manifest["records"])
+        directory = ArchiveDirectory(manifest["records"], manifest["missing"])
         handler = partial(BrowseHandler, directory=str(root/"site"), archive_directory=directory)
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         print(f"Private preview: http://127.0.0.1:{port}/", flush=True)

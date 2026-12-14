@@ -170,6 +170,36 @@ class InternationalPilotTest(unittest.TestCase):
             manifest = json.loads((output / "manifest.json").read_text())
             self.assertEqual(manifest["missing"][0]["source_id"], 0)
             self.assertEqual(manifest["missing"][0]["reason"], "conflicting-candidates")
+            directory = ArchiveDirectory(manifest["records"], manifest["missing"])
+            report = directory.route("/missing.html")
+            self.assertEqual(report[0], 200)
+            self.assertIn('id="m1"', report[1])
+            self.assertIn("reference occurrences, not unique resources", report[1])
+            self.assertIn("Multiple distinct payloads in source archive", report[1])
+            rows, reason = directory.conflict_details(manifest["missing"][0])
+            self.assertEqual({r["id"] for r in rows}, {2, 3, 7})
+            self.assertIn("exact", reason)
+            for i in (0, 2, 3, 7):
+                self.assertIn(directory.replay_link(manifest["records"][i]), report[1])
+            extras = []
+            for i, target, reason in (
+                    (2, "http://outside.example/missing.gif", "not-captured"),
+                    (3, "mailto:user@example.com", "unsupported-url"),
+                    (4, "http://[broken", "malformed-url"),
+                    (5, "http://ar.example.com/site/absent.gif?<script>", "not-captured")):
+                extras.append(dict(manifest["missing"][0], id=i, target=target, reason=reason))
+            expanded = ArchiveDirectory(manifest["records"], manifest["missing"] + extras)
+            full = expanded.route("/missing.html")[1]
+            conflicts = expanded.route("/missing/conflicts")[1]
+            for label in ("Not found in this reconstruction", "Unsupported URL",
+                          "Malformed URL", "Host outside current reconstruction"):
+                self.assertIn(label, full)
+            self.assertIn("&lt;script&gt;", full)
+            self.assertNotIn('href="http://outside.example', full)
+            self.assertIn('id="m1"', conflicts)
+            self.assertNotIn('id="m2"', conflicts)
+            self.assertIn('id="m5"', full)
+
             first_page = (output / "site/r/0/page.html").read_text()
             second_page = (output / "site/r/5/page.html").read_text()
             self.assertIn("../../not-captured", first_page)
