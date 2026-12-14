@@ -73,7 +73,7 @@ class CatalogueQueriesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             root = base / "input"
-            fixture(root, 8, 9)
+            fixture(root, 8, 11)
             path = root / "manifest.json"
             m = json.loads(path.read_text())
             m["archives"].append({"sha256": "c"*64})
@@ -92,7 +92,8 @@ class CatalogueQueriesTest(unittest.TestCase):
                        "mailto:a@example.com", "https://other.example.com/",
                        "http://[broken", "https://example.com/",
                        "https://example.com:1234/", "https://outside.example.net/",
-                       "https://other.example.com/"]
+                       "https://other.example.com/", "https://é.example/",
+                       "https://\udcff.example/"]
             for item, target in zip(m["missing"], targets):
                 item["target"] = target
                 item["source_archive_sha256"] = m["records"][item["source_id"]]["archive_sha256"]
@@ -154,5 +155,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                     self.assertEqual(actual, expected)
                 with self.assertRaises(ValueError):
                     q.missing_scope_page("unknown")
+                with self.assertRaises(ValueError):
+                    q.missing_scope_page([])
                 with self.assertRaises(ValueError):
                     q.missing_scope_page("Same historical host", scan_limit=1001)

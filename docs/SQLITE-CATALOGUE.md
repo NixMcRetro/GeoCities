@@ -166,3 +166,30 @@ This is bounded native metadata query parity, not exhaustive exact-key or
 HTTP replay parity. Stronger catalogue reopening fixity, scoped query and
 version pagination, replay integration, resumable ingestion and selective
 reference invalidation remain outstanding. Existing preview unchanged.
+ 
+## Bounded v1 query expansion (14th December 2026)
+
+The read-only adapter adds exact archive/host filtering and raw directory
+prefix occurrence pages, without case folding or inferred ownership. A
+directory prefix must begin and end with a slash and requires an exact
+host. Exact versions paginate in (archive digest, member ordinal) order;
+the continuation occurrence ID must belong to the same exact URL key.
+This is source order, not capture chronology.
+
+Canonical replay identity is resolved through the existing unique
+(archive, ordinal) index and verified against the manifest-derived replay
+path. No arbitrary path translation, payload access or serving occurs.
+
+Target scope is classified like the existing browser. The v1 schema
+does not index it: each call scans at most 1,000 missing rows, returns at
+most 100 matches, and exposes a scanned-ID continuation even when no
+rows match. A final empty page may be needed at an exact boundary. Sparse
+scopes may require repeated bounded calls; a future schema should
+materialise and index the classification. No schema change or reimport.
+
+The initial targeted catalogue CI
+[49276837243](https://github.com/NixMcRetro/GeoCities/actions/runs/49276837243)
+completed successfully (25 s elapsed) at fbcfa463a5446846a5e76d4aecb7e56178fede36.
+The follow-up covers non-ASCII and surrogate hostnames without passing
+them to SQLite as text parameters; its CI must be verified separately.
+No native or HTTP replay parity claimed for these additions.

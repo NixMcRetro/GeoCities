@@ -176,7 +176,7 @@ class CatalogueQueries:
         can produce one final empty call. No archive payloads are opened.
         """
         bounded_page(after, limit)
-        if after < 0 or scope not in SCOPES:
+        if after < 0 or not isinstance(scope, str) or scope not in SCOPES:
             raise ValueError("Invalid missing-reference scope or cursor")
         if type(scan_limit) is not int or not 1 <= scan_limit <= MAX_SCOPE_SCAN:
             raise ValueError("Invalid scope scan budget")
@@ -199,7 +199,7 @@ class CatalogueQueries:
                         label = "Same historical host"
                     else:
                         if host not in indexed:
-                            indexed[host] = self.db.execute(
+                            indexed[host] = host.isascii() and self.db.execute(
                                 "SELECT 1 FROM occurrences WHERE host=? LIMIT 1",
                                 (host,)).fetchone() is not None
                         label = ("Other indexed host" if indexed[host] else
