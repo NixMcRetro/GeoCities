@@ -1702,3 +1702,145 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
             self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
 
+    def test_dependency_bound_publication_sigkill_recovery(self):
+        """Actual process death at four deterministic rename boundaries."""
+        import shutil
+        import signal
+        import subprocess
+        import sys
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, renew_dependency_store,
+            seal_publication_stage, verify_publication_stage)
+
+        # The child alone is killed, after reaching the exact intercepted
+        # boundary. The real rename is executed for after-rename trials.
+        # Recovery runs in a separate interpreter without interception.
+        child = r"""
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+from geocities_rebuild import catalogue_queries as q
+
+operation, boundary, stage, destination, options = sys.argv[1:]
+stage, destination = Path(stage), Path(destination)
+pins = json.loads(options)
+if boundary != "none":
+    original_rename = os.rename
+    expected_source = stage / ".publication.incoming" if operation == "seal" else stage
+    expected_target = stage / "publication.json" if operation == "seal" else destination
+    def interrupted_rename(source, target, *args, **kwargs):
+        if (Path(source), Path(target)) != (expected_source, expected_target):
+            raise AssertionError("unexpected rename in interrupted operation")
+        if boundary == "after":
+            original_rename(source, target, *args, **kwargs)
+        elif boundary != "before":
+            raise AssertionError("unknown boundary")
+        print("REACHED:" + operation + ":" + boundary, flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+        raise AssertionError("SIGKILL returned")
+    os.rename = interrupted_rename
+if operation == "seal":
+    result = q.seal_publication_stage(stage, **pins)
+elif operation == "recover":
+    result = q.recover_publication_seal(stage, **pins)
+elif operation == "publish":
+    result = q.publish_sealed_stage(stage, destination, **pins)
+elif operation == "verify":
+    result = q.verify_publication_stage(destination, **pins)
+else:
+    raise AssertionError("unknown operation")
+print(json.dumps(result, sort_keys=True), flush=True)
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cat1, cat2, dep, opts, _, _, _, _, _ = self._extended_regeneration_fixture(
+                base, [[("index.html", b'<a href="new.html">new</a>')],
+                       [("new.html", b'<img src="missing.gif">')]])
+            template = base / "template"
+            template.mkdir()
+            shutil.copytree(base / "expanded", template / "reconstruction")
+            shutil.copytree(cat2, template / "catalogue")
+            binding = dict(expected_manifest_sha256=opts["expanded_manifest_sha256"],
+                           expected_catalogue_sha256=opts["expanded_catalogue_sha256"])
+            inv = seal_presentation_inventory(template / "reconstruction",
+                template / "catalogue", template / "inventory", **binding)
+            binding["expected_inventory_sha256"] = inv["inventory_sha256"]
+            renewal = renew_dependency_store(template / "reconstruction",
+                template / "catalogue", template / "inventory",
+                template / "dependencies", **binding)
+            pins = dict(binding, expected_dependency_sha256=renewal["database_sha256"],
+                        expected_summary_sha256=file_digest(template / "reconstruction" / "summary.json"))
+            # Capture an independent expected receipt from an uninterrupted
+            # copy. Receipt paths are relative and file bytes are identical.
+            reference = base / "reference"
+            shutil.copytree(template, reference)
+            receipt = seal_publication_stage(reference, **pins)
+            expected = dict(pins, expected_publication_sha256=receipt["publication_sha256"])
+
+            def tree(root):
+                return {p.relative_to(root).as_posix(): file_digest(p)
+                        for p in root.rglob("*") if p.is_file()}
+
+            original = tree(template)
+            baseline = tree(reference)
+            repo = Path(__file__).resolve().parents[1]
+
+            def run(operation, boundary, stage, destination, options):
+                process = subprocess.run(
+                    [sys.executable, "-c", child, operation, boundary, str(stage),
+                     str(destination), json.dumps(options, sort_keys=True)],
+                    cwd=repo, capture_output=True, text=True, timeout=20)
+                if boundary != "none":
+                    self.assertEqual(process.returncode, -signal.SIGKILL,
+                                     (process.stdout, process.stderr))
+                    self.assertEqual(process.stdout.strip(),
+                                     "REACHED:" + operation + ":" + boundary)
+                    self.assertEqual(process.stderr, "")
+                    return
+                self.assertEqual(process.returncode, 0, (process.stdout, process.stderr))
+                self.assertEqual(process.stderr, "")
+                return json.loads(process.stdout)
+
+            for operation in ("seal", "publish"):
+                for boundary in ("before", "after"):
+                    with self.subTest(operation=operation, boundary=boundary):
+                        stage = base / (operation + "-" + boundary + "-stage")
+                        dest = base / (operation + "-" + boundary + "-published")
+                        shutil.copytree(template if operation == "seal" else reference, stage)
+                        run(operation, boundary, stage, dest,
+                            pins if operation == "seal" else expected)
+                        if operation == "seal":
+                            self.assertTrue(stage.exists())
+                            self.assertFalse(dest.exists())
+                            self.assertEqual((stage / ".publication.incoming").exists(),
+                                             boundary == "before")
+                            self.assertEqual((stage / "publication.json").exists(),
+                                             boundary == "after")
+                            # Incoming receipt never constitutes acceptance.
+                            if boundary == "before":
+                                with self.assertRaises(ValueError):
+                                    verify_publication_stage(stage, **expected)
+                            self.assertEqual(run("recover", "none", stage, dest, expected), receipt)
+                            self.assertEqual(tree(stage), baseline)
+                            recovered = False
+                        else:
+                            self.assertEqual(stage.exists(), boundary == "before")
+                            self.assertEqual(dest.exists(), boundary == "after")
+                            recovered = boundary == "after"
+                        self.assertEqual(run("publish", "none", stage, dest, expected),
+                                         dict(receipt, recovered=recovered))
+                        self.assertFalse(stage.exists())
+                        self.assertEqual(tree(dest), baseline)
+                        self.assertEqual(run("verify", "none", stage, dest, expected), receipt)
+                        self.assertEqual(run("publish", "none", stage, dest, expected),
+                                         dict(receipt, recovered=True))
+            self.assertEqual(tree(template), original)
+            self.assertEqual(tree(reference), baseline)
+            self.assertEqual(file_digest(cat2 / "catalogue.sqlite3"),
+                             opts["expanded_catalogue_sha256"])
+            self.assertEqual(file_digest(base / "expanded" / "manifest.json"),
+                             opts["expanded_manifest_sha256"])
+
