@@ -327,3 +327,33 @@ CI result: 49280606876 completed successfully, job 151622130654, at
 11 tests passed in 0.269 s, including process-exit/prefix recovery.
 No observed ResourceWarning in retrieved test logs. Synthetic prototype
 accepted; native, independent final readback and publication remain open.
+
+## Independent stage verification and publication (14th December 2026)
+
+The separate read-only verifier requires a clean, complete GCS1 stage,
+matching protocol, independently supplied manifest/summary pins and
+expected counts. It checks all canonical rows, typed projections and
+metadata against source, checkpoint count, schema, header, source/reference
+invariants, integrity and foreign keys. Pending journals require explicit
+stage recovery before verification. It returns a stage SHA-256.
+
+Publication holds the verified read transaction, allocates a new exclusive
+output directory, copies and hashes the stage, then removes the checkpoint
+table and sets the GCL1 header on the copy only. The closed copy is reopened
+read-only and independently compared with the source again. The catalogue
+is sealed and synced, a full prepared marker is synced, and a same-directory
+exclusive hard link exposes complete.json last. The prepared marker is
+retained. Existing destinations are refused; partial outputs are retained
+without automatic cleanup, replacement or repair. Budget precheck is
+2*stage bytes + 512 MiB free, not a physical scratch quota. Trusted
+quiescent local filesystem only; not hostile-mutation or power-loss proof.
+A failure after marker linkage may leave a visible valid publication even
+if the caller receives an error; inspect and verify rather than retrying
+into the same directory. No production deployment or real data touched.
+
+Implementation 8eadba7820a8d2ab8550b21c2f9db2933e475076; synthetic fixture
+covers success and sealed reopen, unchanged source and stage, same-size
+row tamper, incomplete/incorrect checkpoint, extra metadata, existing
+output refusal and injected pre-link failure. Targeted CI
+[49282163175](https://github.com/NixMcRetro/GeoCities/actions/runs/49282163175)
+in progress at authoring; result must be independently checked.
