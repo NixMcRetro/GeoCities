@@ -306,7 +306,28 @@ def reuse_base(base, objects):
     return archives, records, stored, index, payload_size
 
 
-def build(source, root, expected=None, *, additional=None, additional_expected=None, base=None):
+def choose_reference(matches, method, source_sha):
+    """Select only within the canonical candidate tier, retaining ambiguity."""
+    if not matches:
+        return None, method
+    same = [r for r in matches if r["archive_sha256"] == source_sha]
+    if len({r["sha256"] for r in matches}) == 1:
+        return (same or matches)[0], method
+    if same and len({r["sha256"] for r in same}) == 1:
+        return same[0], "same-source-" + method
+    return None, "conflicting-candidates"
+
+
+def dependency_identity(row):
+    return row["archive_sha256"] + ":" + str(row["member_ordinal"])
+
+
+def build(source, root, expected=None, *, additional=None, additional_expected=None,
+          base=None, dependency_sink=None):
+    # Optional synthetic observation only; no CLI or persisted graph yet.
+    # A consumer must reject partial streams from a failed build.
+    if dependency_sink is not None and not callable(dependency_sink):
+        raise ValueError("Expected callable dependency sink")
     root = root.resolve()
     sources = [(source.resolve(strict=True), expected)]
     if additional is not None:
@@ -431,18 +452,22 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
 
     source_affine = []
     base_resolution = Counter()
-    def choose(matches, method, source_sha):
-        same = [r for r in matches if r["archive_sha256"] == source_sha]
-        if len({r["sha256"] for r in matches}) == 1:
-            return (same or matches)[0], method
-        # Restrict preference to the existing resolver candidate set.
-        if same and len({r["sha256"] for r in same}) == 1:
-            return same[0], "same-source-" + method
-        return None, "conflicting-candidates"
+    observed_references = observed_sources = 0
+    def emit_reference(ref, role, url, tier, method, target, cross_archive):
+        nonlocal observed_references, reference_ordinal
+        if dependency_sink is None:
+            return
+        if observed_references >= reference_limit:
+            raise ValueError("Dependency observation reference limit exceeded")
+        observed_references += 1
+        reference_ordinal += 1
+        dependency_sink(dict(event="reference", source_identity=source_identity,
+                             ordinal=reference_ordinal, ref=ref, target=url,
+                             role=role, charset=encoding, tier=tier, method=method,
+                             selected_identity=dependency_identity(target) if target else None,
+                             selected_sha256=target["sha256"] if target else None,
+                             cross_archive_only=cross_archive))
 
-    def resolve(url, encoding, source_sha):
-        matches, method = reference_candidates(url, encoding, index, folded)
-        return choose(matches, method, source_sha) if matches else (None, method)
     for row in records:
         if "presentation" not in row:
             continue
@@ -452,9 +477,19 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
         if not name.endswith(("/page.html", "/style.css")):
             shutil.copyfile(datafile, dest)
             continue
+        source_identity = dependency_identity(row) if dependency_sink is not None else None
+        reference_ordinal = 0
+        if dependency_sink is not None:
+            observed_sources += 1
+            dependency_sink(dict(event="source-start", source_identity=source_identity,
+                                 payload_sha256=row["sha256"],
+                                 kind="css" if name.endswith("/style.css") else "html"))
         if row["size"] > MAX_TEXT:
             row["presentation_skipped"] = "text size limit"
             dest.write_text(page("Preserved, not rendered", "<p>Text exceeds pilot rendering limit.</p>"), encoding="utf-8")
+            if dependency_sink is not None:
+                dependency_sink(dict(event="source-end", source_identity=source_identity,
+                                     coverage="skipped-text-limit", references=0, charset=None))
             continue
         css = name.endswith("/style.css")
         data = datafile.read_bytes()
@@ -471,13 +506,16 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
         def rewrite(ref, role):
             ref = ref.strip()
             if ref.startswith("#"):
+                emit_reference(ref, role, ref, "local-fragment", "local-fragment", None, False)
                 return ref
             try:
                 url = urljoin(base, ref)
-                target, method = resolve(url, encoding, row["archive_sha256"])
+                matches, tier = reference_candidates(url, encoding, index, folded)
+                target, method = choose_reference(matches, tier, row["archive_sha256"])
                 fragment = urlsplit(url).fragment
             except (ValueError, UnicodeError):
                 url, target, fragment, method = ref, None, "", "malformed-url"
+                tier = method
             resolution[method] += 1
             if base_missing is not None and row['id'] < base_missing:
                 base_resolution[method] += 1
@@ -490,11 +528,14 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                 # Count only links that require another archive, not duplicates
                 # where an equivalent occurrence also exists in the source.
                 key = (target["host"], bytes.fromhex(target["path_hex"]))
-                if not any(r["archive_sha256"] == row["archive_sha256"]
-                           for r in index[key]):
+                cross_archive = not any(r["archive_sha256"] == row["archive_sha256"]
+                                        for r in index[key])
+                if cross_archive:
                     resolution["cross-archive-only"] += 1
+                emit_reference(ref, role, url, tier, method, target, cross_archive)
                 relative = posixpath.relpath(target["presentation"], posixpath.dirname(name))
                 return relative + ("#" + fragment if fragment else "")
+            emit_reference(ref, role, url, tier, method, None, False)
             if len(missing) >= reference_limit:
                 raise ValueError("Missing-reference report limit exceeded")
             missing.append(dict(id=len(missing)+1, source=row["url"], source_id=row["id"],
@@ -514,6 +555,10 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             key = bytes.fromhex(row["path_hex"]).split(b"/")[1]
             sites[(row["host"], key)].append(row)
         dest.write_text(result, encoding="utf-8", errors="replace")
+        if dependency_sink is not None:
+            dependency_sink(dict(event="source-end", source_identity=source_identity,
+                                 coverage="parser-complete", references=reference_ordinal,
+                                 charset=encoding))
     body = '<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
     for (host, key), rows in sorted(sites.items()):
         label = key.decode("utf-8", "replace")
@@ -555,6 +600,9 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                        base_reference_resolution_counts=dict(base_resolution))
     (root/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     print(json.dumps(summary, indent=2), flush=True)
+    if dependency_sink is not None:
+        dependency_sink(dict(event="build-end", protocol=1, sources=observed_sources,
+                             references=observed_references))
     return summary
 
 class Handler(SimpleHTTPRequestHandler):

@@ -473,3 +473,31 @@ fs-verity fixture unavailable or not permitted. No full-suite rerun for
 this exact-allowlisted Geo28A change. Next capture all reference outcomes
 in a separate synthetic dependency model, including source-affine
 selection parity; prove coverage before any real archive integration.
+
+## Geo28B - Optional reference observation (14th December 2026)
+
+The existing bounded pilot build now accepts an optional Python callback
+(no CLI, sidecar database or native migration). Protocol 1 emits source
+start/end events for every indexed HTML/CSS presentation, including
+zero-reference pages and explicitly skipped oversized text, individual
+reference events in parser order with stable source member and per-source
+ordinal, original stripped reference, absolute target, role, actual charset,
+candidate tier, selected stable identity/digest or no selection, method and
+cross-archive-only flag, and a final build-end event. Local fragments
+are recorded separately, not counted as resolver attempts. The existing
+source-affinity selection is factored into a shared helper, with no policy
+change. No default output or manifest format changes. Callback mode
+uses the existing reference count budget for all observed references;
+callback storage, bytes, and durability are not bounded by this interface.
+A failed or incomplete stream is not a complete graph. Coverage is the
+current presentation parser's recognised reference callbacks only, not
+all links in archived HTML, scripts, dropped attributes, or skipped text.
+No archived code execution or live fallback.
+
+Synthetic old/new builds compare stable reference identities, source
+affinity, changed exact/case candidates, recovered missing targets,
+local fragments, unsupported/malformed URLs, CSS, zero-reference and
+skipped pages, counters, and byte-identical observed/unobserved output.
+Sink failure must propagate and cannot emit build-end. CI pending.
+Next: independent versioned dependency store, bounded indexed probe
+queries, verified additions and selective-vs-full reconstruction parity.

@@ -694,5 +694,103 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[0], "<p>café</p>")
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[2], "heuristic; review required")
 
+
+    def test_dependency_observation_covers_resolved_and_unresolved(self):
+        from geocities_rebuild.catalogue_queries import AddedReferenceKeys
+        from collections import Counter
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = root / "sources"
+            sources.mkdir()
+            a, b = sources / "a.tar.gz", sources / "b.tar.gz"
+            html = (b'<base href="/site/"><img src="logo.gif"><img src="LOGO.gif">'
+                    b'<img src="logo.gif"><img src="missing.gif"><a href="#local">local</a>'
+                    b'<a href="mailto:test@example.com">mail</a>'
+                    b'<a href="http://[broken">malformed</a>'
+                    b'<link href="style.css"><div style="background:url(logo.gif)"></div>'
+                    b'<img srcset="not-observed.gif 1x" onerror="ignored()">')
+            entries = [
+                [("example.com/index.html", html),
+                 ("example.com/site/logo.gif", b"old"),
+                 ("example.com/site/style.css", b'@import "empty.css"; p{background:url(logo.gif)}'),
+                 ("example.com/site/empty.css", b""),
+                 ("example.com/site/large.html", b"x" * 1200)],
+                [("example.com/site/logo.gif", b"conflict"),
+                 ("example.com/site/LOGO.gif", b"exact"),
+                 ("example.com/site/missing.gif", b"recovered")],
+            ]
+            for path, items in zip((a, b), entries):
+                with tarfile.open(path, "w:gz") as tar:
+                    for name, data in items:
+                        info = tarfile.TarInfo(name)
+                        info.size = len(data)
+                        tar.addfile(info, BytesIO(data))
+            pins = [sha256(path.read_bytes()).hexdigest() for path in (a, b)]
+            old, new = [], []
+            from unittest.mock import patch
+            with patch("geocities_rebuild.international_pilot.MAX_TEXT", 1000):
+                build(a, root / "old", pins[0], dependency_sink=old.append)
+                build(a, root / "new", pins[0], additional=b,
+                      additional_expected=pins[1], dependency_sink=new.append)
+                build(a, root / "plain", pins[0], additional=b, additional_expected=pins[1])
+            for path in (root / "new").rglob("*"):
+                if path.is_file():
+                    self.assertEqual(path.read_bytes(),
+                                     (root / "plain" / path.relative_to(root / "new")).read_bytes())
+            def refs(events):
+                return {(e["source_identity"], e["ordinal"]): e
+                        for e in events if e["event"] == "reference"}
+            before, after = refs(old), refs(new)
+            self.assertEqual(before.keys(), after.keys())
+            self.assertEqual(new[-1], dict(event="build-end", protocol=1, sources=4,
+                                          references=len(after)))
+            ends = {e["source_identity"]: e for e in new if e["event"] == "source-end"}
+            self.assertEqual(ends[pins[0]+":3"]["references"], 0)
+            self.assertEqual(ends[pins[0]+":4"]["coverage"], "skipped-text-limit")
+            self.assertEqual(sum(e["references"] for e in ends.values()), len(after))
+            self.assertTrue(any(e["method"] == "local-fragment" for e in after.values()))
+            self.assertTrue(any(e["method"] == "unsupported-url" for e in after.values()))
+            self.assertTrue(any(e["method"] == "malformed-url" for e in after.values()))
+            self.assertTrue(any(e["role"] == "css-import" for e in after.values()))
+            self.assertTrue(any(e["role"] == "css-url" for e in after.values()))
+            self.assertFalse(any(e["ref"] == "not-observed.gif 1x" for e in after.values()))
+            added = AddedReferenceKeys(("example.com", b"/site/" + name)
+                                       for name in (b"logo.gif", b"LOGO.gif", b"missing.gif"))
+            changes = 0
+            for key, current in after.items():
+                previous = before[key]
+                if current != previous:
+                    changes += 1
+                    self.assertEqual(added.classify(previous["target"], previous["charset"]),
+                                     "potential-impact")
+            self.assertGreater(changes, 0)
+            first = after[pins[0]+":0", 1]
+            self.assertEqual(first["method"], "same-source-exact")
+            self.assertEqual(first["selected_identity"], pins[0]+":1")
+            self.assertEqual(after[pins[0]+":0", 2]["selected_identity"], pins[1]+":1")
+            self.assertEqual(after[pins[0]+":0", 4]["selected_identity"], pins[1]+":2")
+            self.assertTrue(after[pins[0]+":0", 4]["cross_archive_only"])
+            manifest = json.loads((root / "new" / "manifest.json").read_text())
+            counts = Counter(e["method"] for e in after.values()
+                             if e["method"] != "local-fragment")
+            cross = sum(e["cross_archive_only"] for e in after.values())
+            if cross:
+                counts["cross-archive-only"] = cross
+            self.assertEqual(dict(counts), manifest["resolution_counts"])
+            self.assertEqual(sum(e["selected_identity"] is None and e["method"] != "local-fragment"
+                                 for e in after.values()), len(manifest["missing"]))
+            self.assertEqual(sum(e["method"].startswith("same-source-") for e in after.values()),
+                             len(manifest["source_affine"]))
+            self.assertEqual([sha256(path.read_bytes()).hexdigest() for path in (a,b)], pins)
+            failed = []
+            def stop(event):
+                failed.append(event)
+                if event["event"] == "reference":
+                    raise RuntimeError("synthetic sink failure")
+            with self.assertRaisesRegex(RuntimeError, "synthetic sink failure"):
+                build(a, root / "failed", pins[0], dependency_sink=stop)
+            self.assertFalse(any(e["event"] == "build-end" for e in failed))
+            self.assertFalse((root / "failed" / "summary.json").exists())
+
 if __name__ == "__main__":
     unittest.main()
