@@ -2222,11 +2222,11 @@ print(json.dumps(result, sort_keys=True), flush=True)
                 return cq._write_integration_manifest(base,archives=iter(archives),
                     records=(row for row in rows),payload_bytes=42,stored_bytes=21,
                     missing=iter(missing),affine=iter(affine),resolution_counts=counts)
-            with patch.object(cq,"MAX_APPEND_RAW_BYTES",len(data)-1):
+            with patch.object(cq,"MAX_INTEGRATION_MANIFEST_BYTES",len(data)-1):
                 with self.assertRaisesRegex(cq.CandidateLimit,"manifest byte budget"):
                     write()
             self.assertEqual(list(base.iterdir()),[])
-            with patch.object(cq,"MAX_APPEND_RAW_BYTES",len(data)):
+            with patch.object(cq,"MAX_INTEGRATION_MANIFEST_BYTES",len(data)):
                 digest=write()
             self.assertEqual((base/"manifest.json").read_bytes(),data)
             self.assertEqual(digest,sha256(data).hexdigest())
@@ -2616,4 +2616,56 @@ print(json.dumps(result, sort_keys=True), flush=True)
                     with self.assertRaisesRegex(cq.CandidateLimit,"Global report byte budget"):
                         cq.regenerate_site(plan,payload,retained,lambda n,d:None,
                             retained_text_pins=text_pins)
+
+    def test_independent_metadata_budgets_and_scratch_sum(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,[
+                [("index.html",b'<img src="absent.gif"><img src="new.gif">')],
+                [("new.gif",b"new")]])
+            old=base/"old"
+            binding=dict(expected_manifest_sha256=opts["old_manifest_sha256"],
+                         expected_catalogue_sha256=opts["old_catalogue_sha256"])
+            inventory=cq.seal_presentation_inventory(old,cat1,base/"inventory",**binding)
+            source=base/"sources"/"b.tar.gz"
+            packet=base/"packet"
+            receipt=cq.extract_appended_archive_batch([(source,file_digest(source))],
+                cat1,packet,**binding)
+            pp=dict(binding,expected_packet_sha256=receipt["packet_sha256"])
+            # Candidate metadata is independent of the append comparison cap.
+            with patch.object(cq,"MAX_CANDIDATE_RAW_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Candidate metadata"):
+                    cq.build_append_candidate(cat1,packet,base/"small-candidate",**pp)
+            candidate=base/"candidate"
+            with patch.object(cq,"MAX_APPEND_RAW_BYTES",1):
+                cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+            args=dict(pp,expected_candidate_sha256=cand["database_sha256"],
+                expected_dependency_sha256=opts["dependency_sha256"],
+                expected_inventory_sha256=inventory["inventory_sha256"])
+            def integrate(name):
+                return cq.reconstruct_append_candidate(old,cat1,dep,base/"inventory",
+                    packet,candidate,base/name,**args,return_audit_rows=False)
+            with patch.object(cq,"MAX_APPEND_RAW_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Append comparison"):
+                    integrate("small-comparison")
+            with patch.object(cq,"MAX_INTEGRATION_AUDIT_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Scratch audit"):
+                    integrate("small-audit")
+            with patch.object(cq,"MAX_INTEGRATION_MANIFEST_BYTES",1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"Integration manifest"):
+                    integrate("small-manifest")
+            self.assertFalse((base/"small-manifest"/"manifest.json").exists())
+            result=integrate("accepted")
+            self.assertEqual(result["missing_count"],1)
+            self.assertEqual(json.loads((base/"accepted"/"manifest.json").read_text()),
+                json.loads((base/"expanded"/"manifest.json").read_text()))
+            before=cq.integration_scratch_bytes()
+            with patch.object(cq,"MAX_INTEGRATION_MANIFEST_BYTES",cq.MAX_INTEGRATION_MANIFEST_BYTES+17), \
+                 patch.object(cq,"MAX_INTEGRATION_AUDIT_BYTES",cq.MAX_INTEGRATION_AUDIT_BYTES+23):
+                self.assertEqual(cq.integration_scratch_bytes(),before+40)
+            with patch.object(cq,"MAX_APPEND_RAW_BYTES",1), \
+                 patch.object(cq,"MAX_CANDIDATE_RAW_BYTES",1):
+                self.assertEqual(cq.integration_scratch_bytes(),before)
 

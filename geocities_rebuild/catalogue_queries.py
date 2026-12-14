@@ -753,7 +753,10 @@ class DependencyQueries:
 
 
 MAX_APPEND_MEMBERS = 100000
-MAX_APPEND_RAW_BYTES = 128 * 1024**2
+MAX_APPEND_RAW_BYTES = 128 * 1024**2  # append comparison
+MAX_CANDIDATE_RAW_BYTES = 128 * 1024**2
+MAX_INTEGRATION_MANIFEST_BYTES = 128 * 1024**2
+MAX_INTEGRATION_AUDIT_BYTES = 128 * 1024**2
 MAX_PLAN_PROBES = 2 * MAX_IMPACT_KEYS
 MAX_PLAN_POSTINGS = 2_000_000
 
@@ -2675,14 +2678,14 @@ def build_append_candidate(catalogue_directory, packet_directory, output, *,
                     if original != row_values(section,row,count,raw):
                         raise ValueError("Retained typed projection mismatch")
                     raw_bytes += len(raw)
-                    if raw_bytes > MAX_APPEND_RAW_BYTES:
+                    if raw_bytes > MAX_CANDIDATE_RAW_BYTES:
                         raise CandidateLimit("Candidate metadata byte budget exceeded")
                     add_row(db,section,row,count,raw)
                     count += 1
                 for row in added:
                     raw = packed(row)
                     raw_bytes += len(raw)
-                    if raw_bytes > MAX_APPEND_RAW_BYTES:
+                    if raw_bytes > MAX_CANDIDATE_RAW_BYTES:
                         raise CandidateLimit("Candidate metadata byte budget exceeded")
                     add_row(db,section,row,count,raw)
                     count += 1
@@ -2830,7 +2833,7 @@ def _write_integration_manifest(output, *, archives, records, payload_bytes,
                 nonlocal total
                 chunk=data.encode("ascii")
                 total+=len(chunk)
-                if total>MAX_APPEND_RAW_BYTES:
+                if total>MAX_INTEGRATION_MANIFEST_BYTES:
                     raise CandidateLimit("Integration manifest byte budget exceeded")
                 stream.write(chunk)
                 digest.update(chunk)
@@ -2870,6 +2873,17 @@ def _write_integration_manifest(output, *, archives, records, payload_bytes,
     return digest.hexdigest()
 
 
+def integration_scratch_bytes():
+    """Conservative sum for coexisting integration output and private spools.
+
+    Not a filesystem quota: caller must still budget packet, databases,
+    filesystem overhead and later publication operations separately.
+    """
+    return (MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES +
+            MAX_INTEGRATION_MANIFEST_BYTES + MAX_INTEGRATION_AUDIT_BYTES +
+            MAX_SOURCE_SPOOL_BYTES)
+
+
 def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency_directory,
                                  inventory_directory, packet_directory, candidate_directory,
                                  output, *, expected_manifest_sha256, expected_catalogue_sha256,
@@ -2898,7 +2912,7 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         raise FileExistsError(output)
     if type(return_audit_rows) is not bool:
         raise ValueError("Expected boolean audit return option")
-    if shutil.disk_usage(output.parent).free < MAX_INTEGRATION_PAYLOAD_BYTES + MAX_REGEN_BYTES + 2*MAX_APPEND_RAW_BYTES + MAX_SOURCE_SPOOL_BYTES:
+    if shutil.disk_usage(output.parent).free < integration_scratch_bytes():
         raise ValueError("Insufficient integration scratch capacity")
     binding = dict(expected_manifest_sha256=expected_manifest_sha256,
                    expected_catalogue_sha256=expected_catalogue_sha256)
@@ -3001,7 +3015,7 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         def charge_audit(size):
             nonlocal audit_bytes
             audit_bytes+=size
-            if audit_bytes>MAX_APPEND_RAW_BYTES:
+            if audit_bytes>MAX_INTEGRATION_AUDIT_BYTES:
                 raise CandidateLimit("Scratch audit byte budget exceeded")
         audit_rows=tuple(_AuditSpool(scratch.enter_context(
             TemporaryFile(mode="w+b",dir=output.parent)),charge_audit) for _ in range(2))
