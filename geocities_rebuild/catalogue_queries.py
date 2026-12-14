@@ -797,11 +797,36 @@ def verified_append_keys(old, expanded):
                       folded_keys=len(keys.folded))
 
 
+def terminal_unavailable(url, encoding):
+    """Only canonical unsupported URLs are invariant under archive addition.
+
+    Preserve the old unclassified DB status and missing audit, rather than
+    assert indexed coverage. Invalid encodings, oversized and malformed
+    inputs still require review.
+    """
+    if not isinstance(url, str) or not isinstance(encoding, str) or not encoding or len(encoding)>128:
+        return None
+    try:
+        if len(url.encode("utf-8"))>MAX_REFERENCE_BYTES:
+            return None
+        "".encode(encoding)
+    except (LookupError, UnicodeError, TypeError, ValueError):
+        return None
+    _, reason = reference_candidates(url, encoding, {}, {})
+    if reason != "unsupported-url":
+        return None
+    return dict(tier=reason,method=reason,selected_identity=None,
+                selected_sha256=None,cross_archive_only=False)
+
+
 def observed_resolution(catalogue, reference):
-    """Recompute a classified reference using canonical tier/affinity rules."""
+    """Recompute indexed outcomes or prove a terminal unavailable outcome."""
     url, charset = reference["target"], reference["charset"]
     if reference_probes(url,charset) is None:
-        raise ValueError("Unclassified reference requires review")
+        terminal = terminal_unavailable(url,charset)
+        if terminal is None:
+            raise ValueError("Unclassified reference requires review")
+        return terminal
     source_sha, _ = parse_occurrence_identity(reference["source_identity"])
     matches, tier = catalogue.candidates(url,charset)
     selected, method = choose_reference(matches,tier,source_sha)
@@ -922,6 +947,13 @@ class SelectivePlan:
             before = {k:ref[k] for k in ("tier","method","selected_identity",
                                         "selected_sha256","cross_archive_only")}
             after = before
+            review = status=="unclassified"
+            if review:
+                terminal = terminal_unavailable(ref["target"],ref["charset"])
+                if terminal is not None:
+                    if before != terminal:
+                        raise ValueError("Terminal unavailable observation mismatch")
+                    review = False
             impacted = change is not None and change["id"] == ref_id
             if impacted:
                 after = change["after"]
@@ -947,8 +979,8 @@ class SelectivePlan:
                        before=before,after=after,
                        old_missing_id=old_mid,new_missing_id=new_mid,
                        impacted=impacted,missing_link_shift=link_shift,
-                       requires_review=status=="unclassified",
-                       requires_render=before!=after or link_shift or status=="unclassified")
+                       requires_review=review,
+                       requires_render=before!=after or link_shift or review)
         if change is not None or old_missing.fetchone() is not None:
             raise ValueError("Incomplete retained projection")
 
@@ -967,8 +999,13 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
     provisional result. An interrupted or failed sink is not a complete site.
     No archive reads, CLI, native publication or ingestion.
     """
-    if plan.dependencies.unclassified_page(limit=1)["rows"] or plan.dependencies.skipped_source_page(limit=1)["rows"]:
-        raise ValueError("Retained dependency coverage requires review")
+    # Review unknown inputs before emitting anything. Known terminal
+    # unsupported URLs retain their unavailable audit and never go live.
+    for (raw,) in plan.dependencies.db.execute("SELECT raw FROM refs WHERE status='unclassified'"):
+        ref = json.loads(raw)
+        terminal = terminal_unavailable(ref["target"],ref["charset"])
+        if terminal is None or any(ref[k]!=v for k,v in terminal.items()):
+            raise ValueError("Retained dependency coverage requires review")
     if not isinstance(retained_text_pins, dict) or len(retained_text_pins)>MAX_DEPENDENCY_SOURCES:
         raise ValueError("Independent retained text digest inventory required")
     for identity,digest in retained_text_pins.items():
@@ -1054,7 +1091,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
         if old:
             coverage=plan.dependencies.db.execute(
                 "SELECT coverage,references_count FROM sources WHERE identity=?",(identity,)).fetchone()
-            if coverage is None or coverage[0]!="parser-complete":
+            if coverage is None or coverage[0] not in ("parser-complete","skipped-text-limit"):
                 raise ValueError("Missing retained source coverage")
             if current is not None and current[0]==identity:
                 projected=list(current[1])
@@ -1062,8 +1099,21 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
             if len(projected)!=coverage[1]:
                 raise ValueError("Retained source projection count mismatch")
         css=name.endswith("/style.css")
-        if row["size"]>MAX_TEXT:
-            raise ValueError("Oversized appended text requires review")
+        if row.get("presentation_skipped") or row["size"]>MAX_TEXT:
+            if (row.get("presentation_skipped")!="text size limit" or row["size"]<=MAX_TEXT
+                    or (old and (coverage!=("skipped-text-limit",0) or projected))):
+                raise ValueError("Skipped text metadata requires review")
+            placeholder=page("Preserved, not rendered",
+                "<p>Text exceeds pilot rendering limit.</p>").encode("utf-8")
+            if old:
+                actual=charge(read_retained(row))
+                if actual!=placeholder or sha256(actual).hexdigest()!=retained_text_pins[identity]:
+                    raise ValueError("Skipped presentation fixity mismatch")
+            write(name,placeholder)
+            operations["copied_text" if old else "new_text"]+=1
+            continue
+        if old and coverage[0]!="parser-complete":
+            raise ValueError("Unexpected skipped source coverage")
         if not css:
             sites[row["host"],bytes.fromhex(row["path_hex"]).split(b"/")[1]].append(row)
         dirty=not old or any(r["requires_render"] for r in projected)
@@ -1102,9 +1152,7 @@ def regenerate_site(plan, read_payload, read_retained, emit, *, retained_text_pi
                     url=urljoin(base,ref)
                     urlsplit(url)
                 except (ValueError,UnicodeError):
-                    url=ref
-                    outcome=dict(tier="malformed-url",method="malformed-url",
-                                 selected_identity=None,selected_sha256=None,cross_archive_only=False)
+                    raise ValueError("Unclassified malformed reference requires review")
                 else:
                     # Newly appended unclassified inputs also require review.
                     outcome=observed_resolution(plan.expanded,dict(target=url,charset=encoding,
@@ -1313,8 +1361,6 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
                           expected_database_sha256=expected_catalogue_sha256) as catalogue, \
          DependencyQueries(dependency_directory, **verification,
                            expected_database_sha256=expected_dependency_sha256) as deps:
-        if deps.unclassified_page(limit=1)["rows"] or deps.skipped_source_page(limit=1)["rows"]:
-            raise ValueError("Retained dependency coverage requires review")
         ref_rows = iter(deps.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id"))
         missing_rows = iter(catalogue.db.execute("SELECT raw FROM missing ORDER BY id"))
         affine_rows = iter(catalogue.db.execute("SELECT raw FROM affine ORDER BY seq"))
@@ -1349,16 +1395,28 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
             identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
             css = name.endswith("/style.css")
             digest, size = pin(row["sha256"]), natural(row["size"])
-            if row.get("presentation_skipped") or size > MAX_TEXT:
-                raise ValueError("Retained skipped text requires review")
+            skipped = bool(row.get("presentation_skipped") or size > MAX_TEXT)
+            if skipped and (row.get("presentation_skipped")!="text size limit" or size<=MAX_TEXT):
+                raise ValueError("Retained skipped text metadata mismatch")
             rel = Path("payloads") / "sha256" / digest[:2] / digest
             if row["payload"] != rel.as_posix():
                 raise ValueError("Noncanonical retained payload path")
             obj = root / rel
             if any((root / p).is_symlink() for p in (rel, *rel.parents) if p != Path(".")) or not obj.is_file():
                 raise ValueError("Invalid retained payload file")
-            if size > MAX_REGEN_DOCUMENT or input_bytes + size > MAX_REGEN_BYTES:
+            if input_bytes + size > MAX_REGEN_BYTES or (not skipped and size > MAX_REGEN_DOCUMENT):
                 raise CandidateLimit("Reparse input byte budget exceeded")
+            if skipped:
+                if obj.stat().st_size!=size or file_digest(obj)!=digest:
+                    raise ValueError("Retained skipped payload fixity mismatch")
+                input_bytes += size
+                coverage = deps.db.execute("SELECT payload,kind,coverage,charset,references_count "
+                    "FROM sources WHERE identity=?", (identity,)).fetchone()
+                if coverage != (digest, "css" if css else "html", "skipped-text-limit", None, 0):
+                    raise ValueError("Retained skipped source observation mismatch")
+                verify_bytes(name,page("Preserved, not rendered",
+                    "<p>Text exceeds pilot rendering limit.</p>").encode("utf-8"),pins[identity])
+                continue
             with obj.open("rb") as stream:
                 data = stream.read(size + 1)
             if len(data) != size or sha256(data).hexdigest() != digest:
@@ -1395,9 +1453,7 @@ def verify_retained_reparse(reconstruction, catalogue_directory, dependency_dire
                     except (ValueError, UnicodeError) as exc:
                         raise ValueError("Unclassified reference requires review") from exc
                     probes = reference_probes(url, encoding)
-                    if probes is None:
-                        raise ValueError("Unclassified reference requires review")
-                    status = "indexed"
+                    status = "indexed" if probes is not None else "unclassified"
                     outcome = observed_resolution(catalogue, dict(target=url, charset=encoding,
                                                                   source_identity=identity))
                 event = dict(event="reference", source_identity=identity, ordinal=ordinal,
@@ -1509,10 +1565,11 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
                 css = name.endswith("/style.css")
                 identity = occurrence_identity(row["archive_sha256"], row["member_ordinal"])
                 digest, size = pin(row["sha256"]), natural(row["size"])
-                if row.get("presentation_skipped") or size > MAX_TEXT:
-                    raise ValueError("Renewal skipped text requires review")
+                skipped = bool(row.get("presentation_skipped") or size > MAX_TEXT)
+                if skipped and (row.get("presentation_skipped")!="text size limit" or size<=MAX_TEXT):
+                    raise ValueError("Renewal skipped text metadata mismatch")
                 payload_bytes += size
-                if size > MAX_REGEN_DOCUMENT or payload_bytes > MAX_REGEN_BYTES:
+                if (not skipped and size > MAX_REGEN_DOCUMENT) or payload_bytes > MAX_REGEN_BYTES:
                     raise CandidateLimit("Renewal payload budget exceeded")
                 rel = Path("payloads") / "sha256" / digest[:2] / digest
                 obj = root / rel
@@ -1520,6 +1577,14 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
                         or any((root / p).is_symlink() for p in (rel, *rel.parents)
                                if p != Path(".")) or not obj.is_file()):
                     raise ValueError("Invalid renewal payload path")
+                if skipped:
+                    if obj.stat().st_size!=size or file_digest(obj)!=digest:
+                        raise ValueError("Renewal skipped payload fixity mismatch")
+                    yield dict(event="source-start",source_identity=identity,
+                               payload_sha256=digest,kind="css" if css else "html")
+                    yield dict(event="source-end",source_identity=identity,
+                               coverage="skipped-text-limit",references=0,charset=None)
+                    continue
                 with obj.open("rb") as stream:
                     data = stream.read(size + 1)
                 if len(data) != size or sha256(data).hexdigest() != digest:
@@ -2199,7 +2264,8 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
             raise CandidateLimit("Integration manifest byte budget exceeded")
         # Same corpus-level fields as a clean pilot build. Incremental
         # operation counts remain separate, and are not clean-build metrics.
-        html_rows = [r for r in records if r.get("presentation", "").endswith("/page.html")]
+        html_rows = [r for r in records if r.get("presentation", "").endswith("/page.html")
+                     and not r.get("presentation_skipped")]
         site_keys = {(r["host"], bytes.fromhex(r["path_hex"]).split(b"/")[1]) for r in html_rows}
         key_digests = defaultdict(set)
         for row in records:

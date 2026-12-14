@@ -848,39 +848,57 @@ class CatalogueQueriesTest(unittest.TestCase):
                              (cat2, "expanded_catalogue_sha256")):
                 self.assertEqual(file_digest(cat / "catalogue.sqlite3"), opts[key])
 
-    def test_regeneration_rejects_unclassified_and_skipped_documents(self):
-        cases = [
-            ("retained-unclassified", b'<a href="mailto:x@example.com">mail</a>',
-             b"<p>new</p>", None, "Retained dependency coverage"),
-            ("retained-skipped", b"x" * 500, b"<p>new</p>", 100,
-             "Retained dependency coverage"),
-            ("appended-unclassified", b"<p>old</p>",
-             b'<a href="mailto:x@example.com">mail</a>', None, "Unclassified|unclassified|Unsupported|unsupported"),
-            ("appended-skipped", b"<p>old</p>", b"x" * 500, 100,
-             "Oversized appended text"),
-        ]
+    def test_regeneration_terminal_unavailable_and_skipped_documents(self):
         from contextlib import nullcontext
-        for name, old, new, text_limit, error in cases:
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, renew_dependency_store, verify_retained_reparse)
+        cases = [
+            ("retained-terminal", b'<a href="mailto:x@example.com">mail</a>', b"<p>new</p>", None),
+            ("appended-terminal", b"<p>old</p>", b'<a href="mailto:x@example.com">mail</a>', None),
+            ("retained-skipped", b"x" * 500, b"<p>new</p>", 100),
+            ("appended-skipped", b"<p>old</p>", b"x" * 500, 100),
+        ]
+        for name,old,new,text_limit in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
-                base = Path(tmp)
-                entries = [[("old.html", old)], [("new.html", new)]]
-                (cat1, cat2, dep, opts, pins, payload, retained,
-                 reads, retained_reads) = self._extended_regeneration_fixture(
-                    base, entries, text_limit=text_limit)
-                emitted = []
-                with SelectivePlan(cat1, cat2, dep, **opts) as plan:
-                    with (patch("geocities_rebuild.catalogue_queries.MAX_TEXT", text_limit)
-                          if text_limit is not None else nullcontext()):
-                        with self.assertRaisesRegex(ValueError, error):
-                            regenerate_site(plan, payload, retained,
-                                            lambda n, d: emitted.append(n),
-                                            retained_text_pins=pins)
-                if name.startswith("retained"):
-                    self.assertEqual(emitted, [])
-                    self.assertEqual(reads, [])
-                    self.assertEqual(retained_reads, [])
-                self.assertNotIn("index.html", emitted)
-                self.assertNotIn("missing.html", emitted)
+                base=Path(tmp)
+                (cat1,cat2,dep,opts,pins,payload,retained,reads,retained_reads)=(
+                    self._extended_regeneration_fixture(base,[[("old.html",old)],[("new.html",new)]],
+                        text_limit=text_limit))
+                emitted={}
+                with (patch("geocities_rebuild.catalogue_queries.MAX_TEXT",text_limit)
+                      if text_limit is not None else nullcontext()):
+                    with SelectivePlan(cat1,cat2,dep,**opts) as plan:
+                        result=regenerate_site(plan,payload,retained,
+                            lambda n,d:emitted.update({n:d}),retained_text_pins=pins)
+                    expected={p.relative_to(base/"expanded"/"site").as_posix():p.read_bytes()
+                        for p in (base/"expanded"/"site").rglob("*") if p.is_file()}
+                    self.assertEqual(emitted,expected)
+                    manifest=json.loads((base/"expanded"/"manifest.json").read_text())
+                    for key in ("missing","source_affine","resolution_counts"):
+                        self.assertEqual(result[key],manifest[key])
+                    binding=dict(expected_manifest_sha256=opts["expanded_manifest_sha256"],
+                                 expected_catalogue_sha256=opts["expanded_catalogue_sha256"])
+                    inventory=base/"inventory"
+                    inv=seal_presentation_inventory(base/"expanded",cat2,inventory,**binding)
+                    binding["expected_inventory_sha256"]=inv["inventory_sha256"]
+                    renewed=renew_dependency_store(base/"expanded",cat2,inventory,base/"renewed",**binding)
+                    self.assertEqual(renewed["skipped_sources"],int(text_limit is not None))
+                    self.assertEqual(renewed["status_counts"].get("unclassified",0),
+                                     int(text_limit is None))
+                    self.assertEqual(verify_retained_reparse(base/"expanded",cat2,base/"renewed",
+                        inventory,**binding,expected_dependency_sha256=renewed["database_sha256"]),
+                        renewed["verification"])
+        # Truly malformed references remain fail closed, not guessed.
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            cat1,cat2,dep,opts,pins,payload,retained,_,_=self._extended_regeneration_fixture(
+                base,[[("old.html",b'<a href="http://[broken">bad</a>')],[("new.html",b"new")]])
+            emitted=[]
+            with SelectivePlan(cat1,cat2,dep,**opts) as plan:
+                with self.assertRaisesRegex(ValueError,"coverage requires review"):
+                    regenerate_site(plan,payload,retained,lambda n,d:emitted.append(n),
+                                    retained_text_pins=pins)
+            self.assertEqual(emitted,[])
 
 
     def test_independent_presentation_inventory_seal_and_reopen(self):
