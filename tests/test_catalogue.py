@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from geocities_rebuild.catalogue import (build_catalogue, benchmark, Stream,
-                                        open_catalogue, file_digest)
+                                        open_catalogue, file_digest, resumable_stage,
+                                        stage_checkpoint)
 from geocities_rebuild.catalogue_queries import CatalogueQueries
 
 
@@ -178,3 +179,85 @@ class CatalogueTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "header identity"):
                 open_catalogue(out, legacy_manifest=root/"manifest.json",
                                expected_manifest_sha256=report["source_manifest_sha256"])
+
+    def test_resumable_stage_process_exit_and_prefix_verification(self):
+        import subprocess
+        import sys
+        from geocities_rebuild import catalogue
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base/"input"
+            fixture(root, 7, 13)
+            manifest, summary = root/"manifest.json", root/"summary.json"
+            pins = dict(expected_manifest_sha256=file_digest(manifest),
+                        expected_summary_sha256=file_digest(summary), batch_rows=3)
+            # Kill a disposable worker immediately before or after its
+            # second transaction commit. SQLite must recover the prefix.
+            worker = """
+import os, sys
+from pathlib import Path
+from geocities_rebuild import catalogue
+root, out = map(Path, sys.argv[1:3])
+when, mp, sp = sys.argv[3:]
+original = catalogue.commit_stage_batch
+calls = 0
+def interrupt(db, state, processed, complete=False):
+    global calls
+    calls += 1
+    if calls == 2 and when == 'before':
+        # Checkpoint update and inserted rows are still uncommitted.
+        db.execute('UPDATE ingestion_checkpoint SET raw=? WHERE id=1',
+                   (catalogue.packed(dict(state, processed=processed)),))
+        os._exit(71)
+    result = original(db, state, processed, complete)
+    if calls == 2 and when == 'after':
+        os._exit(71)
+    return result
+catalogue.commit_stage_batch = interrupt
+catalogue.resumable_stage(root, out, expected_manifest_sha256=mp,
+                          expected_summary_sha256=sp, batch_rows=3)
+"""
+            clean = base/"clean"
+            expected = resumable_stage(root, clean, **pins)
+            for when, committed in (("before", 3), ("after", 6)):
+                out = base/when
+                p = subprocess.run([sys.executable, "-B", "-c", worker,
+                                    str(root), str(out), when,
+                                    pins["expected_manifest_sha256"],
+                                    pins["expected_summary_sha256"]],
+                                   timeout=30, check=False)
+                self.assertEqual(p.returncode, 71)
+                self.assertFalse((out/"complete.json").exists())
+                with self.assertRaises(FileExistsError):
+                    resumable_stage(root, out, **pins)
+                result = resumable_stage(root, out, resume=True, **pins)
+                self.assertEqual(result["previously_committed"], committed)
+                self.assertEqual(result["counts"], expected["counts"])
+                self.assertEqual(result["processed"], expected["processed"])
+                with closing(sqlite3.connect(out/"stage.sqlite3")) as actual, closing(
+                        sqlite3.connect(clean/"stage.sqlite3")) as reference:
+                    for table, order in catalogue.TABLES.values():
+                        sql = "SELECT * FROM " + table + " ORDER BY " + order
+                        self.assertEqual(actual.execute(sql).fetchall(),
+                                         reference.execute(sql).fetchall())
+                    self.assertEqual(stage_checkpoint(actual), stage_checkpoint(reference))
+                before = file_digest(out/"stage.sqlite3")
+                again = resumable_stage(root, out, resume=True, **pins)
+                self.assertEqual(again["previously_committed"], expected["processed"])
+                self.assertEqual(file_digest(out/"stage.sqlite3"), before)
+                with self.assertRaises(ValueError):
+                    resumable_stage(root, out, resume=True,
+                                    **dict(pins, expected_summary_sha256="0"*64))
+                with self.assertRaises(ValueError):
+                    CatalogueQueries(out)
+            damaged = base/"damaged"
+            shutil.copytree(clean, damaged)
+            with closing(sqlite3.connect(damaged/"stage.sqlite3")) as db, db:
+                db.execute("UPDATE occurrences SET size=2 WHERE id=0")
+            with self.assertRaisesRegex(ValueError, "prefix mismatch"):
+                resumable_stage(root, damaged, resume=True, **pins)
+            self.assertFalse((damaged/"complete.json").exists())
+            self.assertEqual(file_digest(manifest), pins["expected_manifest_sha256"])
+            self.assertEqual(file_digest(summary), pins["expected_summary_sha256"])
+

@@ -490,6 +490,202 @@ def build_catalogue(root, output):
     return report
 
 
+
+STAGE_PROTOCOL = 1
+STAGE_APPLICATION_ID = 0x47435331  # GCS1; never a published catalogue
+STAGE_SCHEMA = """
+CREATE TABLE ingestion_checkpoint(
+ id INTEGER PRIMARY KEY CHECK(id=1), raw TEXT NOT NULL);
+"""
+MAX_BATCH_ROWS = 1000
+MAX_BATCH_BYTES = 16 * 1024**2
+SUMMARY_KEYS = {"archives": "archive_count", "records": "entries",
+                "missing": "missing_references",
+                "source_affine": "source_affine_references"}
+
+
+def stage_checkpoint(db):
+    rows = db.execute("SELECT id,raw FROM ingestion_checkpoint").fetchall()
+    if len(rows) != 1 or rows[0][0] != 1:
+        raise ValueError("Missing or invalid ingestion checkpoint")
+    return json.loads(rows[0][1], object_pairs_hook=unique_pairs)
+
+
+def commit_stage_batch(db, state, processed, complete=False):
+    """Rows and continuation advance in exactly the same transaction."""
+    next_state = dict(state, processed=processed, complete=complete)
+    db.execute("UPDATE ingestion_checkpoint SET raw=? WHERE id=1",
+               (packed(next_state),))
+    db.commit()
+    return next_state
+
+
+def check_stage_prefix(db, counts, metadata_count):
+    for section, (table, _) in TABLES.items():
+        if db.execute("SELECT COUNT(*) FROM " + table).fetchone() != (counts[section],):
+            raise ValueError("Checkpoint row count mismatch: " + section)
+    if db.execute("SELECT COUNT(*) FROM metadata").fetchone() != (metadata_count,):
+        raise ValueError("Checkpoint metadata count mismatch")
+
+
+def resumable_stage(root, output, *, expected_manifest_sha256,
+                    expected_summary_sha256, resume=False, batch_rows=1000):
+    """Isolated metadata-only import prototype; never publishes a catalogue.
+
+    Explicit resume uses an independently pinned manifest and summary,
+    replays their committed prefix from the beginning and checks every
+    typed projection before inserting more rows. No unverified byte offset,
+    archive reads, or modification of an existing published catalogue.
+    Single operator, trusted quiescent local inputs and stage only.
+    """
+    if type(batch_rows) is not int or not 1 <= batch_rows <= MAX_BATCH_ROWS:
+        raise ValueError("Invalid transaction row budget")
+    if type(resume) is not bool:
+        raise ValueError("Explicit resume flag required")
+    root, output = Path(root).resolve(), Path(output).resolve()
+    if output == root or root in output.parents or output in root.parents:
+        raise ValueError("Stage must be separate from reconstruction")
+    manifest, summary_path = root/"manifest.json", root/"summary.json"
+    size = manifest.stat().st_size
+    if size > MAX_MANIFEST or summary_path.stat().st_size > MAX_VALUE:
+        raise ValueError("Prototype input size budget exceeded")
+    source_pin, summary_pin = pin(expected_manifest_sha256), pin(expected_summary_sha256)
+    if file_digest(manifest) != source_pin or file_digest(summary_path) != summary_pin:
+        raise ValueError("Stage source pin mismatch")
+    summary = json.loads(summary_path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs)
+    expected_counts = {section: natural(summary[key]) for section, key in SUMMARY_KEYS.items()}
+    if any(n > MAX_ROWS[section] for section, n in expected_counts.items()):
+        raise ValueError("Stage row budget exceeded")
+    job = dict(protocol=STAGE_PROTOCOL, manifest_sha256=source_pin,
+               manifest_bytes=size, summary_sha256=summary_pin,
+               counts=expected_counts)
+    database = output/"stage.sqlite3"
+    if resume:
+        if (not database.is_file() or database.is_symlink() or
+                (output/"complete.json").exists() or
+                (output/"catalogue.sqlite3").exists()):
+            raise ValueError("Not an isolated resumable stage")
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = database.with_name(database.name+suffix)
+            if sidecar.is_symlink() or (suffix != "-journal" and sidecar.exists()):
+                raise ValueError("Unexpected stage sidecar")
+    else:
+        if shutil.disk_usage(output.parent).free < 3*size + 512*1024**2:
+            raise ValueError("Insufficient scratch disk budget")
+        output.mkdir(mode=0o700)
+    # Resume must not silently recreate a missing file.
+    uri = database.as_uri() + ("?mode=rw" if resume else "?mode=rwc")
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA synchronous=FULL")
+        if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+            raise ValueError("Unexpected stage journal mode")
+        db.execute("PRAGMA max_page_count=1048576")
+        if not resume:
+            db.executescript("BEGIN IMMEDIATE;" + SCHEMA + INDEXES + STAGE_SCHEMA)
+            db.execute(f"PRAGMA application_id={STAGE_APPLICATION_ID}")
+            db.execute(f"PRAGMA user_version={STAGE_PROTOCOL}")
+            db.execute("INSERT INTO ingestion_checkpoint VALUES(1,?)",
+                       (packed(dict(job=job, processed=0, complete=False)),))
+            db.commit()
+        db.execute("BEGIN IMMEDIATE")
+        with closing(sqlite3.connect(":memory:")) as reference:
+            reference.executescript(SCHEMA + INDEXES + STAGE_SCHEMA)
+            if schema_rows(db) != schema_rows(reference):
+                raise ValueError("Unexpected stage schema")
+        if (db.execute("PRAGMA application_id").fetchone() != (STAGE_APPLICATION_ID,) or
+                db.execute("PRAGMA user_version").fetchone() != (STAGE_PROTOCOL,)):
+            raise ValueError("Unexpected stage header identity")
+        state = stage_checkpoint(db)
+        if (not isinstance(state, dict) or set(state) != {"job", "processed", "complete"} or
+                state["job"] != job or type(state["complete"]) is not bool):
+            raise ValueError("Stage checkpoint identity mismatch")
+        committed = natural(state["processed"])
+        counts = Counter()
+        metadata_count = processed = pending_rows = pending_bytes = 0
+        prefix_checked = False
+
+        def begin_next():
+            db.execute("BEGIN IMMEDIATE")
+            if stage_checkpoint(db) != state:
+                raise ValueError("Stage checkpoint changed concurrently")
+
+        with manifest.open(encoding="utf-8") as stream:
+            for section, row in Stream(stream).entries():
+                if section == "metadata":
+                    key, value = row
+                    raw = packed(value)
+                    values = (key, raw)
+                    lookup = ("SELECT * FROM metadata WHERE key=?", (key,))
+                else:
+                    table, order = TABLES[section]
+                    seq = counts[section]
+                    raw = packed(row)
+                    values = row_values(section, row, seq, raw)
+                    lookup = ("SELECT * FROM " + table + " WHERE " + order + "=?",
+                              (seq + (section == "missing"),))
+                    if seq >= expected_counts[section]:
+                        raise ValueError("Manifest exceeds expected row count")
+                if processed < committed:
+                    if db.execute(*lookup).fetchone() != values:
+                        raise ValueError("Committed stage prefix mismatch")
+                else:
+                    if not prefix_checked:
+                        check_stage_prefix(db, counts, metadata_count)
+                        prefix_checked = True
+                    if state["complete"]:
+                        raise ValueError("Completed stage has additional source rows")
+                    row_bytes = len(raw)
+                    if row_bytes > MAX_BATCH_BYTES:
+                        raise ValueError("Stage row exceeds transaction byte budget")
+                    if pending_rows and pending_bytes + row_bytes > MAX_BATCH_BYTES:
+                        state = commit_stage_batch(db, state, processed)
+                        begin_next()
+                        pending_rows = pending_bytes = 0
+                    if section == "metadata":
+                        db.execute("INSERT INTO metadata VALUES (?,?)", values)
+                    else:
+                        add_row(db, section, row, counts[section], raw)
+                    pending_rows += 1
+                    pending_bytes += row_bytes
+                if section == "metadata":
+                    metadata_count += 1
+                else:
+                    counts[section] += 1
+                processed += 1
+                if pending_rows == batch_rows:
+                    state = commit_stage_batch(db, state, processed)
+                    begin_next()
+                    pending_rows = pending_bytes = 0
+
+        if processed < committed:
+            raise ValueError("Checkpoint beyond source EOF")
+        check_stage_prefix(db, counts, metadata_count)
+        if any(counts[s] != expected_counts[s] for s in TABLES):
+            raise ValueError("Manifest/summary count mismatch")
+        if db.execute("SELECT raw FROM metadata WHERE key='payload_layout'").fetchone() != ('"sha256-v1"',):
+            raise ValueError("Unsupported payload layout")
+        if db.execute("""SELECT 1 FROM missing m JOIN occurrences o ON o.id=m.source
+                         WHERE o.archive<>m.archive OR o.host IS NULL LIMIT 1""").fetchone():
+            raise ValueError("Missing reference source identity mismatch")
+        if db.execute("""SELECT 1 FROM affine a JOIN occurrences s ON s.id=a.source
+                         JOIN occurrences t ON t.id=a.target
+                         WHERE s.host IS NULL OR t.host IS NULL LIMIT 1""").fetchone():
+            raise ValueError("Invalid affine occurrence identity")
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute(
+                "PRAGMA foreign_key_check").fetchone() is not None:
+            raise ValueError("Stage integrity check failed")
+        if file_digest(manifest) != source_pin or file_digest(summary_path) != summary_pin:
+            raise ValueError("Stage source changed during ingestion")
+        if not state["complete"]:
+            state = commit_stage_batch(db, state, processed, complete=True)
+        else:
+            db.rollback()
+    return dict(result="STAGED", counts=expected_counts, processed=processed,
+                previously_committed=committed, complete=True)
+
+
 def benchmark(output, **verification):
     """Read-only lookup diagnostics; sample real keys locally, emit no keys."""
     db = open_catalogue(output, **verification)
