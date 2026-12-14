@@ -2202,3 +2202,37 @@ print(json.dumps(result, sort_keys=True), flush=True)
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),opts["old_catalogue_sha256"])
             self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
 
+    def test_streamed_integration_manifest_exact_bytes_and_budget_cleanup(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import file_digest
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            archives=[dict(sha256="a"*64,entries=3)]
+            rows=[dict(id=i,name="é-"+str(i),raw="\\udcff") for i in range(3)]
+            missing=[dict(id=1,source="example",target="a")]
+            affine=[dict(source_id=0,target_id=1)]
+            counts={"exact":1,"missing":1}
+            expected=dict(payload_layout="sha256-v1",archives=archives,
+                regular_payload_bytes=42,stored_payload_bytes=21,records=rows,
+                missing=missing,source_affine=affine,resolution_counts=counts)
+            data=(json.dumps(expected,ensure_ascii=True,separators=(",",":"),
+                             allow_nan=False)+"\n").encode("ascii")
+            def write():
+                return cq._write_integration_manifest(base,archives=iter(archives),
+                    records=(row for row in rows),payload_bytes=42,stored_bytes=21,
+                    missing=iter(missing),affine=iter(affine),resolution_counts=counts)
+            with patch.object(cq,"MAX_APPEND_RAW_BYTES",len(data)-1):
+                with self.assertRaisesRegex(cq.CandidateLimit,"manifest byte budget"):
+                    write()
+            self.assertEqual(list(base.iterdir()),[])
+            with patch.object(cq,"MAX_APPEND_RAW_BYTES",len(data)):
+                digest=write()
+            self.assertEqual((base/"manifest.json").read_bytes(),data)
+            self.assertEqual(digest,sha256(data).hexdigest())
+            self.assertEqual(digest,file_digest(base/"manifest.json"))
+            with self.assertRaises(FileExistsError):
+                write()
+            self.assertEqual(list(base.iterdir()),[base/"manifest.json"])
+            self.assertEqual((base/"manifest.json").read_bytes(),data)
+

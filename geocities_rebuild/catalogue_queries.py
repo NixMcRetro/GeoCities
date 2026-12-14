@@ -2584,6 +2584,70 @@ class CandidateSelectivePlan(SelectivePlan):
 MAX_INTEGRATION_PAYLOAD_BYTES = 128 * 1024**2
 
 
+def _write_integration_manifest(output, *, archives, records, payload_bytes,
+                                stored_bytes, missing, affine, resolution_counts):
+    """Stream the existing JSON format, charging bytes before each write.
+
+    The input iterators are internal, pinned catalogue rows and renderer
+    audit rows. No whole-manifest string, no altered field order. A failed
+    write never exposes a manifest marker; the enclosing stage is incomplete.
+    """
+    from .catalogue import MAX_VALUE
+    destination=output/"manifest.json"
+    incoming=output/".manifest.incoming"
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    digest=sha256()
+    total=0
+    encoder=json.JSONEncoder(ensure_ascii=True,separators=(",",":"),allow_nan=False)
+    created=False
+    try:
+        with incoming.open("xb") as stream:
+            created=True
+            def write(data):
+                nonlocal total
+                chunk=data.encode("ascii")
+                total+=len(chunk)
+                if total>MAX_APPEND_RAW_BYTES:
+                    raise CandidateLimit("Integration manifest byte budget exceeded")
+                stream.write(chunk)
+                digest.update(chunk)
+            def value(obj):
+                # One bounded JSON value at a time, matching the importer.
+                encoded=encoder.encode(obj)
+                if len(encoded)>MAX_VALUE:
+                    raise CandidateLimit("Integration manifest value budget exceeded")
+                write(encoded)
+            def rows(items):
+                write("[")
+                for index,row in enumerate(items):
+                    if index:
+                        write(",")
+                    value(row)
+                write("]")
+            write('{"payload_layout":"sha256-v1","archives":')
+            rows(archives)
+            write(',"regular_payload_bytes":')
+            value(payload_bytes)
+            write(',"stored_payload_bytes":')
+            value(stored_bytes)
+            write(',"records":')
+            rows(records)
+            write(',"missing":')
+            rows(missing)
+            write(',"source_affine":')
+            rows(affine)
+            write(',"resolution_counts":')
+            value(resolution_counts)
+            write("}\n")
+        incoming.rename(destination)
+        created=False
+    finally:
+        if created:
+            incoming.unlink()
+    return digest.hexdigest()
+
+
 def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency_directory,
                                  inventory_directory, packet_directory, candidate_directory,
                                  output, *, expected_manifest_sha256, expected_catalogue_sha256,
@@ -2637,17 +2701,30 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
                 raise ValueError("Unexpected candidate append membership")
         archives = [json.loads(raw) for (raw,) in plan.expanded.db.execute(
             "SELECT raw FROM archives ORDER BY seq")]
-        records = [json.loads(raw) for (raw,) in plan.expanded.db.execute(
-            "SELECT raw FROM occurrences ORDER BY id")]
+        def records():
+            for (raw,) in plan.expanded.db.execute("SELECT raw FROM occurrences ORDER BY id"):
+                yield json.loads(raw)
         stored, payload_bytes = {}, 0
+        members=regular_files=html_pages=0
+        hosts,charsets=Counter(),Counter()
+        site_keys=set()
         output.mkdir(mode=0o700)
         (output/"payloads"/"sha256").mkdir(parents=True)
         (output/"site").mkdir()
-        for row in records:
+        for row in records():
+            members+=1
+            if "host" in row:
+                hosts[row["host"]]+=1
+            if "charset" in row:
+                charsets[row["charset"]]+=1
+            if row.get("presentation","").endswith("/page.html") and not row.get("presentation_skipped"):
+                html_pages+=1
+                site_keys.add((row["host"],bytes.fromhex(row["path_hex"]).split(b"/")[1]))
             if "sha256" not in row:
                 if "payload" in row or "presentation" in row:
                     raise ValueError("Invalid nonpayload occurrence")
                 continue
+            regular_files+=1
             digest,size = pin(row["sha256"]),natural(row["size"])
             payload_bytes += size
             if payload_bytes>MAX_INTEGRATION_PAYLOAD_BYTES:
@@ -2686,47 +2763,36 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
             with target.open("xb") as f:
                 f.write(data)
         result=regenerate_site(plan,read_payload,read_retained,emit,retained_text_pins=pins)
-        manifest=dict(payload_layout="sha256-v1",archives=archives,
-                      regular_payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
-                      records=records,**{k:result[k] for k in ("missing","source_affine","resolution_counts")})
-        # The streaming importer enforces foreign keys immediately: keep
-        # archives before records, and both before dependent audit rows.
-        encoded=(json.dumps(manifest, ensure_ascii=True, separators=(",", ":"),
-                            allow_nan=False)+"\n").encode("ascii")
-        if len(encoded)>MAX_APPEND_RAW_BYTES:
-            raise CandidateLimit("Integration manifest byte budget exceeded")
-        # Same corpus-level fields as a clean pilot build. Incremental
-        # operation counts remain separate, and are not clean-build metrics.
-        html_rows = [r for r in records if r.get("presentation", "").endswith("/page.html")
-                     and not r.get("presentation_skipped")]
-        site_keys = {(r["host"], bytes.fromhex(r["path_hex"]).split(b"/")[1]) for r in html_rows}
-        key_digests = defaultdict(set)
-        for row in records:
-            if "host" in row:
-                key_digests[row["host"], row["path_hex"]].add(row["sha256"])
+        # Aggregate conflicts in the pinned SQLite catalogue instead of
+        # retaining every historical key and its digest set in Python.
+        conflicting_keys=plan.expanded.db.execute(
+            "SELECT COUNT(*) FROM (SELECT host,path FROM occurrences WHERE host IS NOT NULL "
+            "GROUP BY host,path HAVING COUNT(DISTINCT digest)>1)").fetchone()[0]
         stored_bytes = sum(stored.values())
+        manifest_sha256=_write_integration_manifest(output,archives=archives,
+            records=records(),payload_bytes=payload_bytes,stored_bytes=stored_bytes,
+            missing=result["missing"],affine=result["source_affine"],
+            resolution_counts=result["resolution_counts"])
         summary=dict(archive_count=len(archives), archives=archives,
                      resolution_counts=result["resolution_counts"],
                      source_affine_references=len(result["source_affine"]),
-                     entries=len(records), regular_files=sum("sha256" in r for r in records),
+                     entries=members, regular_files=regular_files,
                      distinct_payloads=len(stored), payload_layout="sha256-v1",
                      payload_bytes=payload_bytes, stored_payload_bytes=stored_bytes,
                      deduplicated_payload_bytes=payload_bytes-stored_bytes,
-                     hosts=dict(Counter(r["host"] for r in records if "host" in r)),
-                     sites=len(site_keys), html_pages=len(html_rows),
+                     hosts=dict(hosts),
+                     sites=len(site_keys), html_pages=html_pages,
                      missing_references=len(result["missing"]),
-                     charsets=dict(Counter(r["charset"] for r in records if "charset" in r)),
-                     conflicting_keys=sum(len(digests)>1 for digests in key_digests.values()))
+                     charsets=dict(charsets),
+                     conflicting_keys=conflicting_keys)
         if len(archives)==1:
             summary["archive_sha256"]=archives[0]["sha256"]
         # Summary is written last; this is not a publication receipt.
-        with (output/"manifest.json").open("xb") as f:
-            f.write(encoded)
         with (output/"summary.json").open("x",encoding="ascii") as f:
             f.write(packed(summary)+"\n")
-    return dict(manifest_sha256=sha256(encoded).hexdigest(),
+    return dict(manifest_sha256=manifest_sha256,
                 summary_sha256=file_digest(output/"summary.json"),
-                members=len(records),distinct_payloads=len(stored),
+                members=members,distinct_payloads=len(stored),
                 payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
                 **result)
 
