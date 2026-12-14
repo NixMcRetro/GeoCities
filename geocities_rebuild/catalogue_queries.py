@@ -882,3 +882,67 @@ class SelectivePlan:
         return dict(rows=rows,next_after=ordered[limit-1] if len(ordered)>limit else None,
                     coverage="indexed-observed-references-only",
                     complete_dependency_graph=False)
+
+
+    def retained_projection(self):
+        """Stream retained reference outcomes and missing-ID shifts in parser order.
+
+        Only indexed affected references are recomputed. Unclassified outcomes
+        are carried provisionally and marked for review; skipped sources remain
+        separate. New documents, physical rendering and publication are outside
+        this experiment. Consume the whole iterator before accepting results.
+        """
+        def impacts():
+            cursor = 0
+            while cursor is not None:
+                page = self.impact_page(after=cursor,limit=MAX_PAGE)
+                yield from page["rows"]
+                cursor = page["next_after"]
+        changes = iter(impacts())
+        change = next(changes,None)
+        old_missing = self.old.db.execute("SELECT raw FROM missing ORDER BY id")
+        old_id = new_id = 0
+        previous_source = -1
+        previous_ordinal = 0
+        for ref_id,status,raw in self.dependencies.db.execute(
+                "SELECT id,status,raw FROM refs ORDER BY id"):
+            ref = json.loads(raw)
+            source = self.old.source_member(ref["source_identity"])
+            if source is None:
+                raise ValueError("Unknown retained source")
+            if source["id"] < previous_source or (
+                    source["id"] == previous_source and ref["ordinal"] != previous_ordinal+1
+                    ) or (source["id"] != previous_source and ref["ordinal"] != 1):
+                raise ValueError("Dependency order differs from manifest order")
+            previous_source,previous_ordinal = source["id"],ref["ordinal"]
+            before = {k:ref[k] for k in ("tier","method","selected_identity",
+                                        "selected_sha256","cross_archive_only")}
+            after = before
+            impacted = change is not None and change["id"] == ref_id
+            if impacted:
+                after = change["after"]
+                change = next(changes,None)
+            old_mid = new_mid = None
+            if before["selected_identity"] is None and before["method"] != "local-fragment":
+                old_id += 1
+                record = old_missing.fetchone()
+                expected = dict(id=old_id,source=source["url"],source_id=source["id"],
+                                source_archive_sha256=source["archive_sha256"],
+                                target=ref["target"],role=ref["role"],reason=before["method"])
+                if record is None or json.loads(record[0]) != expected:
+                    raise ValueError("Stored missing report differs from observation")
+                old_mid = old_id
+            if after["selected_identity"] is None and after["method"] != "local-fragment":
+                new_id += 1
+                new_mid = new_id
+            # A changed missing number affects href output, but not the
+            # constant unavailable-resource path used by other roles.
+            link_shift = ref["role"] == "href" and old_mid != new_mid
+            yield dict(id=ref_id,source_identity=ref["source_identity"],ordinal=ref["ordinal"],
+                       target=ref["target"],role=ref["role"],before=before,after=after,
+                       old_missing_id=old_mid,new_missing_id=new_mid,
+                       impacted=impacted,missing_link_shift=link_shift,
+                       requires_review=status=="unclassified",
+                       requires_render=before!=after or link_shift or status=="unclassified")
+        if change is not None or old_missing.fetchone() is not None:
+            raise ValueError("Incomplete retained projection")

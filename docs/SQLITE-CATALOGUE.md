@@ -591,3 +591,21 @@ The synthetic comparison identified all five changed retained-reference
 outcomes; unchanged candidates and query exclusion also passed.
 No full-suite rerun. Next: selective rendering and report numbering
 parity, including unaffected pages that reference renumbered missing IDs.
+
+## Geo28D1 - Retained missing-link numbering projection (14th December 2026)
+
+The append-only planner now streams retained observations in manifest
+parser order, merges selective outcome pages, reconciles old missing
+records exactly, and recalculates the retained prefix of the global
+missing-ID sequence. It flags href numbering shifts even when the
+reference's resolution is unchanged; non-href missing references use
+the constant unavailable-resource path and are not dirty solely because
+their report IDs changed. Changed outcomes and unclassified references
+are conservatively marked for rendering/review. Unclassified outcomes
+are provisional, skipped sources require separate handling, new source
+parsing and physical rendering/publication are not implemented here.
+The iterator must be exhausted before accepting its projection; it
+uses the existing dependency/plan budgets and reads metadata only.
+Synthetic test compares projected retained missing rows with a full
+clean expanded build and compares the predicted dirty retained pages
+with actual changed presentation bytes. Targeted CI pending.

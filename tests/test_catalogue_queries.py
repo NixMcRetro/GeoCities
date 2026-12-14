@@ -628,3 +628,70 @@ class CatalogueQueriesTest(unittest.TestCase):
                     expanded_catalogue_sha256=file_digest(cat3/"catalogue.sqlite3")))
             self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),db1)
             self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),db2)
+
+
+    def test_retained_projection_tracks_missing_href_renumbering(self):
+        from hashlib import sha256
+        from io import BytesIO
+        import tarfile
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue import file_digest
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            src=base/"sources"
+            src.mkdir()
+            a,b=src/"a.tar.gz",src/"b.tar.gz"
+            entries=[
+                [("example.com/first.html",b'<a href="recover.html">recover</a>'),
+                 ("example.com/later.html",b'<a href="still.html">still</a><img src="absent.gif">'),
+                 ("example.com/asset-only.html",b'<img src="other.gif">'),
+                 ("example.com/unchanged.html",b'<a href="#local">local</a>')],
+                [("example.com/recover.html",b'<a href="new-missing.html">new</a>')]]
+            for path,items in zip((a,b),entries):
+                with tarfile.open(path,"w:gz") as tar:
+                    for name,data in items:
+                        info=tarfile.TarInfo(name)
+                        info.size=len(data)
+                        tar.addfile(info,BytesIO(data))
+            pins=[sha256(p.read_bytes()).hexdigest() for p in (a,b)]
+            old,new=[],[]
+            build(a,base/"old",pins[0],dependency_sink=old.append)
+            build(a,base/"expanded",pins[0],additional=b,
+                  additional_expected=pins[1],dependency_sink=new.append)
+            cat1,cat2=base/"cat1",base/"cat2"
+            build_catalogue(base/"old",cat1)
+            build_catalogue(base/"expanded",cat2)
+            manifest1=file_digest(base/"old"/"manifest.json")
+            manifest2=file_digest(base/"expanded"/"manifest.json")
+            db1=file_digest(cat1/"catalogue.sqlite3")
+            db2=file_digest(cat2/"catalogue.sqlite3")
+            dep=base/"deps"
+            receipt=build_dependency_store(old,cat1,dep,
+                    expected_manifest_sha256=manifest1,expected_catalogue_sha256=db1)
+            options=dict(old_manifest_sha256=manifest1,old_catalogue_sha256=db1,
+                         expanded_manifest_sha256=manifest2,expanded_catalogue_sha256=db2,
+                         dependency_sha256=receipt["database_sha256"])
+            with SelectivePlan(cat1,cat2,dep,**options) as plan:
+                projected=list(plan.retained_projection())
+            self.assertEqual(len(projected),5)
+            self.assertEqual([r["old_missing_id"] for r in projected],[1,2,3,4,None])
+            self.assertEqual([r["new_missing_id"] for r in projected],[None,1,2,3,None])
+            self.assertEqual([r["impacted"] for r in projected],[True,False,False,False,False])
+            self.assertEqual([r["requires_render"] for r in projected],[True,True,False,False,False])
+            self.assertTrue(projected[1]["missing_link_shift"])
+            self.assertFalse(projected[2]["missing_link_shift"])
+            clean=json.loads((base/"expanded"/"manifest.json").read_text())
+            expected=[(r["id"],r["target"],r["role"],r["reason"]) for r in clean["missing"]
+                      if r["source_archive_sha256"]==pins[0]]
+            actual=[(r["new_missing_id"],r["target"],r["role"],r["after"]["method"])
+                    for r in projected if r["new_missing_id"] is not None]
+            self.assertEqual(actual,expected)
+            dirty={int(r["source_identity"].split(":")[1]) for r in projected
+                   if r["requires_render"]}
+            self.assertEqual(dirty,{0,1})
+            for i in range(4):
+                rel=Path("site")/"r"/str(i)/"page.html"
+                self.assertEqual((base/"old"/rel).read_bytes()!=(base/"expanded"/rel).read_bytes(),
+                                 i in dirty)
+            self.assertEqual(file_digest(cat1/"catalogue.sqlite3"),db1)
+            self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),db2)
