@@ -357,3 +357,10 @@ row tamper, incomplete/incorrect checkpoint, extra metadata, existing
 output refusal and injected pre-link failure. Targeted CI
 [49282163175](https://github.com/NixMcRetro/GeoCities/actions/runs/49282163175)
 in progress at authoring; result must be independently checked.
+
+CI result: 49282163175, job 151627508068, passed at
+8eadba7820a8d2ab8550b21c2f9db2933e475076: 29 s workflow elapsed,
+12 tests passed in 0.435 s, including independent stage verification and
+publication. No ResourceWarning observed in retrieved test logs.
+Synthetic publication acceptance only. Process-exit publication matrix,
+large-scale staging/publication measurements and native gates remain open.
