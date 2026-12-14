@@ -221,3 +221,39 @@ missing links, input and lookup limits. No ResourceWarning observed in
 retrieved test logs. No full-suite rerun or native HTTP parity claimed.
 Next strengthen reopening fixity and extend replay integration before any
 preview replacement.
+
+## Catalogue reopening fixity (14th December 2026)
+
+New imports retain the v1 table layout but record application ID GCL1,
+user version 1 and a completion-marker database SHA-256. The adapter
+checks bounded marker structure, file size, trusted schema, header
+identity, absence of journal/WAL/SHM sidecars, and whole-file fixity before
+returning a read-only transaction. Optional independent source-manifest
+and database pins strengthen binding to the intended reconstruction.
+Hashes detect corruption relative to a trusted marker/pin, not malicious
+replacement of both. Trusted quiescent local files are assumed; no
+hostile concurrent filesystem protection or power-loss durability claim.
+
+Old unsealed catalogues can be reopened without reimport or marker
+modification, but require the original manifest and its independent
+SHA-256. For example (local operator supplies the actual trusted pin):
+
+    with CatalogueQueries(catalogue, legacy_manifest=manifest,
+                          expected_manifest_sha256=trusted_pin) as q:
+        rows = q.occurrence_page(limit=50)
+
+Legacy verification compares every canonical row and typed indexed
+projection, metadata and counts against the streamed pinned manifest,
+checks SQLite integrity and foreign keys, and rechecks manifest fixity.
+It is deliberately more expensive than a sealed reopen. Unsealed
+catalogues without the source and pin are rejected. Benchmark accepts
+the same verification keywords. No real database migration performed.
+
+[Catalogue fast CI 49278051629](https://github.com/NixMcRetro/GeoCities/actions/runs/49278051629)
+passed at f062b4d5fb3e40867e7c38ae60df5c2168e26770: 32 s workflow elapsed,
+nine tests in 0.094 s. Same-size mutations, legacy indexed-field and
+metadata corruption, schema mismatch, sidecars, wrong pins, duplicate
+marker keys and marker downgrade were rejected. No ResourceWarning in
+retrieved test logs. A follow-up extends the existing large synthetic
+fixture with sealed reopen and legacy verification timings; full and
+scale CI results must be checked separately. No native measurement yet.
