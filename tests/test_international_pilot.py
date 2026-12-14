@@ -395,10 +395,71 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(directory.route("/sites/" + host + "/host-root/")[0], 200)
         self.assertEqual(directory.route("/browse/" + host + "/Area")[0], 200)
 
+    def test_incremental_bzip2_reuses_objects_and_preserves_original_base(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = root / "sources"; sources.mkdir()
+            first, second, third = (sources / name for name in
+                                    ("first.tar.gz", "second.tar.gz", "third.tar.bz2"))
+            fixtures = (
+                (first, "w:gz", [("www.example.com/site/index.html",
+                                  b'<img src="missing.gif"><a href="absent.html">Missing</a>')]),
+                (second, "w:gz", [("ar.example.com/site/existing.gif", b"GIF89a")]),
+                (third, "w:bz2", [("./www.example.com/site/missing.gif", b"GIF89a"),
+                                 ("./www.example.com/site/absent.html", b"<p>found</p>"),
+                                 ("./outside.example/index.html", b"<p>external capture</p>"),
+                                 ("./root-file.tar.bz2", b"opaque"),
+                                 ("./www.example.com/../bad", b"unsafe path")]),
+            )
+            for source, mode, items in fixtures:
+                with tarfile.open(source, mode) as tar:
+                    for name, data in items:
+                        info = tarfile.TarInfo(name); info.size = len(data)
+                        tar.addfile(info, BytesIO(data))
+            original = root / "original"
+            build(first, original, additional=second)
+            before = (original / "manifest.json").read_bytes()
+            before_page = (original / "site/r/0/page.html").read_bytes()
+            manifest = json.loads(before)
+            original_object = original / manifest["records"][1]["payload"]
+            # No old source files needed for extension.
+            first.unlink(); second.unlink()
+            expanded = root / "expanded"
+            pin = sha256(third.read_bytes()).hexdigest()
+            # Unit tests should not depend on host free disk capacity.
+            with patch("geocities_rebuild.international_pilot.shutil.disk_usage",
+                       return_value=type("Usage", (), {"free": 10 * 1024**3})()):
+                result = build(third, expanded, pin, base=original)
+            after = json.loads((expanded / "manifest.json").read_text())
+            self.assertEqual(result["archive_count"], 3)
+            self.assertEqual(result["entries"], 7)
+            self.assertEqual(result["reused_base_objects"], 2)
+            self.assertEqual(result["new_objects"], 4)
+            self.assertEqual(result["missing_references"], 0)
+            self.assertEqual(result["base_reference_resolution_counts"], {"exact": 2})
+            self.assertEqual(after["records"][2]["name"], "./www.example.com/site/missing.gif")
+            self.assertEqual(after["records"][2]["name_hex"],
+                             b"./www.example.com/site/missing.gif".hex())
+            self.assertEqual(after["records"][2]["payload"], manifest["records"][1]["payload"])
+            self.assertTrue(original_object.samefile(expanded / after["records"][2]["payload"]))
+            self.assertEqual(after["records"][4]["host"], "outside.example")
+            self.assertNotIn("presentation", after["records"][5])
+            self.assertNotIn("presentation", after["records"][6])
+            self.assertEqual((original / "manifest.json").read_bytes(), before)
+            self.assertEqual((original / "site/r/0/page.html").read_bytes(), before_page)
+            self.assertIn(b"../2/asset.gif", (expanded / "site/r/0/page.html").read_bytes())
+            self.assertIn(b"../3/page.html", (expanded / "site/r/0/page.html").read_bytes())
+            directory = ArchiveDirectory(after["records"], after["missing"])
+            self.assertEqual(directory.route("/history/www.example.com/site/absent.html")[0], 302)
+
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
         self.assertIsNone(historical_key(b"ar.example.com/../bad"))
         self.assertIsNone(historical_key(b"/ar.example.com/A"))
+        self.assertEqual(historical_key(b"./AR.example.com/A"), ("ar.example.com", b"/A"))
+        self.assertIsNone(historical_key(b"././ar.example.com/A"))
+        self.assertIsNone(historical_key(b"./ar.example.com/../bad"))
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[0], "<p>café</p>")
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[2], "heuristic; review required")
 

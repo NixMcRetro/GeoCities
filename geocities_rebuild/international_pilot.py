@@ -4,6 +4,7 @@ Run only on an explicitly authorised local working copy. Standard library only.
 No archived programs are executed; no network retrieval or production selection.
 """
 import argparse
+import bz2
 from collections import Counter, defaultdict
 import codecs
 import gzip
@@ -25,6 +26,11 @@ MAX_ENTRIES = 10000
 MAX_PAYLOAD = 512 * 1024**2
 MAX_STREAM = 1024**3
 MAX_TEXT = 8 * 1024**2
+EXTEND_ENTRIES = 75000
+EXTEND_PAYLOAD = 2 * 1024**3
+EXTEND_STREAM = 2 * 1024**3
+MAX_CATALOGUE = 100000
+MAX_REFERENCES = 2000000
 HOST = re.compile(rb"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,63}\Z")
 CHARSET = re.compile(rb"<meta\b[^>]{0,2048}?\bcharset\s*=\s*['\"]?\s*([a-zA-Z0-9_.:-]+)", re.I)
 CSS_URL = re.compile(r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)|(@import\s+)(?:\"([^\"]*)\"|'([^']*)')", re.I)
@@ -59,17 +65,20 @@ def equal_files(first, second):
                 return True
 
 class Bounded:
-    def __init__(self, source):
-        self.source, self.total = source, 0
+    def __init__(self, source, limit=MAX_STREAM):
+        self.source, self.total, self.limit = source, 0, limit
     def read(self, size):
-        data = self.source.read(min(size, MAX_STREAM - self.total + 1))
+        data = self.source.read(min(size, self.limit - self.total + 1))
         self.total += len(data)
-        if self.total > MAX_STREAM:
+        if self.total > self.limit:
             raise ValueError("Decompressed TAR stream limit exceeded")
         return data
 
 def historical_key(name):
     # No filesystem access based on archive names. Retain exact names in manifest.
+    # One explicit TAR root wrapper is not part of the historical URL.
+    if name.startswith(b"./"):
+        name = name[2:]
     parts = name.rstrip(b"/").split(b"/")
     if len(parts) < 2 or not HOST.fullmatch(parts[0]) or any(
             p in (b"", b".", b"..") or b"\x00" in p for p in parts):
@@ -234,15 +243,82 @@ def reference_candidates(url, encoding, index, folded):
     return [], "not-captured"
 
 
-def build(source, root, expected=None, *, additional=None, additional_expected=None):
+def reuse_base(base, objects):
+    """Verify and link the existing immutable object store into a new build."""
+    if not (base / "summary.json").is_file():
+        raise ValueError("Base reconstruction is incomplete")
+    with (base / "manifest.json").open(encoding="utf-8") as f:
+        manifest = json.load(f)
+    records = manifest["records"]
+    archives = manifest["archives"]
+    if (manifest["payload_layout"] != "sha256-v1" or len(archives) != 2 or
+            len(records) > 2 * MAX_ENTRIES):
+        raise ValueError("Expected a completed two-source sha256-v1 base")
+    archive_pins = {a["sha256"] for a in archives}
+    if len(archive_pins) != 2:
+        raise ValueError("Invalid base source identities")
+    stored, index, identities = {}, defaultdict(list), set()
+    payload_size = 0
+    for oid, row in enumerate(records):
+        identity = (row["archive_sha256"], row["member_ordinal"])
+        if (row["id"] != oid or identity in identities or identity[0] not in archive_pins or
+                type(identity[1]) is not int or identity[1] < 0):
+            raise ValueError("Invalid base occurrence identity")
+        identities.add(identity)
+        if "sha256" not in row:
+            if "presentation" in row or "payload" in row:
+                raise ValueError("Invalid base non-payload occurrence")
+            continue
+        digest, size = row["sha256"], row["size"]
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or type(size) is not int or size < 0:
+            raise ValueError("Invalid base payload identity")
+        relative = Path("payloads") / "sha256" / digest[:2] / digest
+        if row["payload"] != relative.as_posix():
+            raise ValueError("Unexpected base payload path")
+        payload_size += size
+        if digest not in stored:
+            original = base / relative
+            if (original.resolve() != original or not original.is_file() or
+                    original.stat().st_mode & 0o222 or original.stat().st_size != size or
+                    digest_file(original) != digest):
+                raise ValueError("Base payload fixity or immutability mismatch")
+            obj = objects / digest[:2] / digest
+            obj.parent.mkdir(exist_ok=True)
+            os.link(original, obj, follow_symlinks=False)
+            stored[digest] = size
+        elif stored[digest] != size:
+            raise ValueError("Inconsistent base payload size")
+        if "presentation" in row:
+            key = historical_key(bytes.fromhex(row["name_hex"]))
+            if (key is None or key != (row["host"], bytes.fromhex(row["path_hex"])) or
+                    row["presentation"] != f"r/{oid}/{kind(key[1])}" or
+                    row["url"] != historic_url(*key)):
+                raise ValueError("Invalid base presentation identity")
+            index[key].append(row)
+    if (payload_size != manifest["regular_payload_bytes"] or
+            sum(stored.values()) != manifest["stored_payload_bytes"] or
+            sum(a["entries"] for a in archives) != len(records)):
+        raise ValueError("Base catalogue totals do not match")
+    return archives, records, stored, index, payload_size
+
+
+def build(source, root, expected=None, *, additional=None, additional_expected=None, base=None):
     root = root.resolve()
     sources = [(source.resolve(strict=True), expected)]
     if additional is not None:
         sources.append((additional.resolve(strict=True), additional_expected))
     if root.exists() or any(not p.is_file() or root.is_relative_to(p.parent) for p, _ in sources):
         raise ValueError("Use a new working directory outside all source archive directories")
-    if shutil.disk_usage(root.parent).free < len(sources) * 2 * 1024**3:
-        raise ValueError("At least 2 GiB of free working space per archive required")
+    extending = base is not None
+    if extending:
+        base = base.resolve(strict=True)
+        if additional is not None or not expected or not source.name.endswith('.tar.bz2'):
+            raise ValueError("Extend requires one pinned BZIP2 TAR source")
+        if root.is_relative_to(base) or base.is_relative_to(root):
+            raise ValueError("Expanded reconstruction must be separate from base")
+    required = 8 if extending else len(sources) * 2
+    if shutil.disk_usage(root.parent).free < required * 1024**3:
+        raise ValueError(f"At least {required} GiB of free working space required")
     pins = [digest_file(p) for p, _ in sources]
     if len(set(pins)) != len(pins):
         raise ValueError("Duplicate source archive content")
@@ -256,14 +332,27 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     stored = {}
     site = root / "site"; site.mkdir()
     records, index, payload_size = [], defaultdict(list), 0
+    reused_count = reused_bytes = 0
+    base_missing = None
+    if extending:
+        archives, records, stored, index, payload_size = reuse_base(base, objects)
+        if pins[0] in {a["sha256"] for a in archives}:
+            raise ValueError("Archive already present in base")
+        reused_count, reused_bytes = len(stored), sum(stored.values())
+        base_missing = len(records)
+    entry_limit = EXTEND_ENTRIES if extending else MAX_ENTRIES
+    payload_limit = EXTEND_PAYLOAD if extending else MAX_PAYLOAD
+    stream_limit = EXTEND_STREAM if extending else MAX_STREAM
+    reference_limit = MAX_REFERENCES if extending else 100000 * len(sources)
     for (source, _), pin in zip(sources, pins):
         before_bytes, before_entries = payload_size, len(records)
-        with gzip.open(source, "rb") as gz:
-            stream = Bounded(gz)
+        opener = bz2.open if extending else gzip.open
+        with opener(source, "rb") as compressed:
+            stream = Bounded(compressed, stream_limit)
             with tarfile.open(fileobj=stream, mode="r|", encoding="utf-8", errors="surrogateescape") as tar:
                 for member_ordinal, member in enumerate(tar):
                     ordinal = len(records)
-                    if member_ordinal >= MAX_ENTRIES:
+                    if member_ordinal >= entry_limit or ordinal >= MAX_CATALOGUE:
                         raise ValueError("Member count limit exceeded")
                     name = member.name.encode("utf-8", "surrogateescape")
                     row = dict(id=ordinal, archive_sha256=pin, member_ordinal=member_ordinal,
@@ -276,7 +365,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                     if not member.isfile():
                         continue
                     payload_size += member.size
-                    if member.size < 0 or payload_size - before_bytes > MAX_PAYLOAD:
+                    if member.size < 0 or payload_size - before_bytes > payload_limit:
                         raise ValueError("Regular-file payload limit exceeded")
                     h, n = sha256(), 0
                     # A single staging file, never named from an archive path.
@@ -307,15 +396,16 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                         row.update(host=host, path_hex=path.hex(), url=historic_url(host, path),
                                    presentation=f"r/{ordinal}/{kind(path)}")
                         index[key].append(row)
-            # Drain to gzip EOF so the trailer checksum is verified, including padding.
+            # Drain the compressed stream to EOF, including TAR padding.
             while stream.read(1024 * 1024):
                 pass
         if digest_file(source) != pin:
             raise ValueError("Source changed during extraction")
-        archives.append(dict(sha256=pin, archive_bytes=source.stat().st_size,
-                             gzip_stream_bytes=stream.total,
-                             entries=len(records)-before_entries,
-                             regular_payload_bytes=payload_size-before_bytes))
+        archive = dict(sha256=pin, archive_bytes=source.stat().st_size,
+                       entries=len(records)-before_entries,
+                       regular_payload_bytes=payload_size-before_bytes)
+        archive["bzip2_stream_bytes" if extending else "gzip_stream_bytes"] = stream.total
+        archives.append(archive)
     # Check all original sources again after extraction of the complete batch.
     for (source, _), pin in zip(sources, pins):
         if digest_file(source) != pin:
@@ -336,6 +426,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             folded[host, path.lower()].extend(rows)
 
     source_affine = []
+    base_resolution = Counter()
     def choose(matches, method, source_sha):
         same = [r for r in matches if r["archive_sha256"] == source_sha]
         if len({r["sha256"] for r in matches}) == 1:
@@ -384,9 +475,11 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             except (ValueError, UnicodeError):
                 url, target, fragment, method = ref, None, "", "malformed-url"
             resolution[method] += 1
+            if base_missing is not None and row['id'] < base_missing:
+                base_resolution[method] += 1
             if target:
                 if method.startswith("same-source-"):
-                    if len(source_affine) >= 100000 * len(sources):
+                    if len(source_affine) >= reference_limit:
                         raise ValueError("Source-affine audit limit exceeded")
                     source_affine.append(dict(source_id=row["id"], target_id=target["id"],
                                               target=url, role=role, method=method))
@@ -398,7 +491,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                     resolution["cross-archive-only"] += 1
                 relative = posixpath.relpath(target["presentation"], posixpath.dirname(name))
                 return relative + ("#" + fragment if fragment else "")
-            if len(missing) >= 100000 * len(sources):
+            if len(missing) >= reference_limit:
                 raise ValueError("Missing-reference report limit exceeded")
             missing.append(dict(id=len(missing)+1, source=row["url"], source_id=row["id"],
                                 source_archive_sha256=row["archive_sha256"], target=url,
@@ -437,7 +530,9 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     if len(archives) == 1:
         manifest.update(archive_sha256=pins[0], archive_bytes=archives[0]["archive_bytes"],
                         gzip_stream_bytes=archives[0]["gzip_stream_bytes"])
-    (root/"manifest.json").write_text(json.dumps(manifest, ensure_ascii=True, indent=2)+"\n")
+    with (root/"manifest.json").open("w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=True)
+        f.write("\n")
     summary = dict(archive_count=len(archives), archives=archives, resolution_counts=dict(resolution),
                    source_affine_references=len(source_affine),
                    entries=len(records), regular_files=sum("sha256" in r for r in records),
@@ -449,6 +544,11 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                    conflicting_keys=sum(len({r["sha256"] for r in rs}) > 1 for rs in index.values()))
     if len(archives) == 1:
         summary["archive_sha256"] = pins[0]
+    if extending:
+        summary.update(reused_base_objects=reused_count, reused_base_bytes=reused_bytes,
+                       new_objects=len(stored)-reused_count,
+                       new_object_bytes=stored_bytes-reused_bytes,
+                       base_reference_resolution_counts=dict(base_resolution))
     (root/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     print(json.dumps(summary, indent=2), flush=True)
     return summary
@@ -474,7 +574,7 @@ class ArchiveDirectory:
     """Read-only navigation over a completed, bounded occurrence manifest."""
 
     def __init__(self, records, missing=()):
-        if len(records) > 2 * MAX_ENTRIES:
+        if len(records) > MAX_CATALOGUE:
             raise ValueError("Directory occurrence limit exceeded")
         self.index = defaultdict(list)
         self.by_presentation = {}
@@ -517,7 +617,7 @@ class ArchiveDirectory:
             if b"?" not in path:
                 self.folded[host, path.lower()].extend(rows)
         self.missing = list(missing)
-        if len(self.missing) > 200000:
+        if len(self.missing) > MAX_REFERENCES:
             raise ValueError("Missing-reference report limit exceeded")
         ids = set()
         for item in self.missing:
@@ -913,6 +1013,9 @@ def main():
     p = sub.add_parser("combine")
     p.add_argument("source", type=Path); p.add_argument("additional", type=Path)
     p.add_argument("output", type=Path); p.add_argument("--sha256"); p.add_argument("--additional-sha256")
+    p = sub.add_parser("extend", help="extend a completed two-source base with one pinned BZIP2 TAR")
+    p.add_argument("base", type=Path); p.add_argument("source", type=Path)
+    p.add_argument("output", type=Path); p.add_argument("--sha256", required=True)
     p = sub.add_parser("serve")
     p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
     p.add_argument("--browse", action="store_true", help="read-only historical directory and entry aliases")
@@ -922,6 +1025,8 @@ def main():
     elif args.command == "combine":
         build(args.source, args.output, args.sha256, additional=args.additional,
               additional_expected=args.additional_sha256)
+    elif args.command == "extend":
+        build(args.source, args.output, args.sha256, base=args.base)
     else:
         serve(args.output.resolve(), args.port, args.browse)
 
