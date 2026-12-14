@@ -85,3 +85,27 @@ scratch filesystem, manifest and summary sizes, RAM, inode headroom and
 listener state. Require separate approval before writing the new scratch
 catalogue. Keep current JSON reconstruction and preview untouched. A real
 benchmark is not yet performed.
+
+## Native three-archive metadata benchmark (14th December 2026)
+
+Operator-reported Ubuntu N100 result using the pinned v1 catalogue:
+3 archives, 82,071 occurrences, 604,346 missing references and 9,362
+source-affine references, all matching the accepted baseline. Original JSON
+259,799,730 bytes; database 535,449,600 bytes (~2.06x); total scratch
+allocation 535,482,368 bytes. Import/index 18.8081 s, total 22.4133 s,
+import process peak RSS 30,800 KiB. Separate lookup-only process 25,072
+KiB peak RSS, exact/case/reason/role/archive 41/31/44/43/43 microseconds.
+All five sample query plans used indexes. Canonical row roundtrip, source
+manifest fixity and SQLite integrity passed. Single native measurement,
+not HTTP replay parity or a controlled comparison with the JSON validator.
+
+A separate read-only query adapter now reuses the existing candidate-tier
+function with SQLite-backed exact/folded lookups, preserving path-group
+order and query exclusion, and provides bounded keyset pages for missing
+references and member years plus case counts. Candidate sets over 10,000
+raise an explicit error instead of selecting or pretending no match.
+Synthetic parity tests cover interleaved case variants, directory indexes,
+queries, encoding, unsupported/malformed URLs, missing pages and limits.
+Completion-marker checks are not full reopening fixity verification.
+No HTTP adapter, real parity validation, resumable import or complete
+resolved-reference graph yet. Do not replace the existing preview.
