@@ -17,6 +17,58 @@ from test_catalogue import fixture
 
 
 class CatalogueQueriesTest(unittest.TestCase):
+    def test_folded_candidate_index_selectivity_and_order(self):
+        import sqlite3
+        from contextlib import closing
+        from types import SimpleNamespace
+        from geocities_rebuild.catalogue import SCHEMA, INDEXES
+        from geocities_rebuild.catalogue_queries import CandidateIndex
+
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(SCHEMA + INDEXES)
+            db.execute("INSERT INTO archives VALUES (?, ?, ?)", ("a", 0, "{}"))
+            paths = [b"/Logo.gif", b"/logo.gif", b"/Logo.gif",
+                     b"/q.html?A", b"/raw\xff"]
+            paths.extend(f"/unrelated-{i}".encode() for i in range(4096))
+            db.executemany(
+                "INSERT INTO occurrences(id,archive,ordinal,host,path,folded,raw) "
+                "VALUES (?,?,?,?,?,?,?)",
+                ((i, "a", i, "example.com", p,
+                  None if b"?" in p else p.lower(), json.dumps({"id": i}))
+                 for i, p in enumerate(paths)))
+            # Same folded key on another host must not contribute.
+            db.execute("INSERT INTO occurrences(id,archive,ordinal,host,path,folded,raw) "
+                       "VALUES (?,?,?,?,?,?,?)",
+                       (len(paths), "a", len(paths), "other.example.com",
+                        b"/Logo.gif", b"/logo.gif", '{"id":99999}'))
+            adapter = SimpleNamespace(db=db)
+            folded, exact = CandidateIndex(adapter, True), CandidateIndex(adapter)
+            traced = []
+            db.set_trace_callback(traced.append)
+            try:
+                self.assertEqual(folded.get(("example.com", b"/logo.gif")),
+                                 [{"id": 0}, {"id": 2}, {"id": 1}])
+                self.assertEqual(folded.get(("example.com", b"/raw\xff")), [{"id": 4}])
+                self.assertEqual(folded.get(("example.com", b"/absent"), "missing"), "missing")
+                self.assertIsNone(folded.get(("example.com", b"/q.html?a")))
+            finally:
+                db.set_trace_callback(None)
+            # Assert the actual executed SQL uses both equality constraints,
+            # not merely the presence of an index or a timing threshold.
+            self.assertEqual(len(traced), 4)
+            for sql in traced:
+                plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + sql)]
+                self.assertTrue(any("SEARCH occurrences USING INDEX folded_url" in step
+                                    and "host=? AND folded=?" in step for step in plan), plan)
+            self.assertEqual(exact.get(("example.com", b"/Logo.gif")), [{"id": 0}, {"id": 2}])
+            self.assertEqual(exact.get(("example.com", b"/q.html?A")), [{"id": 3}])
+            self.assertIsNone(exact.get(("example.com", b"/q.html?a")))
+            with patch("geocities_rebuild.catalogue_queries.MAX_CANDIDATES", 3):
+                self.assertEqual(len(folded.get(("example.com", b"/logo.gif"))), 3)
+            with patch("geocities_rebuild.catalogue_queries.MAX_CANDIDATES", 2):
+                with self.assertRaises(CandidateLimit):
+                    folded.get(("example.com", b"/logo.gif"))
+
     def test_candidate_tiers_and_pages(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -127,8 +127,12 @@ class CandidateIndex:
         # ordinary exact index is already ordered by occurrence ID.
         order = ("MIN(id) OVER (PARTITION BY path), id"
                  if self.folded else "id")
+        # The folded window order can otherwise make SQLite choose
+        # exact_url(host=?) and scan every occurrence on the host.
+        # Both sealed catalogue and append candidate share this index.
+        source = "occurrences INDEXED BY folded_url" if self.folded else "occurrences"
         rows = self.catalogue.db.execute(
-            f"SELECT raw FROM occurrences WHERE host=? AND {column}=? "
+            f"SELECT raw FROM {source} WHERE host=? AND {column}=? "
             f"ORDER BY {order} LIMIT ?", (host, path, MAX_CANDIDATES + 1)
         ).fetchall()
         if len(rows) > MAX_CANDIDATES:

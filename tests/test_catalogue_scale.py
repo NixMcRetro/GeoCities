@@ -320,7 +320,8 @@ class CatalogueScaleTest(unittest.TestCase):
             # performance claim. Existing source preparation is excluded
             # from the incremental total but reported separately.
             import resource
-            report=dict(profile=profile,retained_members=pages+1,appended_members=8+new_pages,
+            report=dict(profile=profile,sqlite_version=sqlite3.sqlite_version,
+                retained_members=pages+1,appended_members=8+new_pages,
                 final_members=pages+1+8+new_pages,
                 reference_observations=renewed["references"],missing=result["missing_count"],
                 operations=result["operations"],seconds=timing,inventory_scans=inventory_scans,
