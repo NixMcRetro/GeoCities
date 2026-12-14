@@ -17,6 +17,40 @@ from test_catalogue import fixture
 
 
 class CatalogueQueriesTest(unittest.TestCase):
+    def test_sqlite_page_budget_geometry_and_exact_boundary(self):
+        import sqlite3
+        from contextlib import closing
+        from geocities_rebuild import catalogue_queries as cq
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"budget.sqlite3"
+            with closing(sqlite3.connect(path)) as db:
+                for invalid in (0, 4095, True, 4096.0):
+                    with self.assertRaises(CandidateLimit):
+                        cq._configure_database_budget(db, invalid)
+                # Non-page-aligned budgets round down, not up.
+                cq._configure_database_budget(db, 3*4096+4095)
+                self.assertEqual(db.execute("PRAGMA max_page_count").fetchone(), (3,))
+                db.execute("CREATE TABLE t(payload BLOB)")
+                db.commit()
+                with self.assertRaises(sqlite3.OperationalError):
+                    db.execute("INSERT INTO t VALUES(zeroblob(65536))")
+                db.rollback()
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM t").fetchone(), (0,))
+                size = path.stat().st_size
+                cq._check_database_budget(db, size, size)
+                with self.assertRaisesRegex(ValueError,"page or byte budget"):
+                    cq._check_database_budget(db, size-1, size)
+                with self.assertRaisesRegex(ValueError,"page or byte budget"):
+                    cq._check_database_budget(db, size+1, size+1)
+            with closing(sqlite3.connect(Path(tmp)/"wrong-page.sqlite3")) as db:
+                db.execute("PRAGMA page_size=8192")
+                db.execute("CREATE TABLE t(x)")
+                db.commit()
+                size = (Path(tmp)/"wrong-page.sqlite3").stat().st_size
+                with self.assertRaisesRegex(ValueError,"page or byte budget"):
+                    cq._check_database_budget(db, size, size)
+
     def test_folded_candidate_index_selectivity_and_order(self):
         import sqlite3
         from contextlib import closing
@@ -518,6 +552,24 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(receipt["status_counts"],
                              {"indexed":4,"local-fragment":1,"unclassified":1})
             self.assertEqual(receipt["skipped_sources"],1)
+            from geocities_rebuild import catalogue_queries as cq
+            import sqlite3
+            budget_failed=base/"dependency-byte-budget"
+            with patch.object(cq,"MAX_DEPENDENCY_DATABASE",4096):
+                with self.assertRaises(sqlite3.OperationalError):
+                    build_dependency_store(iter(events),cat,budget_failed,**kwargs)
+            self.assertFalse((budget_failed/"complete.json").exists())
+            budget_exact=base/"dependency-byte-exact"
+            with patch.object(cq,"MAX_DEPENDENCY_DATABASE",receipt["database_bytes"]):
+                bounded=build_dependency_store(iter(events),cat,budget_exact,**kwargs)
+                self.assertEqual(bounded["database_bytes"],receipt["database_bytes"])
+                with DependencyQueries(budget_exact,expected_manifest_sha256=manifest_pin,
+                                       expected_database_sha256=bounded["database_sha256"]):
+                    pass
+            with patch.object(cq,"MAX_DEPENDENCY_DATABASE",receipt["database_bytes"]-1):
+                with self.assertRaises(ValueError):
+                    DependencyQueries(budget_exact,expected_manifest_sha256=manifest_pin,
+                                      expected_database_sha256=bounded["database_sha256"])
             opts=dict(expected_manifest_sha256=manifest_pin,
                       expected_database_sha256=receipt["database_sha256"])
             with DependencyQueries(out,**opts) as query:
@@ -2693,6 +2745,21 @@ print(json.dumps(result, sort_keys=True), flush=True)
             candidate=base/"candidate"
             with patch.object(cq,"MAX_APPEND_RAW_BYTES",1):
                 cand=cq.build_append_candidate(cat1,packet,candidate,**pp)
+            import sqlite3
+            with patch.object(cq,"MAX_CANDIDATE_DATABASE",4096):
+                with self.assertRaises(sqlite3.OperationalError):
+                    cq.build_append_candidate(cat1,packet,base/"candidate-byte-budget",**pp)
+            self.assertFalse((base/"candidate-byte-budget"/"candidate.json").exists())
+            with patch.object(cq,"MAX_CANDIDATE_DATABASE",cand["database_bytes"]):
+                bounded=cq.build_append_candidate(cat1,packet,base/"candidate-byte-exact",**pp)
+                self.assertEqual(bounded["database_bytes"],cand["database_bytes"])
+                with cq.AppendCandidateQueries(base/"candidate-byte-exact",
+                        **dict(pp,expected_candidate_sha256=bounded["database_sha256"])):
+                    pass
+            with patch.object(cq,"MAX_CANDIDATE_DATABASE",cand["database_bytes"]-1):
+                with self.assertRaises(ValueError):
+                    cq.AppendCandidateQueries(base/"candidate-byte-exact",
+                        **dict(pp,expected_candidate_sha256=bounded["database_sha256"]))
             args=dict(pp,expected_candidate_sha256=cand["database_sha256"],
                 expected_dependency_sha256=opts["dependency_sha256"],
                 expected_inventory_sha256=inventory["inventory_sha256"])

@@ -500,6 +500,35 @@ CREATE TABLE probes(
 """
 
 
+DATABASE_PAGE_BYTES = 4096
+
+
+def _configure_database_budget(db, byte_limit):
+    """Enforce the configured whole-page main database ceiling at creation.
+
+    SQLite may clamp max_page_count. Verify the accepted limit explicitly;
+    this is not a bound on journals, temporary sort files or total scratch.
+    """
+    if type(byte_limit) is not int or byte_limit < DATABASE_PAGE_BYTES:
+        raise CandidateLimit("SQLite database byte budget below one page")
+    pages = byte_limit // DATABASE_PAGE_BYTES
+    db.execute(f"PRAGMA page_size={DATABASE_PAGE_BYTES}")
+    if db.execute("PRAGMA page_size").fetchone() != (DATABASE_PAGE_BYTES,):
+        raise ValueError("SQLite database page size mismatch")
+    if db.execute(f"PRAGMA max_page_count={pages}").fetchone() != (pages,):
+        raise CandidateLimit("SQLite database page budget not accepted")
+
+
+def _check_database_budget(db, byte_limit, file_bytes):
+    """Check actual main-file geometry, not the connection-local max limit."""
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    pages = db.execute("PRAGMA page_count").fetchone()[0]
+    if (page_size != DATABASE_PAGE_BYTES or pages <= 0
+            or not 0 < file_bytes <= byte_limit
+            or pages * page_size != file_bytes):
+        raise ValueError("SQLite database page or byte budget mismatch")
+
+
 def _dependency_sidecars(database):
     for suffix in ("-journal", "-wal", "-shm"):
         path = database.with_name(database.name + suffix)
@@ -551,8 +580,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
         with closing(sqlite3.connect(database)) as db:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA journal_mode=DELETE")
-            db.execute("PRAGMA page_size=4096")
-            db.execute("PRAGMA max_page_count=65536")
+            _configure_database_budget(db, MAX_DEPENDENCY_DATABASE)
             db.executescript(DEPENDENCY_SCHEMA)
             db.execute(f"PRAGMA application_id={DEPENDENCY_APPLICATION}")
             db.execute(f"PRAGMA user_version={DEPENDENCY_VERSION}")
@@ -692,6 +720,7 @@ class DependencyQueries:
             self.db.execute("PRAGMA query_only=ON")
             self.db.execute("PRAGMA trusted_schema=OFF")
             self.db.execute("BEGIN")
+            _check_database_budget(self.db, MAX_DEPENDENCY_DATABASE, receipt["database_bytes"])
             header = tuple(self.db.execute("PRAGMA "+p).fetchone()[0]
                            for p in ("application_id","user_version"))
             if header != (DEPENDENCY_APPLICATION, DEPENDENCY_VERSION):
@@ -2665,8 +2694,7 @@ def build_append_candidate(catalogue_directory, packet_directory, output, *,
          closing(sqlite3.connect(database)) as db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA journal_mode=DELETE")
-        db.execute("PRAGMA page_size=4096")
-        db.execute(f"PRAGMA max_page_count={MAX_CANDIDATE_DATABASE//4096}")
+        _configure_database_budget(db, MAX_CANDIDATE_DATABASE)
         db.executescript(SCHEMA)
         db.execute(f"PRAGMA application_id={CANDIDATE_APPLICATION}")
         db.execute("PRAGMA user_version=1")
@@ -2715,6 +2743,8 @@ def build_append_candidate(catalogue_directory, packet_directory, output, *,
             if next(rows,None) is not None or count != counts[section]:
                 raise ValueError("Candidate row membership mismatch")
     _dependency_sidecars(database)
+    if not 0 < database.stat().st_size <= MAX_CANDIDATE_DATABASE:
+        raise CandidateLimit("Candidate database size budget exceeded")
     database.chmod(0o400)
     receipt = dict(protocol=1,kind="append-candidate",binding=binding,counts=counts,
                    database_sha256=file_digest(database),database_bytes=database.stat().st_size)
@@ -2753,6 +2783,7 @@ class AppendCandidateQueries:
             self.db.execute("PRAGMA query_only=ON")
             self.db.execute("PRAGMA trusted_schema=OFF")
             self.db.execute("BEGIN")
+            _check_database_budget(self.db, MAX_CANDIDATE_DATABASE, receipt["database_bytes"])
             check_schema(self.db)
             if (self.db.execute("PRAGMA application_id").fetchone()!=(CANDIDATE_APPLICATION,)
                     or self.db.execute("PRAGMA user_version").fetchone()!=(1,)
