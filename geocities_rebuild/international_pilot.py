@@ -46,6 +46,17 @@ def sha256_file(f):
         h.update(chunk)
     return h.hexdigest()
 
+def equal_files(first, second):
+    """Verify duplicate bytes rather than relying on the hash alone."""
+    with first.open("rb") as a, second.open("rb") as b:
+        while True:
+            left = a.read(1024 * 1024)
+            right = b.read(1024 * 1024)
+            if left != right:
+                return False
+            if not left:
+                return True
+
 class Bounded:
     def __init__(self, source):
         self.source, self.total = source, 0
@@ -194,6 +205,8 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     archives = []
     root.mkdir(mode=0o700)
     raw = root / "payloads"; raw.mkdir()
+    objects = raw / "sha256"; objects.mkdir()
+    stored = {}
     site = root / "site"; site.mkdir()
     records, index, payload_size = [], defaultdict(list), 0
     for (source, _), pin in zip(sources, pins):
@@ -219,12 +232,28 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                     if member.size < 0 or payload_size - before_bytes > MAX_PAYLOAD:
                         raise ValueError("Regular-file payload limit exceeded")
                     h, n = sha256(), 0
-                    with tar.extractfile(member) as inp, (raw / str(ordinal)).open("xb") as out:
+                    # A single staging file, never named from an archive path.
+                    incoming = raw / ".incoming"
+                    with tar.extractfile(member) as inp, incoming.open("xb") as out:
                         while chunk := inp.read(1024 * 1024):
                             n += len(chunk); h.update(chunk); out.write(chunk)
                     if n != member.size:
                         raise ValueError("Truncated member")
-                    row["sha256"] = h.hexdigest()
+                    digest = h.hexdigest()
+                    obj = objects / digest[:2] / digest
+                    if digest in stored:
+                        if stored[digest] != n or not equal_files(incoming, obj):
+                            raise ValueError("Conflicting bytes for identical payload digest")
+                        incoming.unlink()
+                    else:
+                        obj.parent.mkdir(exist_ok=True)
+                        # No destination may pre-exist on the new-object path.
+                        if obj.exists():
+                            raise ValueError("Unexpected pre-existing payload object")
+                        incoming.rename(obj)
+                        obj.chmod(0o400)
+                        stored[digest] = n
+                    row.update(sha256=digest, payload=obj.relative_to(root).as_posix())
                     key = historical_key(name)
                     if key:
                         host, path = key
@@ -244,9 +273,13 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     for (source, _), pin in zip(sources, pins):
         if digest_file(source) != pin:
             raise ValueError("Source changed during batch extraction")
-    for row in records:
-        if "sha256" in row and digest_file(raw / str(row["id"])) != row["sha256"]:
+    # Verify every unique object from disk. Duplicate occurrences were
+    # compared byte-for-byte before discarding only the temporary copy.
+    for digest, size in stored.items():
+        obj = objects / digest[:2] / digest
+        if obj.stat().st_size != size or digest_file(obj) != digest:
             raise ValueError("Extracted payload fixity mismatch")
+    stored_bytes = sum(stored.values())
     missing, sites = [], defaultdict(list)
     resolution = Counter()
     folded = defaultdict(list)
@@ -313,7 +346,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             continue
         name = row["presentation"]
         dest = site / name; dest.parent.mkdir(parents=True)
-        datafile = raw / str(row["id"])
+        datafile = root / row["payload"]
         if not name.endswith(("/page.html", "/style.css")):
             shutil.copyfile(datafile, dest)
             continue
@@ -377,7 +410,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
             key = bytes.fromhex(row["path_hex"]).split(b"/")[1]
             sites[(row["host"], key)].append(row)
         dest.write_text(result, encoding="utf-8", errors="replace")
-    body = '<h1>GeoCities - Private Archive Pilot</h1><p>Original payloads retained separately. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
+    body = '<h1>GeoCities - Private Archive Pilot</h1><p>Original bytes retained by SHA-256 with separate occurrence records. Capture dates unknown.</p><p><a href="missing.html">Missing resources</a></p>'
     for (host, key), rows in sorted(sites.items()):
         label = key.decode("utf-8", "replace")
         body += "<h2>" + escape(host + "/" + label) + "</h2><ul>"
@@ -391,7 +424,8 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     for m in missing:
         report += '<li id="m%d">%s - %s (%s)</li>' % (m["id"], escape(m["source"]), escape(m["target"]), escape(m["role"]))
     (site/"missing.html").write_text(page("Missing resources", report+"</ol>"), encoding="utf-8", errors="replace")
-    manifest = dict(archives=archives, regular_payload_bytes=payload_size,
+    manifest = dict(payload_layout="sha256-v1", archives=archives, regular_payload_bytes=payload_size,
+                    stored_payload_bytes=stored_bytes,
                     records=records, missing=missing, source_affine=source_affine, resolution_counts=dict(resolution))
     if len(archives) == 1:
         manifest.update(archive_sha256=pins[0], archive_bytes=archives[0]["archive_bytes"],
@@ -400,8 +434,9 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
     summary = dict(archive_count=len(archives), archives=archives, resolution_counts=dict(resolution),
                    source_affine_references=len(source_affine),
                    entries=len(records), regular_files=sum("sha256" in r for r in records),
-                   distinct_payloads=len({r["sha256"] for r in records if "sha256" in r}),
-                   payload_bytes=payload_size, hosts=dict(Counter(r["host"] for r in records if "host" in r)),
+                   distinct_payloads=len(stored), payload_layout="sha256-v1",
+                   payload_bytes=payload_size, stored_payload_bytes=stored_bytes,
+                   deduplicated_payload_bytes=payload_size-stored_bytes, hosts=dict(Counter(r["host"] for r in records if "host" in r)),
                    sites=len(sites), html_pages=sum(map(len, sites.values())), missing_references=len(missing),
                    charsets=dict(Counter(r["charset"] for r in records if "charset" in r)),
                    conflicting_keys=sum(len({r["sha256"] for r in rs}) > 1 for rs in index.values()))

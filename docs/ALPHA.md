@@ -25,7 +25,7 @@ localhost:8765 through SSH if administering remotely. Keep the server bound to
 loopback, and use a separate browser profile for untrusted archived content.
 Stop the temporary server with Control-C.
 
-The pilot retains original regular payloads separately by ordinal, with an
+The pilot stores original regular payload bytes by SHA-256, with a separate
 occurrence manifest and checksums, and generates a derived presentation tree.
 Non-regular members are recorded rather than materialised. Historical hostnames,
 path case, query-bearing names and charset interpretations are retained in
@@ -64,8 +64,28 @@ URL, role and matching method; the summary reports source_affine_references.
 This is a replay policy, not historical capture-time evidence.
 A cross-archive link does not establish historical capture-time coherence.
 
-A real combined run has succeeded; source-affine replay validation is pending. Use the existing
+Real combined runs, including source-affine recovery, have succeeded. Use the existing
 private `serve` command to view the new output; do not expose it publicly.
+
+## Content-Addressed Pilot Storage
+
+New builds use `payloads/sha256/<first-two-hex>/<full-digest>`, recording
+the root-relative object path in each regular occurrence's `payload` field.
+The manifest identifies the layout as `sha256-v1`. Each distinct payload is
+stored once; duplicates are compared byte-for-byte before discarding only the
+temporary extraction copy. Different bytes with the same digest abort the
+build. Unique objects are read-only and rehashed from disk before rendering.
+The presentation remains a separate tree, with no hard links to raw objects.
+
+Occurrence IDs, original member metadata, source hashes and URL conflict
+handling remain unchanged. Existing ordinal-based workspaces are not migrated
+or removed; scripts reading new raw payloads should follow the manifest field.
+`payload_bytes` remains the logical sum across all regular occurrences;
+`stored_payload_bytes` is the unique-object byte total, and
+`deduplicated_payload_bytes` is their difference. These are not filesystem
+allocated-space measurements and exclude presentation files and metadata.
+The existing decompression, occurrence and free-space limits are unchanged.
+A failed build has no completed summary and must not be served.
 
 ## CI and Development
 
@@ -87,7 +107,7 @@ current self-contained pilot; reassess the allowlist if its dependencies grow.
 
 Validate URL resolution and improve host/site navigation; distinguish archive-injected
 references from recoverable resources; validate international rendering;
-verify the first two-archive run, then compare practical private Apache
+validate content-addressed storage on the bounded archives, then compare practical private Apache
 serving options. The existing Phase 5E experimental tools and safeguards are
 retained as historical research, not enabled by this release. No Stage D,
 Phase 5F, public deployment, system changes, or unrestricted extraction is

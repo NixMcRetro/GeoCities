@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 
-from geocities_rebuild.international_pilot import build, historical_key, decode_text
+from geocities_rebuild.international_pilot import build, historical_key, decode_text, equal_files
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -41,12 +41,21 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertEqual(summary["sites"], 2)
             self.assertEqual(summary["missing_references"], 1)
             self.assertEqual(summary["conflicting_keys"], 0)
-            for i, (_, data) in enumerate(entries):
-                self.assertEqual((output/"payloads"/str(i)).read_bytes(), data)
-            self.assertFalse((base/"outside").exists())
-            self.assertFalse((output/"payloads"/"8").exists())
-            self.assertEqual(sha256(source.read_bytes()).hexdigest(), pin)
             manifest = json.loads((output/"manifest.json").read_text())
+            self.assertEqual(manifest["payload_layout"], "sha256-v1")
+            for i, (_, data) in enumerate(entries):
+                digest = sha256(data).hexdigest()
+                row = manifest["records"][i]
+                self.assertEqual(row["payload"], f"payloads/sha256/{digest[:2]}/{digest}")
+                self.assertEqual((output / row["payload"]).read_bytes(), data)
+            self.assertEqual(manifest["records"][2]["payload"], manifest["records"][6]["payload"])
+            self.assertNotIn("payload", manifest["records"][8])
+            self.assertEqual(summary["stored_payload_bytes"], sum(map(len, {d for _, d in entries})))
+            self.assertEqual(summary["deduplicated_payload_bytes"], len(entries[2][1]))
+            self.assertEqual(len(list((output / "payloads/sha256").glob("*/*"))), 7)
+            self.assertFalse((output / "payloads/.incoming").exists())
+            self.assertFalse((base/"outside").exists())
+            self.assertEqual(sha256(source.read_bytes()).hexdigest(), pin)
             self.assertEqual(manifest["records"][4]["name"], entries[4][0])
             self.assertEqual(manifest["records"][0]["mtime"], 123456789)
             self.assertNotIn("presentation", manifest["records"][7])
@@ -106,8 +115,15 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertEqual(manifest["source_affine"][0]["source_id"], 0)
             self.assertEqual(manifest["source_affine"][0]["target_id"], 1)
             self.assertEqual(manifest["source_affine"][0]["method"], "same-source-exact")
-            self.assertEqual((output / "payloads/1").read_bytes(), b"first")
-            self.assertEqual((output / "payloads/5").read_bytes(), b"second")
+            self.assertEqual((output / manifest["records"][1]["payload"]).read_bytes(), b"first")
+            self.assertEqual((output / manifest["records"][5]["payload"]).read_bytes(), b"second")
+            self.assertNotEqual(manifest["records"][1]["payload"], manifest["records"][5]["payload"])
+            self.assertEqual(manifest["records"][2]["payload"], manifest["records"][9]["payload"])
+            self.assertEqual(result["deduplicated_payload_bytes"], len(b"logo"))
+            self.assertEqual(len(list((output / "payloads/sha256").glob("*/*"))), 10)
+            # Presentation copies must not be hard links to preserved bytes.
+            self.assertNotEqual((output / "site/r/1/asset.gif").stat().st_ino,
+                                (output / manifest["records"][1]["payload"]).stat().st_ino)
             html = (output / "site/r/0/page.html").read_text()
             for ref in ("../1/asset.gif", "../3/asset.gif", "../4/asset.gif", "../6/page.html", "../7/page.html"):
                 self.assertIn(ref, html)
@@ -162,7 +178,30 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertIn("../6/page.html", second_page)
             self.assertIn("../8/page.html", second_page)
             for i, data in ((2, b"first A"), (3, b"first B"), (7, b"second")):
-                self.assertEqual((output / "payloads" / str(i)).read_bytes(), data)
+                self.assertEqual((output / manifest["records"][i]["payload"]).read_bytes(), data)
+
+    def test_empty_payload_and_duplicate_byte_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "empty.tar.gz"
+            with tarfile.open(source, "w:gz") as tar:
+                for name in ("ar.example.com/site/empty.txt", "ar.example.com/site/other.txt"):
+                    tar.addfile(tarfile.TarInfo(name), BytesIO(b""))
+            output = base / "out"
+            result = build(source, output)
+            manifest = json.loads((output / "manifest.json").read_text())
+            self.assertEqual(result["regular_files"], 2)
+            self.assertEqual(result["distinct_payloads"], 1)
+            self.assertEqual(result["stored_payload_bytes"], 0)
+            a, b = manifest["records"]
+            self.assertEqual(a["payload"], b["payload"])
+            self.assertEqual((output / a["payload"]).read_bytes(), b"")
+            left, right = base / "left", base / "right"
+            left.write_bytes(b"a" * (1024 * 1024) + b"x")
+            right.write_bytes(b"a" * (1024 * 1024) + b"y")
+            self.assertFalse(equal_files(left, right))
+            self.assertTrue(equal_files(left, left))
 
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
