@@ -2068,7 +2068,10 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
         manifest=dict(payload_layout="sha256-v1",archives=archives,
                       regular_payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
                       records=records,**{k:result[k] for k in ("missing","source_affine","resolution_counts")})
-        encoded=(packed(manifest)+"\n").encode("ascii")
+        # The streaming importer enforces foreign keys immediately: keep
+        # archives before records, and both before dependent audit rows.
+        encoded=(json.dumps(manifest, ensure_ascii=True, separators=(",", ":"),
+                            allow_nan=False)+"\n").encode("ascii")
         if len(encoded)>MAX_APPEND_RAW_BYTES:
             raise CandidateLimit("Integration manifest byte budget exceeded")
         # Minimum importer summary; no claim to native operational summary
