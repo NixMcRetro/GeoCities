@@ -287,3 +287,9 @@ migration, ingestion checkpoint, production append or archive access yet.
 Synthetic rebuild/reorder/append fixture verifies stable tokens and replay
 paths, remapped local IDs, equal-payload duplicates and malformed cursors.
 CI for this addition is pending at authoring.
+
+[Catalogue fast CI 49279304944](https://github.com/NixMcRetro/GeoCities/actions/runs/49279304944) passed at 29fadb4ad6f51e92f9d595e5289e8be387485a7c:
+27 s workflow, ten tests in 0.125 s, including stable source-member
+identity across reorder and append. No ResourceWarning observed in
+retrieved logs. Synthetic identity acceptance only; transaction restart,
+production archive append and native replay parity remain open.
