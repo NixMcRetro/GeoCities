@@ -667,6 +667,15 @@ must itself come from a trusted, independently verified source; this change
 does not yet create or seal that inventory. Fixture pins are computed from
 the original synthetic reconstruction before reuse. The fixture rejects
 modified retained text and an incomplete inventory. Output still requires
-an atomic publication stage. Targeted CI pending. Expanded CSS/assets and
+an atomic publication stage. Targeted CI passed (below). Expanded CSS/assets and
 conflict parity, unclassified/skipped handling, independent extraction and
 scale remain Geo29 priorities.
+
+[Catalogue fast 49296783966](https://github.com/NixMcRetro/GeoCities/actions/runs/49296783966),
+job 151678177001, at a450563f21f87c2b03ea0901c2acf3b753624095: 28 s workflow,
+18 tests in 1.436 s, all passed, no observed ResourceWarning. Retained
+text tamper and incomplete pin inventory rejection passed, as did
+existing seven-file site parity. No full-suite rerun. Geo29 resumes
+with extended CSS/assets/conflict fixtures and independent pin sealing,
+then independent appended metadata extraction and interruption-safe
+publication, scale validation and gated archive integration.
