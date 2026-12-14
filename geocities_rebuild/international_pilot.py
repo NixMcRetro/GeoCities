@@ -6,6 +6,7 @@ No archived programs are executed; no network retrieval or production selection.
 import argparse
 import bz2
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 import codecs
 import gzip
 from hashlib import sha256
@@ -570,6 +571,24 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
         return None
 
+def member_datetime(row):
+    """Interpret TAR member mtime as metadata, never as a capture date."""
+    value = row.get("mtime")
+    if type(value) not in (int, float):
+        return None
+    try:
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def member_time_label(row):
+    stamp = member_datetime(row)
+    return ("TAR member mtime: " + stamp.isoformat().replace("+00:00", "Z")
+            + " (not a verified capture date)" if stamp is not None
+            else "TAR member mtime unavailable")
+
+
 class ArchiveDirectory:
     """Read-only navigation over a completed, bounded occurrence manifest."""
 
@@ -668,6 +687,62 @@ class ArchiveDirectory:
                        else "Different payloads; no candidate in source archive")
         return rows, tier + " - " + explanation
 
+    def evidence_audit(self):
+        case_groups = Counter()
+        case_occurrences = 0
+        for rows in self.folded.values():
+            if len({r["path_hex"] for r in rows}) < 2:
+                continue
+            case_occurrences += len(rows)
+            label = ("different payloads" if len({r["sha256"] for r in rows}) > 1
+                     else "identical payloads")
+            case_groups[label] += 1
+        exact_conflicts = Counter()
+        for rows in self.index.values():
+            if len({r["sha256"] for r in rows}) < 2:
+                continue
+            stamps = [member_datetime(r) for r in rows]
+            if any(stamp is None for stamp in stamps):
+                exact_conflicts["some or all mtimes unavailable"] += 1
+            elif len(set(stamps)) == 1:
+                exact_conflicts["same mtime"] += 1
+            else:
+                exact_conflicts["different mtimes"] += 1
+        archives = defaultdict(Counter)
+        for row in self.by_id.values():
+            stamp = member_datetime(row)
+            archives[row["archive_sha256"]][str(stamp.year) if stamp else "unavailable"] += 1
+        conflict_shapes = Counter()
+        conflict_tiers = Counter()
+        for item in self.missing:
+            if item["reason"] != "conflicting-candidates":
+                continue
+            rows, explanation = self.conflict_details(item)
+            conflict_tiers[explanation] += 1
+            if not rows:
+                continue
+            same = [r for r in rows if r["archive_sha256"] ==
+                    item["source_archive_sha256"]]
+            relevant = same or rows
+            paths = {r["path_hex"] for r in relevant}
+            if len(paths) == 1:
+                shape = "one exact path, repeated occurrences"
+            elif len(paths) < len(relevant):
+                shape = "different paths and repeated occurrences"
+            else:
+                shape = "different paths only"
+            conflict_shapes[shape] += 1
+        return {
+            "case_collision_groups": dict(case_groups),
+            "case_collision_occurrences": case_occurrences,
+            "exact_url_conflicts_by_mtime": dict(exact_conflicts),
+            "indexed_occurrence_mtime_years_by_archive": {
+                pin: dict(sorted(counts.items())) for pin, counts in sorted(archives.items())},
+            "unresolved_conflict_tiers": dict(conflict_tiers),
+            "unresolved_conflict_shapes": dict(conflict_shapes),
+            "note": "TAR mtimes are metadata, not capture dates. Query-bearing paths excluded from case groups."
+        }
+
     @staticmethod
     def count_list(counts):
         return "<ul>" + "".join("<li>" + escape(str(k)) + ": " + str(v) + "</li>"
@@ -716,7 +791,8 @@ class ArchiveDirectory:
                                        (" (same archive)" if row["archive_sha256"] ==
                                         source["archive_sha256"] else " (other archive)"))
                         parts.append("<li>" + self.link(self.replay_link(row), row["url"]) +
-                                     " - " + escape(description) + "</li>")
+                                     " - " + escape(description) + "<br>" +
+                                     escape(member_time_label(row)) + "</li>")
                     parts.append("</ul>")
             parts.append("</li>")
         parts.append("</ol>")
@@ -881,17 +957,21 @@ class ArchiveDirectory:
                     for row in self.index.get((host, prefix + name), [])]
         return rows
 
-    def variants_page(self, host, path, rows):
+    def variants_page(self, host, path, rows, case_only=False):
         items = []
         for row in sorted(rows, key=lambda r: (r["archive_sha256"], r["member_ordinal"], r["id"])):
             label = ("Source " + row["archive_sha256"][:12] +
                      ", member " + str(row["member_ordinal"]))
             items.append("<li>" + self.link(self.replay_link(row), label) +
                          " - " + escape(row["sha256"][:16]) +
-                         " - " + escape(row["url"]) + "</li>")
+                         " - " + escape(row["url"]) + "<br>" +
+                         escape(member_time_label(row)) + "</li>")
+        intro = ("No exact path or directory-index match. These are case-related candidates; "
+                 "choose explicitly." if case_only else
+                 "Multiple occurrences or index candidates are available. Choose a source-specific version.")
         return self.document(historic_url(host, path),
-                             "<p>Multiple occurrences or index candidates are available. "
-                             "Choose a source-specific version. Capture dates are unknown.</p><ul>" +
+                             "<p>" + intro + " Capture dates are unknown. "
+                             "Member modification times do not establish capture chronology.</p><ul>" +
                              "".join(items) + "</ul>")
 
     def route(self, request):
@@ -927,7 +1007,16 @@ class ArchiveDirectory:
                 rows = self.lookup(host, path)
                 if len(rows) == 1:
                     return 302, self.replay_link(rows[0])
-                body = self.variants_page(host, path, rows) if rows else None
+                if rows:
+                    body = self.variants_page(host, path, rows)
+                elif b"?" not in path and historical_key(host.encode("ascii") + path):
+                    candidates, tier = reference_candidates(historic_url(host, path),
+                                                             "utf-8", self.index, self.folded)
+                    body = (self.variants_page(host, path, candidates, case_only=True)
+                            if candidates and tier in ("unique-case", "unique-case-index")
+                            else None)
+                else:
+                    body = None
             else:
                 return None
         except (ValueError, UnicodeError):
@@ -1016,6 +1105,8 @@ def main():
     p = sub.add_parser("extend", help="extend a completed two-source base with one pinned BZIP2 TAR")
     p.add_argument("base", type=Path); p.add_argument("source", type=Path)
     p.add_argument("output", type=Path); p.add_argument("--sha256", required=True)
+    p = sub.add_parser("audit", help="aggregate case and TAR mtime evidence from existing manifest")
+    p.add_argument("output", type=Path)
     p = sub.add_parser("serve")
     p.add_argument("output", type=Path); p.add_argument("--port", type=int, default=8765)
     p.add_argument("--browse", action="store_true", help="read-only historical directory and entry aliases")
@@ -1027,6 +1118,10 @@ def main():
               additional_expected=args.additional_sha256)
     elif args.command == "extend":
         build(args.source, args.output, args.sha256, base=args.base)
+    elif args.command == "audit":
+        manifest = json.loads((args.output / "manifest.json").read_text())
+        directory = ArchiveDirectory(manifest["records"], manifest["missing"])
+        print(json.dumps(directory.evidence_audit(), indent=2))
     else:
         serve(args.output.resolve(), args.port, args.browse)
 

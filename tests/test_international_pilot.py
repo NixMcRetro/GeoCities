@@ -268,7 +268,11 @@ class InternationalPilotTest(unittest.TestCase):
                          (302, directory.replay_link(rows[5])))
         self.assertEqual(directory.route("/history/br.example.com/Site/"),
                          (302, directory.replay_link(rows[4])))
-        self.assertEqual(directory.route("/history/ar.example.com/site/index.htm")[0], 404)
+        status, case_body = directory.route("/history/ar.example.com/site/index.htm")
+        self.assertEqual(status, 200)
+        self.assertIn("case-related candidates", case_body)
+        self.assertIn(directory.replay_link(rows[0]), case_body)
+        self.assertIn(directory.replay_link(rows[1]), case_body)
         self.assertEqual(directory.route("/history/ar.example.com/Site/page.html?x=B")[0], 404)
         self.assertEqual(directory.route("/history/ar.example.com/../outside")[0], 404)
         self.assertEqual(directory.route("https://example.com/")[0], 400)
@@ -452,6 +456,42 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertIn(b"../3/page.html", (expanded / "site/r/0/page.html").read_bytes())
             directory = ArchiveDirectory(after["records"], after["missing"])
             self.assertEqual(directory.route("/history/www.example.com/site/absent.html")[0], 302)
+
+    def test_case_and_mtime_evidence_are_advisory(self):
+        host = "www.example.com"
+        def row(i, path, digest, mtime):
+            return dict(id=i, host=host, path_hex=path.hex(), archive_sha256="a"*64,
+                        member_ordinal=i, sha256=digest*64, presentation=f"r/{i}/{kind(path)}",
+                        url="http://" + host + path.decode("ascii"), mtime=mtime)
+        rows = [row(0, b"/Site/Index.html", "1", 946684800),
+                row(1, b"/Site/index.html", "2", 978307200),
+                row(2, b"/Site/index.html", "3", 978307200),
+                row(3, b"/Site/Logo.gif", "4", None),
+                row(4, b"/Site/logo.gif", "4", 0),
+                row(5, b"/Site/q.html?A", "5", 1),
+                row(6, b"/Site/q.html?a", "6", 2)]
+        directory = ArchiveDirectory(rows)
+        audit = directory.evidence_audit()
+        self.assertEqual(audit["case_collision_groups"],
+                         {"different payloads": 1, "identical payloads": 1})
+        self.assertEqual(audit["case_collision_occurrences"], 5)
+        self.assertEqual(audit["exact_url_conflicts_by_mtime"], {"same mtime": 1})
+        self.assertEqual(audit["indexed_occurrence_mtime_years_by_archive"]["a"*64],
+                         {"2000": 1, "2001": 2, "1970": 3, "unavailable": 1})
+        status, body = directory.route("/history/www.example.com/SITE/INDEX.HTML")
+        self.assertEqual(status, 200)
+        self.assertIn("2000-01-01T00:00:00Z", body)
+        self.assertIn("2001-01-01T00:00:00Z", body)
+        self.assertIn("not a verified capture date", body)
+        for row in rows[:3]:
+            self.assertIn(directory.replay_link(row), body)
+        self.assertEqual(directory.route("/history/www.example.com/Site/Index.html"),
+                         (302, directory.replay_link(rows[0])))
+        self.assertEqual(directory.route("/history/www.example.com/site/q.html?A")[0], 404)
+        status, body = directory.route("/history/www.example.com/SITE/LOGO.GIF")
+        self.assertEqual(status, 200)
+        self.assertIn("mtime unavailable", body)
+        self.assertIn("1970-01-01T00:00:00Z", body)
 
     def test_name_and_charset(self):
         self.assertEqual(historical_key(b"AR.example.com/A/%FF"), ("ar.example.com", b"/A/%FF"))
