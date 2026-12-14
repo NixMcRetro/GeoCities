@@ -525,6 +525,48 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("mtime unavailable", body)
         self.assertIn("1970-01-01T00:00:00Z", body)
+        self.assertIn("Equivalent payloads", body)
+        self.assertIn("Conflicting payloads", directory.route("/history/www.example.com/SITE/INDEX.HTML")[1])
+        self.assertIn("1 equivalent-payload groups; 1 conflicting-payload groups", directory.route("/cases")[1])
+        for mode, ids in (("equivalent", {3, 4}), ("conflicting", {0, 1, 2})):
+            import re
+            report = directory.route("/cases?kind=" + mode)[1]
+            group = re.search(r'href="(/cases/[0-9]+)"', report).group(1)
+            status, detail = directory.route(group)
+            self.assertEqual(status, 200)
+            self.assertEqual({int(v) for v in re.findall(r'id="o([0-9]+)"', detail)}, ids)
+            self.assertIn("No automatic selection", detail)
+        self.assertEqual(directory.route("/cases/3")[0], 404)
+        self.assertEqual(directory.route("/cases?kind=other")[0], 400)
+
+    def test_index_conflict_evidence_and_case_pagination(self):
+        host = "www.example.com"
+        def row(i, path, digest=None):
+            path = path.encode("ascii")
+            return dict(id=i, host=host, path_hex=path.hex(), archive_sha256="a"*64,
+                        member_ordinal=i, sha256=digest or ("%064x" % (i+1)), charset="utf-8",
+                        presentation=f"r/{i}/{kind(path)}", url="http://" + host + path.decode())
+        records = [row(0, "/source.html"), row(1, "/Site/index.html"),
+                   row(2, "/Site/Index.html"), row(3, "/site/INDEX.HTM"),
+                   row(4, "/site/index.htm")]
+        for i in range(55):
+            records.extend([row(5+i*2, "/X%d/Logo.gif" % i, "f"*64),
+                            row(6+i*2, "/X%d/logo.gif" % i, "f"*64)])
+        missing = [dict(id=i, source_id=0, source_archive_sha256="a"*64,
+                        source=records[0]["url"], target="http://" + host + target,
+                        reason="conflicting-candidates", role="href")
+                   for i, target in enumerate(("/Site/", "/SITE/", "/Site/"), 1)]
+        directory = ArchiveDirectory(records, missing)
+        audit = directory.index_conflict_audit()
+        self.assertEqual(audit["conflict_reference_tiers"],
+                         {"directory-index": 2, "unique-case-index": 1})
+        self.assertEqual(audit["index_conflict_shapes"],
+                         {"filename spelling only": 2, "filename spelling and directory case": 1})
+        self.assertEqual(audit["reproduced_distinct_source_target_pairs"], 2)
+        self.assertEqual(directory.route("/cases?kind=equivalent")[1].count('<li id="c'), 50)
+        self.assertEqual(directory.route("/cases?kind=equivalent&page=2")[1].count('<li id="c'), 5)
+        self.assertEqual(directory.route("/history/www.example.com/Site/index.html")[0], 302)
+        self.assertEqual(directory.route("/history/www.example.com/Site/")[0], 200)
 
     def test_large_missing_report_http_acceptance(self):
         # Synthetic metadata only: comparable scale, no archive payloads or

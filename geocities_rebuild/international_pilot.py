@@ -637,6 +637,14 @@ class ArchiveDirectory:
         for (host, path), rows in self.index.items():
             if b"?" not in path:
                 self.folded[host, path.lower()].extend(rows)
+        # The folded index is discovery only. Retain exact paths, all
+        # occurrences and source-specific replay even for equal payloads.
+        self.case_groups = []
+        for (host, folded_path), rows in sorted(self.folded.items()):
+            if len({r["path_hex"] for r in rows}) < 2:
+                continue
+            digests = len({r["sha256"] for r in rows})
+            self.case_groups.append((host, folded_path, rows, digests))
         self.missing = list(missing)
         if len(self.missing) > MAX_REFERENCES:
             raise ValueError("Missing-reference report limit exceeded")
@@ -696,6 +704,107 @@ class ArchiveDirectory:
                        else "Different payloads; no candidate in source archive")
         return rows, tier + " - " + explanation
 
+    def index_conflict_audit(self):
+        """Aggregate eligible source-affine conflict evidence; no private URLs."""
+        tiers = Counter()
+        shapes = Counter()
+        combinations = Counter()
+        distinct_targets = set()
+        for item in self.missing_filters["reason"].get("conflicting-candidates", ()):
+            rows, explanation = self.conflict_details(item)
+            tier = explanation.split(" - ", 1)[0] if rows else "unreproduced"
+            tiers[tier] += 1
+            if not rows:
+                continue
+            same = [r for r in rows if r["archive_sha256"] == item["source_archive_sha256"]]
+            relevant = same or rows
+            distinct_targets.add((item["source_archive_sha256"], item["target"]))
+            if tier not in ("directory-index", "unique-case-index"):
+                continue
+            paths = {bytes.fromhex(r["path_hex"]) for r in relevant}
+            names = {p.rsplit(b"/", 1)[-1] for p in paths}
+            parents = {p.rsplit(b"/", 1)[0] for p in paths}
+            # Only fixed generic index filenames may appear in exported counts.
+            # Unknown names are classified without exposing their bytes.
+            labels = sorted(n.decode("ascii") if n.lower() in (b"index.htm", b"index.html")
+                            else "other" for n in names)
+            combinations[" + ".join(labels)] += 1
+            shape = ("filename spelling and directory case" if len(names) > 1 and len(parents) > 1
+                     else "filename spelling only" if len(names) > 1
+                     else "directory case only" if len(parents) > 1
+                     else "same exact path")
+            shapes[shape] += 1
+        return dict(conflict_reference_tiers=dict(tiers),
+                    reproduced_distinct_source_target_pairs=len(distinct_targets),
+                    index_conflict_shapes=dict(shapes),
+                    index_filename_combinations=dict(combinations),
+                    note="Counts are reference occurrences unless labelled pairs. No winner selected.")
+
+    def case_page(self, query):
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
+        if any(k not in ("kind", "page") or len(v) != 1 for k, v in params.items()):
+            raise ValueError("Invalid case report filter")
+        mode = params.get("kind", ["all"])[0]
+        if mode not in ("all", "equivalent", "conflicting"):
+            raise ValueError("Invalid case group kind")
+        number = self.report_number(params.get("page", ["1"])[0])
+        selected = [(i, group) for i, group in enumerate(self.case_groups, 1)
+                    if mode == "all" or (group[3] == 1) == (mode == "equivalent")]
+        pages = max(1, (len(selected) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE)
+        if number > pages:
+            raise ValueError("Case page out of range")
+        equivalent = sum(g[3] == 1 for g in self.case_groups)
+        parts = ["<p>ASCII case discovery only; query-bearing paths excluded. "
+                 "Identical payloads do not establish identical derived links or capture dates. "
+                 "Exact path resolution is unchanged.</p>",
+                 "<p>" + str(equivalent) + " equivalent-payload groups; " +
+                 str(len(self.case_groups) - equivalent) + " conflicting-payload groups.</p>"]
+        for k in ("all", "equivalent", "conflicting"):
+            parts.append(self.link("/cases?" + urlencode({"kind": k}), k.title()) + " | ")
+        parts.append("<p>" + str(len(selected)) + " matching groups; page " +
+                     str(number) + " of " + str(pages) + ".</p><ol>")
+        start = (number - 1) * MISSING_PAGE_SIZE
+        for i, (host, path, rows, digests) in selected[start:start + MISSING_PAGE_SIZE]:
+            parts.append('<li id="c%d">' % i + self.link("/cases/" + str(i), historic_url(host, path)) +
+                         " - " + str(len(rows)) + " occurrences, " + str(digests) +
+                         " distinct payloads</li>")
+        parts.append("</ol>")
+        for n, label in ((1, "First"), (number - 1, "Previous"),
+                         (number + 1, "Next"), (pages, "Last")):
+            if 1 <= n <= pages and n != number:
+                parts.append(self.link("/cases?" + urlencode({"kind": mode, "page": n}), label) + " | ")
+        return self.document("Case-collision groups", "".join(parts))
+
+    def case_detail(self, number, query):
+        if not 1 <= number <= len(self.case_groups):
+            return 404, self.document("Case group not found", "")
+        params = parse_qs(query, keep_blank_values=True, max_num_fields=1, strict_parsing=True)
+        if any(k != "page" or len(v) != 1 for k, v in params.items()):
+            raise ValueError("Invalid case detail query")
+        page_number = self.report_number(params.get("page", ["1"])[0])
+        host, path, rows, digests = self.case_groups[number - 1]
+        rows = sorted(rows, key=lambda r: (r["path_hex"], r["archive_sha256"], r["member_ordinal"]))
+        pages = (len(rows) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE
+        if page_number > pages:
+            raise ValueError("Case occurrence page out of range")
+        label = "Equivalent payloads" if digests == 1 else "Conflicting payloads"
+        parts = ["<p>" + label + ": " + str(len(rows)) + " occurrences, " +
+                 str(digests) + " distinct payloads. No automatic selection. "
+                 "Original paths and source-specific replay are retained.</p><ul>"]
+        start = (page_number - 1) * MISSING_PAGE_SIZE
+        for row in rows[start:start + MISSING_PAGE_SIZE]:
+            parts.append('<li id="o%d">' % row["id"] + self.link(self.replay_link(row), row["url"]) +
+                         " - source " + escape(row["archive_sha256"]) +
+                         ", member " + str(row["member_ordinal"]) +
+                         ", SHA-256 " + escape(row["sha256"]) + "<br>" +
+                         escape(member_time_label(row)) + "</li>")
+        parts.append("</ul>")
+        for n, label in ((1, "First"), (page_number - 1, "Previous"),
+                         (page_number + 1, "Next"), (pages, "Last")):
+            if 1 <= n <= pages and n != page_number:
+                parts.append(self.link("/cases/" + str(number) + "?page=" + str(n), label) + " | ")
+        return 200, self.document(historic_url(host, path), "".join(parts))
+
     def evidence_audit(self):
         case_groups = Counter()
         case_occurrences = 0
@@ -749,6 +858,7 @@ class ArchiveDirectory:
                 pin: dict(sorted(counts.items())) for pin, counts in sorted(archives.items())},
             "unresolved_conflict_tiers": dict(conflict_tiers),
             "unresolved_conflict_shapes": dict(conflict_shapes),
+            "index_conflict_evidence": self.index_conflict_audit(),
             "note": "TAR mtimes are metadata, not capture dates. Query-bearing paths excluded from case groups."
         }
 
@@ -974,7 +1084,7 @@ class ArchiveDirectory:
 
     @staticmethod
     def document(title, body):
-        return page(title, '<nav><a href="/browse/">Hosts</a> | '
+        return page(title, '<nav><a href="/browse/">Hosts</a> | <a href="/cases">Case collisions</a> | '
                     '<a href="/index.html">Original directory</a> | '
                     '<a href="/missing.html">Missing resources</a></nav>'
                     '<h1>' + escape(title) + '</h1>' + body)
@@ -1063,11 +1173,14 @@ class ArchiveDirectory:
                          " - " + escape(row["sha256"][:16]) +
                          " - " + escape(row["url"]) + "<br>" +
                          escape(member_time_label(row)) + "</li>")
+        digests = len({r["sha256"] for r in rows})
+        equivalence = ("Equivalent payloads" if digests == 1 else "Conflicting payloads")
         intro = ("No exact path or directory-index match. These are case-related candidates; "
                  "choose explicitly." if case_only else
                  "Multiple occurrences or index candidates are available. Choose a source-specific version.")
         return self.document(historic_url(host, path),
-                             "<p>" + intro + " Capture dates are unknown. "
+                             "<p>" + intro + " " + equivalence + "; " + str(len(rows)) + " occurrences, " +
+                             str(digests) + " distinct payloads. Capture dates are unknown. "
                              "Member modification times do not establish capture chronology.</p><ul>" +
                              "".join(items) + "</ul>")
 
@@ -1079,6 +1192,10 @@ class ArchiveDirectory:
                 return 400, self.document("Invalid request", "")
             if u.path in ("/", "/browse", "/browse/"):
                 return 200, self.hosts_page()
+            if u.path == "/cases":
+                return 200, self.case_page(u.query)
+            if u.path.startswith("/cases/"):
+                return self.case_detail(self.report_number(u.path[len("/cases/"):]), u.query)
             if u.path == "/missing.html":
                 return 200, self.missing_page(query=u.query)
             if u.path == "/missing/conflicts":
@@ -1301,6 +1418,42 @@ def verify_browse(root):
                     item = conflicts[0]
                     get("reference_conflict", "/missing/" + str(item["id"]),
                         expected_ids=[item["id"]], marker="No automatic selection.")
+            # Test the case browser against independently classified exact paths.
+            expected_cases = defaultdict(list)
+            for row in manifest["records"]:
+                if "presentation" in row:
+                    path = bytes.fromhex(row["path_hex"])
+                    if b"?" not in path:
+                        expected_cases[row["host"], path.lower()].append(row)
+            groups = [rows for _, rows in sorted(expected_cases.items())
+                      if len({r["path_hex"] for r in rows}) > 1]
+            report["case_groups"] = dict(equivalent=sum(len({r["sha256"] for r in rows}) == 1
+                                                        for rows in groups),
+                                         conflicting=sum(len({r["sha256"] for r in rows}) > 1
+                                                         for rows in groups),
+                                         occurrences=sum(map(len, groups)))
+            for mode in ("all", "equivalent", "conflicting"):
+                ids = [i for i, rows in enumerate(groups, 1) if mode == "all" or
+                       (len({r["sha256"] for r in rows}) == 1) == (mode == "equivalent")]
+                pages = max(1, (len(ids) + MISSING_PAGE_SIZE - 1) // MISSING_PAGE_SIZE)
+                for number in sorted({1, pages}):
+                    body = get("case_" + mode + "_" + str(number),
+                               "/cases?" + urlencode({"kind": mode, "page": number}),
+                               marker=str(len(ids)) + " matching groups")
+                    actual = [int(v) for v in re.findall(rb'<li id="c([0-9]+)"', body)]
+                    start = (number - 1) * MISSING_PAGE_SIZE
+                    require(actual == ids[start:start + MISSING_PAGE_SIZE], "case group IDs")
+                if ids and mode != "all":
+                    i = ids[0]
+                    rows = sorted(groups[i-1], key=lambda r: (r["path_hex"], r["archive_sha256"],
+                                                              r["member_ordinal"]))
+                    body = get("case_detail_" + mode, "/cases/" + str(i),
+                               marker="No automatic selection.")
+                    actual = [int(v) for v in re.findall(rb'<li id="o([0-9]+)"', body)]
+                    require(actual == [r["id"] for r in rows[:MISSING_PAGE_SIZE]], "case occurrence IDs")
+            get("case_invalid", "/cases?page=0", 400)
+            get("case_unknown", "/cases/" + str(len(groups) + 1), 404)
+            report["index_conflict_evidence"] = directory.index_conflict_audit()
             get("invalid_page", "/missing.html?page=0", 400)
             get("unknown_reference", "/missing/" + str(max([m["id"] for m in missing], default=0) + 1), 404)
         finally:
