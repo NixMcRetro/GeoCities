@@ -33,3 +33,34 @@ invalidation cannot be implemented from it alone.
 Benchmark reports local indexed lookup timings, row counts and query-plan
 index use without publishing historical keys. It does not benchmark a new
 HTTP replay backend. Synthetic fixtures are independent of originals.
+
+## Hosted synthetic results (14th December 2026)
+
+[Ubuntu 26.04 run 49266580997](https://github.com/NixMcRetro/GeoCities/actions/runs/49266580997)
+passed all four catalogue tests, including the 120,000-record,
+800,000-missing-reference streaming fixture:
+
+- JSON input: 215,962,550 bytes; SQLite with indexes: 519,180,288 bytes.
+- Import/index: 16.7271 s; total verification: 20.9837 s.
+- Whole-process peak RSS at the test's measurement: 47,476 KiB.
+- Exact, case, reason, role and archive sample queries used indexes and
+  took 30, 31, 49, 45 and 49 microseconds respectively.
+- Canonical row roundtrip and SQLite integrity verified; SQLite 3.46.1.
+
+These are single hosted observations, not N100 measurements. The full run
+failed with 34 errors in existing decoder and dependent test families.
+The repeated resource validator failure follows the memory-heavy synthetic
+replay fixture; Linux child peak RSS can inherit the parent's memory
+footprint. Commit [772c9ac](https://github.com/NixMcRetro/GeoCities/commit/772c9ac0473dc6326df8d0d2dc30d1f9c25869fe)
+isolates that fixture in a fresh interpreter without removing assertions or
+relaxing decoder resource limits. The [replacement full CI](https://github.com/NixMcRetro/GeoCities/actions/runs/49268334395)
+was queued when recorded. Do not claim that the correction passed until
+actual CI results are checked.
+
+Before a real benchmark, verify available disk space, RAM, filesystem and
+inode capacity on the approved internal scratch volume. The prototype
+preflight is not a hard bound on SQLite journals and temporary index
+construction. Do not create a catalogue until CI and the operational
+capacity gate are satisfied; do not replace the manifest or existing
+preview. Compare aggregate metadata fidelity and resource measurements,
+not private URL or payload data.
