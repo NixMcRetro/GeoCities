@@ -2090,3 +2090,204 @@ def reconstruct_append_candidate(reconstruction, catalogue_directory, dependency
                 members=len(records),distinct_payloads=len(stored),
                 payload_bytes=payload_bytes,stored_payload_bytes=sum(stored.values()),
                 **result)
+
+
+# Synthetic single-writer publication protocol. A stage is never a live
+# reconstruction; the entire verified bundle is renamed on the same filesystem.
+MAX_PUBLICATION_FILES = 22000
+MAX_PUBLICATION_BYTES = 1024**3
+MAX_PUBLICATION_SEAL = 8 * 1024**2
+
+
+def _publication_snapshot(directory, *, sync=False):
+    import os
+    import stat
+    root = Path(directory)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid publication directory")
+    entries, directories, total = [], [], 0
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        directories.append(parent)
+        for item in sorted(parent.iterdir()):
+            rel = item.relative_to(root).as_posix()
+            mode = item.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                pending.append(item)
+                entries.append(dict(path=rel,kind="directory"))
+            elif stat.S_ISREG(mode):
+                if rel in ("publication.json", ".publication.incoming"):
+                    continue
+                if item.stat().st_nlink != 1:
+                    raise ValueError("Publication hardlink not allowed")
+                size = item.stat().st_size
+                total += size
+                if total > MAX_PUBLICATION_BYTES:
+                    raise CandidateLimit("Publication byte budget exceeded")
+                with item.open("rb") as f:
+                    h = sha256()
+                    n = 0
+                    while chunk := f.read(1024*1024):
+                        n += len(chunk)
+                        if n > size:
+                            raise ValueError("Publication file changed")
+                        h.update(chunk)
+                    if n != size:
+                        raise ValueError("Publication file changed")
+                    if sync:
+                        os.fsync(f.fileno())
+                entries.append(dict(path=rel,kind="file",bytes=size,sha256=h.hexdigest()))
+            else:
+                raise ValueError("Publication special file or symlink")
+            if len(entries)>MAX_PUBLICATION_FILES:
+                raise CandidateLimit("Publication entry budget exceeded")
+    if sync:
+        for parent in sorted(directories,key=lambda p:len(p.parts),reverse=True):
+            _sync_directory(parent)
+    return sorted(entries,key=lambda r:r["path"])
+
+
+def _sync_directory(path):
+    import os
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _publication_binding(root, *, expected_manifest_sha256, expected_summary_sha256,
+                         expected_catalogue_sha256, expected_inventory_sha256):
+    """Verify the isolated reconstruction and its catalogue/presentation seal."""
+    reconstruction=root/"reconstruction"
+    catalogue=root/"catalogue"
+    inventory=root/"inventory"
+    binding=dict(manifest_sha256=pin(expected_manifest_sha256),
+                 summary_sha256=pin(expected_summary_sha256),
+                 catalogue_sha256=pin(expected_catalogue_sha256),
+                 inventory_sha256=pin(expected_inventory_sha256))
+    if {p.name for p in root.iterdir()} - {
+            "reconstruction","catalogue","inventory","publication.json",".publication.incoming"}:
+        raise ValueError("Unexpected publication root entry")
+    if any(p.is_symlink() or not p.is_dir() for p in (reconstruction,catalogue,inventory)):
+        raise ValueError("Invalid publication component")
+    if file_digest(reconstruction/"summary.json")!=binding["summary_sha256"]:
+        raise ValueError("Publication summary pin mismatch")
+    verify_presentation_inventory(reconstruction,catalogue,inventory,
+        expected_manifest_sha256=binding["manifest_sha256"],
+        expected_catalogue_sha256=binding["catalogue_sha256"],
+        expected_inventory_sha256=binding["inventory_sha256"])
+    with CatalogueQueries(catalogue,expected_manifest_sha256=binding["manifest_sha256"],
+                           expected_database_sha256=binding["catalogue_sha256"]) as q:
+        objects={}
+        total=0
+        for (raw,) in q.db.execute("SELECT raw FROM occurrences ORDER BY id"):
+            row=json.loads(raw)
+            if "sha256" not in row:
+                continue
+            digest,size=pin(row["sha256"]),natural(row["size"])
+            total+=size
+            if total>MAX_INTEGRATION_PAYLOAD_BYTES:
+                raise CandidateLimit("Publication payload budget exceeded")
+            rel=Path("payloads")/"sha256"/digest[:2]/digest
+            if row["payload"]!=rel.as_posix():
+                raise ValueError("Publication object path mismatch")
+            obj=reconstruction/rel
+            if (any((reconstruction/p).is_symlink() for p in (rel,*rel.parents) if p!=Path("."))
+                    or not obj.is_file() or obj.stat().st_size!=size):
+                raise ValueError("Publication object fixity mismatch")
+            if digest not in objects:
+                if file_digest(obj)!=digest:
+                    raise ValueError("Publication object fixity mismatch")
+                objects[digest]=size
+            elif objects[digest]!=size:
+                raise ValueError("Publication duplicate size mismatch")
+        expected={"payloads","payloads/sha256"}
+        for digest in objects:
+            expected.update((f"payloads/sha256/{digest[:2]}",
+                             f"payloads/sha256/{digest[:2]}/{digest}"))
+        actual={p.relative_to(reconstruction).as_posix()
+                for p in (reconstruction/"payloads").rglob("*")} | {"payloads"}
+        if actual!=expected:
+            raise ValueError("Publication object membership mismatch")
+    return binding
+
+
+def seal_publication_stage(stage, **pins):
+    """Seal a trusted, quiescent, completed synthetic stage.
+
+    Flush files and directories before creating the receipt. An incomplete
+    incoming receipt is never accepted; no recovery of a partial build.
+    """
+    import os
+    root=Path(stage)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid publication stage")
+    marker=root/"publication.json"
+    incoming=root/".publication.incoming"
+    if marker.exists() or marker.is_symlink() or incoming.exists() or incoming.is_symlink():
+        raise FileExistsError("Publication receipt already exists")
+    entries=_publication_snapshot(root,sync=True)
+    binding=_publication_binding(root,**pins)
+    receipt=dict(protocol=1,kind="synthetic-publication",binding=binding,entries=entries)
+    data=(packed(receipt)+"\n").encode("ascii")
+    if len(data)>MAX_PUBLICATION_SEAL:
+        raise CandidateLimit("Publication seal budget exceeded")
+    with incoming.open("xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(incoming,marker)
+    _sync_directory(root)
+    _sync_directory(root.parent)
+    return dict(publication_sha256=sha256(data).hexdigest(),entries=len(entries))
+
+
+def verify_publication_stage(stage, *, expected_publication_sha256, **pins):
+    root=Path(stage)
+    marker=root/"publication.json"
+    if (root.is_symlink() or not root.is_dir() or marker.is_symlink()
+            or not marker.is_file() or (root/".publication.incoming").exists()
+            or (root/".publication.incoming").is_symlink()):
+        raise ValueError("Incomplete publication stage")
+    with marker.open("rb") as f:
+        data=f.read(MAX_PUBLICATION_SEAL+1)
+    if len(data)>MAX_PUBLICATION_SEAL or sha256(data).hexdigest()!=pin(expected_publication_sha256):
+        raise ValueError("Publication seal mismatch")
+    entries=_publication_snapshot(root)
+    binding=_publication_binding(root,**pins)
+    if data!=(packed(dict(protocol=1,kind="synthetic-publication",
+                          binding=binding,entries=entries))+"\n").encode("ascii"):
+        raise ValueError("Publication snapshot mismatch")
+    return dict(publication_sha256=expected_publication_sha256,entries=len(entries))
+
+
+def publish_sealed_stage(stage, destination, *, expected_publication_sha256, **pins):
+    """Idempotent same-parent directory rename under a single trusted writer.
+
+    No overwrite of an existing destination, no live pointer changes.
+    If interrupted after rename, retry verifies the destination and flushes
+    its parent. If interrupted before rename, retry verifies the stage.
+    Both paths existing or neither existing is an explicit refusal.
+    """
+    import os
+    stage,destination=Path(stage),Path(destination)
+    if (stage.is_symlink() or destination.is_symlink()
+            or stage.parent.resolve()!=destination.parent.resolve()
+            or stage.name==destination.name):
+        raise ValueError("Publication requires separate sibling paths")
+    staged,published=stage.exists(),destination.exists()
+    if staged==published:
+        raise ValueError("Ambiguous or absent publication state")
+    selected=stage if staged else destination
+    receipt=verify_publication_stage(selected,expected_publication_sha256=expected_publication_sha256,
+                                     **pins)
+    if staged:
+        # Single writer only: no protection from a competing directory creator
+        # between the existence check and rename.
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError(destination)
+        os.rename(stage,destination)
+    _sync_directory(destination.parent)
+    return dict(receipt,recovered=published)

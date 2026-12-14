@@ -1357,3 +1357,70 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertFalse((failed/"summary.json").exists())
             original.write_bytes(data);original.chmod(0o400)
             self.assertEqual(tree(old),retained_before)
+
+
+    def test_synthetic_publication_interruption_and_recovery(self):
+        import shutil
+        from geocities_rebuild.catalogue import file_digest
+        from geocities_rebuild.catalogue_queries import (
+            seal_presentation_inventory, seal_publication_stage,
+            verify_publication_stage, publish_sealed_stage)
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            entries=[[("index.html",b'<img src="logo.gif">'),("logo.gif",b"logo")],
+                     [("new.html",b"<p>new</p>")]]
+            cat1,cat2,dep,opts,_,_,_,_,_=self._extended_regeneration_fixture(base,entries)
+            stage=base/"stage"
+            stage.mkdir()
+            shutil.copytree(base/"expanded",stage/"reconstruction")
+            shutil.copytree(cat2,stage/"catalogue")
+            rec=stage/"reconstruction"
+            binding=dict(expected_manifest_sha256=opts["expanded_manifest_sha256"],
+                         expected_catalogue_sha256=opts["expanded_catalogue_sha256"])
+            inv=seal_presentation_inventory(rec,stage/"catalogue",stage/"inventory",**binding)
+            pins=dict(binding,expected_summary_sha256=file_digest(rec/"summary.json"),
+                      expected_inventory_sha256=inv["inventory_sha256"])
+            dest=base/"published"
+            with self.assertRaisesRegex(ValueError,"Incomplete"):
+                publish_sealed_stage(stage,dest,expected_publication_sha256="f"*64,**pins)
+            self.assertFalse(dest.exists())
+            receipt=seal_publication_stage(stage,**pins)
+            args=dict(pins,expected_publication_sha256=receipt["publication_sha256"])
+            self.assertEqual(verify_publication_stage(stage,**args),receipt)
+            # Mutations before publication fail closed, including originals.
+            for rel in ("reconstruction/summary.json","reconstruction/site/index.html",
+                        "catalogue/catalogue.sqlite3","inventory/inventory.json"):
+                target=stage/rel
+                data=target.read_bytes()
+                target.chmod(0o600);target.write_bytes(data+b"x")
+                with self.assertRaises(ValueError):
+                    publish_sealed_stage(stage,dest,**args)
+                target.write_bytes(data)
+                self.assertFalse(dest.exists())
+            obj=next(p for p in (rec/"payloads").rglob("*") if p.is_file())
+            data=obj.read_bytes();obj.chmod(0o600);obj.write_bytes(b"x"+data[1:])
+            with self.assertRaises(ValueError):
+                publish_sealed_stage(stage,dest,**args)
+            obj.write_bytes(data)
+            dest.mkdir()
+            with self.assertRaisesRegex(ValueError,"Ambiguous"):
+                publish_sealed_stage(stage,dest,**args)
+            dest.rmdir()
+            # Simulate failure before rename; stage remains recoverable.
+            with patch("os.rename",side_effect=OSError("before rename")):
+                with self.assertRaisesRegex(OSError,"before rename"):
+                    publish_sealed_stage(stage,dest,**args)
+            self.assertTrue(stage.exists())
+            self.assertFalse(dest.exists())
+            # Simulate interruption after rename, before parent fsync.
+            with patch("geocities_rebuild.catalogue_queries._sync_directory",
+                       side_effect=OSError("after rename")):
+                with self.assertRaisesRegex(OSError,"after rename"):
+                    publish_sealed_stage(stage,dest,**args)
+            self.assertFalse(stage.exists())
+            self.assertTrue(dest.exists())
+            self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=True))
+            self.assertEqual(verify_publication_stage(dest,**args),receipt)
+            self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=True))
+            self.assertEqual(file_digest(cat2/"catalogue.sqlite3"),opts["expanded_catalogue_sha256"])
+            self.assertEqual(file_digest(base/"expanded"/"manifest.json"),opts["expanded_manifest_sha256"])
