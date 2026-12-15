@@ -62,6 +62,29 @@ def _tracked_incremental_allowances():
              +2*cq.MAX_PUBLICATION_SEAL)
 
 
+def _sqlite_page_observations(db):
+    """Read-only physical page attribution shared by all storage versions."""
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    page_count = db.execute("PRAGMA page_count").fetchone()[0]
+    freelist_count = db.execute("PRAGMA freelist_count").fetchone()[0]
+    # Optional diagnostic; dbstat omits freelist and management pages.
+    objects = None
+    if db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
+        objects = {name: dict(pages=pages,allocated_bytes=allocated,
+                              payload_bytes=payload,unused_bytes=unused)
+                   for name,pages,allocated,payload,unused in db.execute(
+            "SELECT name,COUNT(*),SUM(pgsize),SUM(payload),SUM(unused) "
+            "FROM dbstat GROUP BY name ORDER BY name")}
+    unattributed = (None if objects is None else page_size*page_count
+                    -sum(o["allocated_bytes"] for o in objects.values()))
+    return dict(page_size=page_size,page_count=page_count,
+                object_pages=objects,unattributed_page_bytes=unattributed,
+                freelist_count=freelist_count,
+                freelist_bytes=freelist_count*page_size,
+                other_page_bytes=(None if unattributed is None else
+                                  unattributed-freelist_count*page_size))
+
+
 def _dependency_storage_observations(database):
     """Post-verification read-only telemetry, outside timed phases.
 
@@ -100,19 +123,7 @@ def _dependency_storage_observations(database):
             "FROM probes GROUP BY mode,host,path)").fetchone()
         source_identity_bytes = db.execute(
             "SELECT COALESCE(SUM(length(CAST(source AS BLOB))),0) FROM refs").fetchone()[0]
-        page_size = db.execute("PRAGMA page_size").fetchone()[0]
-        page_count = db.execute("PRAGMA page_count").fetchone()[0]
-        # Optional diagnostic, never a prerequisite for the sealed format.
-        # dbstat omits freelist and certain management pages.
-        objects = None
-        if db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
-            objects = {name: dict(pages=pages,allocated_bytes=allocated,
-                                  payload_bytes=payload,unused_bytes=unused)
-                       for name,pages,allocated,payload,unused in db.execute(
-                "SELECT name,COUNT(*),SUM(pgsize),SUM(payload),SUM(unused) "
-                "FROM dbstat GROUP BY name ORDER BY name")}
-        unattributed = (None if objects is None else page_size*page_count
-                        -sum(o["allocated_bytes"] for o in objects.values()))
+        page_observations = _sqlite_page_observations(db)
         return dict(sources=sources,references=refs,reference_event_bytes=raw_bytes,
                     source_event_bytes=source_event_bytes,build_end_event_bytes=end_bytes,
                     total_canonical_event_bytes=raw_bytes+source_event_bytes+end_bytes,
@@ -121,9 +132,7 @@ def _dependency_storage_observations(database):
                     distinct_probe_keys=distinct_keys,
                     distinct_probe_host_and_path_bytes=distinct_key_bytes,
                     reference_source_identity_bytes=source_identity_bytes,
-                    object_pages=objects,unattributed_page_bytes=unattributed,
-                    page_size=page_size,page_count=page_count,
-                    freelist_count=db.execute("PRAGMA freelist_count").fetchone()[0])
+                    **page_observations)
 
 
 class CatalogueScaleTest(unittest.TestCase):
@@ -371,7 +380,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertGreater(expected_refs, previous["dependency_references"])
             self.assertGreater(pages+new_pages+9+2, previous["presentation_files"])
         with cq.synthetic_capacity_profile("synthetic-dense"):
-            self._incremental_publication_profile(pages,new_pages,repeats,"dense",compare_storage=True)
+            self._incremental_publication_profile(pages,new_pages,repeats,"dense",compare_storage=True,adaptive_storage=True)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
 
     def test_incremental_publication_near_ceiling(self):
@@ -390,7 +399,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertLessEqual(expected_refs,limits["dependency_references"])
             self.assertLessEqual(pages+new_pages,limits["dependency_sources"])
             self.assertLessEqual(pages+new_pages+9+2,limits["presentation_files"])
-            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10,compare_storage=True)
+            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10,compare_storage=True,adaptive_storage=True)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
     def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None,compare_storage=False,adaptive_storage=False):
@@ -840,21 +849,29 @@ class CatalogueScaleTest(unittest.TestCase):
                 start=perf_counter()
                 self.assertIsNone(reader.db.execute("PRAGMA foreign_key_check").fetchone())
                 foreign_key_seconds=perf_counter()-start
-                page_size=reader.db.execute("PRAGMA page_size").fetchone()[0]
-                page_count=reader.db.execute("PRAGMA page_count").fetchone()[0]
-                self.assertEqual(page_size*page_count,receipt["database_bytes"])
+                page_observations=_sqlite_page_observations(reader.db)
+                self.assertEqual(page_observations["page_size"]*page_observations["page_count"],
+                                 receipt["database_bytes"])
+                self.assertLessEqual(page_observations["freelist_count"],page_observations["page_count"])
+                object_pages=page_observations["object_pages"]
                 objects=None
-                if reader.db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
-                    objects={name:allocated for name,allocated in reader.db.execute(
-                        "SELECT name,SUM(pgsize) FROM dbstat GROUP BY name ORDER BY name")}
-                    self.assertLessEqual(sum(objects.values()),receipt["database_bytes"])
+                if object_pages is not None:
+                    objects={name:o["allocated_bytes"] for name,o in object_pages.items()}
+                    for o in object_pages.values():
+                        self.assertEqual(o["pages"]*page_observations["page_size"],o["allocated_bytes"])
+                        self.assertGreaterEqual(o["payload_bytes"],0)
+                        self.assertGreaterEqual(o["unused_bytes"],0)
+                        self.assertLessEqual(o["payload_bytes"]+o["unused_bytes"],o["allocated_bytes"])
+                    self.assertGreaterEqual(page_observations["other_page_bytes"],0)
+                    self.assertEqual(sum(objects.values())+page_observations["freelist_bytes"]
+                                     +page_observations["other_page_bytes"],receipt["database_bytes"])
             database=out/"dependencies.sqlite3"
             self.assertEqual(file_digest(database),receipt["database_sha256"])
             self.assertEqual(database.stat().st_size,receipt["database_bytes"])
             allocated_bytes=database.stat().st_blocks*512
             pairs.append(dict(version=version,bytes=receipt["database_bytes"],
                 allocated_file_bytes=allocated_bytes,
-                page_size=page_size,page_count=page_count,object_bytes=objects,
+                object_bytes=objects,**page_observations,
                 foreign_key_seconds=foreign_key_seconds,renewal_sample=renewal_sample,
                 renewal_sampled_max=renewal_sampled_max,renewal_sample_count=sample_count[0]+1,
                 renewal_available_start=start_sample,renewal_available_minimum=minimum,
