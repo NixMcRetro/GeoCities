@@ -24,7 +24,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:26.04
-    timeout-minutes: 10
+    # Expanded fixture completed in the prior 10-minute run, but the
+    # following retained benchmark was cancelled at the job deadline.
+    timeout-minutes: 20
     steps:
       - name: Install minimal standard-library runtime
         run: |

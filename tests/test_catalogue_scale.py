@@ -14,7 +14,87 @@ from geocities_rebuild.catalogue import (build_catalogue, benchmark, open_catalo
 from test_catalogue import fixture
 
 
+def _filesystem_free(path):
+    import os
+    st = os.statvfs(path)
+    return dict(available_bytes=st.f_bavail*st.f_frsize,
+                available_inodes=st.f_favail if st.f_files>0 and st.f_favail>=0 else None)
+
+
+def _filesystem_minimum(samples):
+    inodes = [s["available_inodes"] for s in samples if s["available_inodes"] is not None]
+    return dict(available_bytes=min(s["available_bytes"] for s in samples),
+                available_inodes=min(inodes) if len(inodes)==len(samples) else None)
+
+
+def _filesystem_consumption(baseline, minimum):
+    return {key: max(0, baseline[key]-minimum[key])
+            if baseline[key] is not None and minimum[key] is not None else None
+            for key in baseline}
+
+
+def _tracked_incremental_allowances():
+    """Named logical component ceilings by phase, not a disk-space bound.
+
+    Retained inputs already occupy disk before the incremental baseline.
+    Journal/sort scratch, filesystem allocation and safety margins are
+    deliberately unquantified here. A final publication cap cannot bound
+    earlier construction, and the listed ceilings need not be jointly
+    admissible as a sealed publication.
+    """
+    from geocities_rebuild import catalogue_queries as cq
+    packet = cq.MAX_APPEND_PAYLOAD_BYTES + cq.MAX_APPEND_PACKET_BYTES
+    candidate = cq.MAX_CANDIDATE_DATABASE
+    reconstruction = (cq.MAX_INTEGRATION_PAYLOAD_BYTES + cq.MAX_REGEN_BYTES
+                      + cq.MAX_INTEGRATION_MANIFEST_BYTES + catalogue.MAX_VALUE)
+    final_catalogue = catalogue.MAX_DATABASE + catalogue.MAX_MARKER
+    inventory = cq.MAX_PRESENTATION_INVENTORY
+    dependency = cq.MAX_DEPENDENCY_DATABASE + 65536  # receipt read ceiling
+    return dict(
+        append=packet,
+        candidate=packet+candidate,
+        integration=packet+candidate+cq.integration_scratch_bytes()+catalogue.MAX_VALUE,
+        catalogue=packet+candidate+reconstruction+final_catalogue,
+        inventory=packet+candidate+reconstruction+final_catalogue+inventory,
+        renewal=packet+candidate+reconstruction+final_catalogue+inventory+dependency
+                +cq.MAX_SOURCE_SPOOL_BYTES,
+        seal=packet+candidate+reconstruction+final_catalogue+inventory+dependency
+             +2*cq.MAX_PUBLICATION_SEAL)
+
+
 class CatalogueScaleTest(unittest.TestCase):
+    def test_tracked_incremental_allowances(self):
+        from geocities_rebuild import catalogue_queries as cq
+        plan = _tracked_incremental_allowances()
+        self.assertEqual(plan["append"], cq.MAX_APPEND_PAYLOAD_BYTES+cq.MAX_APPEND_PACKET_BYTES)
+        self.assertEqual(plan["candidate"]-plan["append"], cq.MAX_CANDIDATE_DATABASE)
+        self.assertEqual(plan["integration"]-plan["candidate"],
+                         cq.integration_scratch_bytes()+catalogue.MAX_VALUE)
+        self.assertEqual(plan["inventory"]-plan["catalogue"], cq.MAX_PRESENTATION_INVENTORY)
+        self.assertEqual(plan["renewal"]-plan["inventory"],
+                         cq.MAX_DEPENDENCY_DATABASE+65536+cq.MAX_SOURCE_SPOOL_BYTES)
+        self.assertEqual(plan["seal"]-plan["inventory"],
+                         cq.MAX_DEPENDENCY_DATABASE+65536+2*cq.MAX_PUBLICATION_SEAL)
+        self.assertGreater(plan["catalogue"], cq.MAX_PUBLICATION_BYTES)
+        with patch.object(cq,"MAX_CANDIDATE_DATABASE",cq.MAX_CANDIDATE_DATABASE+4096):
+            changed = _tracked_incremental_allowances()
+        self.assertEqual(changed["append"], plan["append"])
+        for phase in set(plan)-{"append"}:
+            self.assertEqual(changed[phase]-plan[phase],4096)
+
+    def test_filesystem_sample_accounting(self):
+        baseline = dict(available_bytes=1000, available_inodes=100)
+        minimum = _filesystem_minimum([baseline, dict(available_bytes=750, available_inodes=90),
+                                      dict(available_bytes=900, available_inodes=80)])
+        self.assertEqual(minimum, dict(available_bytes=750, available_inodes=80))
+        self.assertEqual(_filesystem_consumption(baseline, minimum),
+                         dict(available_bytes=250, available_inodes=20))
+        self.assertEqual(_filesystem_consumption(baseline,
+                         dict(available_bytes=1100, available_inodes=None)),
+                         dict(available_bytes=0, available_inodes=None))
+        self.assertIsNone(_filesystem_minimum([baseline,
+                          dict(available_bytes=900, available_inodes=None)])["available_inodes"])
+
     def test_beyond_pilot_record_scale(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp); root=base/"input"; fixture(root,120000,800000)
@@ -201,14 +281,21 @@ class CatalogueScaleTest(unittest.TestCase):
             return metadata,{k:(counts[k],v.hexdigest()) for k,v in digests.items()}
 
         def footprint(root):
-            files=logical=allocated=0
-            for p in root.rglob("*"):
+            files=logical=allocated=directories=directory_bytes=0
+            from itertools import chain
+            for p in chain((root,),root.rglob("*")):
+                st=p.stat()
                 if p.is_file():
-                    st=p.stat();files+=1;logical+=st.st_size;allocated+=st.st_blocks*512
-            return dict(files=files,logical_bytes=logical,allocated_file_bytes=allocated)
+                    files+=1;logical+=st.st_size;allocated+=st.st_blocks*512
+                elif p.is_dir():
+                    directories+=1;directory_bytes+=st.st_blocks*512
+            return dict(files=files,logical_bytes=logical,allocated_file_bytes=allocated,
+                        directories=directories,allocated_directory_bytes=directory_bytes,
+                        allocated_total_bytes=allocated+directory_bytes,entries=files+directories)
 
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
+            baseline=_filesystem_free(base)
             sources=base/"sources";sources.mkdir()
             a,b=sources/"a.tar.gz",sources/"b.tar.gz"
             retained=[("stable.gif",b"stable fixture")]
@@ -227,12 +314,43 @@ class CatalogueScaleTest(unittest.TestCase):
             from geocities_rebuild import catalogue_queries as cq
             timing={}
             inventory_scans={}
+            filesystem_phases={}
+            coexisting={}
             def timed(label,fn):
+                # Sample the filesystem, not just named files. This can see
+                # transient/unlinked scratch on the same device, but cannot
+                # guarantee a peak between samples or isolate other writers.
+                from threading import Thread,Event
+                stop=Event()
+                phase_start=_filesystem_free(base)
+                minimum=[phase_start]
+                errors=[]
+                samples=[1]
+                def sample():
+                    while not stop.wait(0.1):
+                        try:
+                            minimum[0]=_filesystem_minimum([minimum[0],_filesystem_free(base)])
+                            samples[0]+=1
+                        except Exception as exc:
+                            errors.append(exc)
+                            return
+                monitor=Thread(target=sample)
+                monitor.start()
                 start=perf_counter()
-                with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
-                    result=fn()
-                timing[label]=round(perf_counter()-start,6)
-                inventory_scans[label]=scan.call_count
+                try:
+                    with patch.object(cq,"_presentation_snapshot",wraps=cq._presentation_snapshot) as scan:
+                        result=fn()
+                    timing[label]=round(perf_counter()-start,6)
+                    inventory_scans[label]=scan.call_count
+                finally:
+                    stop.set()
+                    monitor.join()
+                if errors:
+                    raise errors[0]
+                minimum[0]=_filesystem_minimum([minimum[0],_filesystem_free(base)])
+                filesystem_phases[label]=dict(start_free=phase_start,minimum_free=minimum[0],samples=samples[0]+1,
+                    consumed_during_phase=_filesystem_consumption(phase_start,minimum[0]),
+                    consumed_from_empty_fixture=_filesystem_consumption(baseline,minimum[0]))
                 return result
 
             old=base/"old";old_cat=base/"old-catalogue"
@@ -244,6 +362,7 @@ class CatalogueScaleTest(unittest.TestCase):
             inv=timed("retained_inventory",lambda:seal_presentation_inventory(old,old_cat,old_inv,**pins))
             dep=timed("retained_dependencies",lambda:renew_dependency_store(old,old_cat,old_inv,old_dep,
                 **dict(pins,expected_inventory_sha256=inv["inventory_sha256"])))
+            coexisting["retained_ready"]=footprint(base)
             old_before=tree(old)
             old_cat_pin=file_digest(old_cat/"catalogue.sqlite3")
             old_dep_pin=file_digest(old_dep/"dependencies.sqlite3")
@@ -277,7 +396,9 @@ class CatalogueScaleTest(unittest.TestCase):
             expected_summary=json.loads((rec/"summary.json").read_text())
             expected_audits=audits(clean_published/"catalogue")
             clean_size=footprint(clean_published)
+            coexisting["clean_published"]=footprint(base)
             shutil.rmtree(clean_published)
+            incremental_baseline=_filesystem_free(base)
 
             stage=base/"incremental-stage";stage.mkdir()
             packet,candidate=base/"packet",base/"candidate"
@@ -286,6 +407,7 @@ class CatalogueScaleTest(unittest.TestCase):
             packet_pins=dict(pins,expected_packet_sha256=receipt["packet_sha256"])
             cand=timed("incremental_candidate",lambda:build_append_candidate(
                 old_cat,packet,candidate,**packet_pins))
+            coexisting["packet_and_candidate"]=footprint(base)
             integration_pins=dict(packet_pins,expected_candidate_sha256=cand["database_sha256"],
                 expected_inventory_sha256=inv["inventory_sha256"],
                 expected_dependency_sha256=dep["database_sha256"])
@@ -305,7 +427,9 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertFalse((base/"probe-limit").exists())
 
             result=timed("incremental_build",lambda:integrate(stage/"reconstruction"))
+            coexisting["integrated_stage"]=footprint(base)
             published,renewed=complete(stage,"incremental")
+            coexisting["incremental_published"]=footprint(base)
             rec=published/"reconstruction"
             self.assertEqual(tree(rec/"site"),expected_site)
             self.assertEqual(tree(rec/"payloads"),expected_payloads)
@@ -344,6 +468,21 @@ class CatalogueScaleTest(unittest.TestCase):
             import resource
             report=dict(profile=profile,sqlite_version=sqlite3.sqlite_version,
                 capacity_limits=cq.synthetic_capacity_limits(),
+                filesystem=dict(baseline_free=baseline,incremental_baseline_free=incremental_baseline,
+                    incremental_sampled_peak_consumption=_filesystem_consumption(incremental_baseline,
+                        _filesystem_minimum([v["minimum_free"] for k,v in filesystem_phases.items()
+                                             if k.startswith("incremental_")])),
+                    phase_samples=filesystem_phases,
+                    sampled_peak_consumption=_filesystem_consumption(baseline,
+                        _filesystem_minimum([v["minimum_free"] for v in filesystem_phases.values()])),
+                    coexisting_named_footprints=coexisting,
+                    sample_interval_seconds=0.1,
+                    caveat="filesystem-wide sampled delta; not isolated, not a hard peak or quota"),
+                known_integration_allowances=dict(
+                    append_packet_bytes=cq.MAX_APPEND_PAYLOAD_BYTES+cq.MAX_APPEND_PACKET_BYTES,
+                    candidate_main_db_bytes=cq.MAX_CANDIDATE_DATABASE,
+                    integration_stage_and_spools_bytes=cq.integration_scratch_bytes()),
+                tracked_incremental_logical_allowances=_tracked_incremental_allowances(),
                 retained_members=pages+1,appended_members=8+new_pages,
                 final_members=pages+1+8+new_pages,
                 reference_observations=renewed["references"],missing=result["missing_count"],
