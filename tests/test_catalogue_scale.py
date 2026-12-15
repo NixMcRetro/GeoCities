@@ -371,7 +371,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertGreater(expected_refs, previous["dependency_references"])
             self.assertGreater(pages+new_pages+9+2, previous["presentation_files"])
         with cq.synthetic_capacity_profile("synthetic-dense"):
-            self._incremental_publication_profile(pages,new_pages,repeats,"dense")
+            self._incremental_publication_profile(pages,new_pages,repeats,"dense",compare_storage=True)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
 
     def test_incremental_publication_near_ceiling(self):
