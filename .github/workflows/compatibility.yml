@@ -1,7 +1,7 @@
 name: Ubuntu 26.04 compatibility
 
-# Full suite for changes outside the exact reconstruction/catalogue fast allowlists.
-# New modules, shared code, scale fixtures and workflows default to full testing.
+# Full coverage outside the exact fast allowlists, split across independent jobs.
+# Non-scale discovery and the reusable scale matrix partition the full suite.
 on:
   push:
     branches: [main]
@@ -38,7 +38,7 @@ permissions:
 
 jobs:
   unit-tests:
-    name: Ubuntu 26.04 standard-library tests
+    name: Ubuntu 26.04 non-scale fixture tests
     # Hosted runner is infrastructure only; tests execute in the 26.04 container.
     runs-on: ubuntu-24.04
     container:
@@ -53,11 +53,13 @@ jobs:
         run: python3 -m compileall -q geocities_rebuild scripts tests
       - name: Fetch pinned independent synthetic fixture generator
         run: python3 scripts/fetch_7z_oracle.py "$PWD/.ci-oracle/7zz"
-      - name: Run non-destructive fixture tests
+      - name: Run non-scale fixture tests with timing
         env:
           GEOCITIES_REQUIRE_LIBARCHIVE: '1'
           GEOCITIES_REQUIRE_7ZZ: '1'
         run: |
           dpkg-query -W libarchive13t64 libseccomp2 liblzma5
           export GEOCITIES_7ZZ="$PWD/.ci-oracle/7zz"
-          python3 -m unittest discover -s tests -v
+          python3 -u scripts/run_ci_fixtures.py non-scale
+  scale:
+    uses: ./.github/workflows/catalogue-scale.yml

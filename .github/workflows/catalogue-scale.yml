@@ -1,34 +1,25 @@
 name: GeoCities catalogue - scale
 
-# On-demand isolated benchmark. Weekly and milestone full compatibility
-# runs also discover this test; no scale coverage is deleted.
+# Broad compatibility calls this reusable workflow once per commit.
+# Standalone manual runs remain available; no duplicate push/PR trigger.
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'tests/test_catalogue_scale.py'
-      - '.github/workflows/catalogue-scale.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'tests/test_catalogue_scale.py'
-      - '.github/workflows/catalogue-scale.yml'
 
 permissions:
   contents: read
 
 jobs:
   scale:
-    name: Ubuntu 26.04 catalogue scale benchmark
+    name: Ubuntu 26.04 scale - ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [near-ceiling, dense, expanded, larger, other]
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:26.04
-    # Run 49448547597 reached the near-ceiling fixture after ~15.5 min
-    # and was cancelled at 20 min. Full run 49448547652 took ~10 min
-    # for that fixture alone; its additional v1/v2 pair is now enabled.
-    # Allow 45 min for the complete dedicated suite, including host variance.
-    # All assertions, discovery, resource guards and full CI are unchanged.
+    # Preserve the verified 45-minute allowance per independent shard.
     timeout-minutes: 45
     steps:
       - name: Install minimal standard-library runtime
@@ -36,5 +27,5 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates
       - uses: actions/checkout@v7
-      - name: Run large streaming catalogue fixture
-        run: python3 -m unittest discover -s tests -p 'test_catalogue_scale.py' -v
+      - name: Run scale shard with timing
+        run: python3 -u scripts/run_ci_fixtures.py "${{ matrix.shard }}"
