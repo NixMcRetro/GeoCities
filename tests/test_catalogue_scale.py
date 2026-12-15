@@ -390,10 +390,16 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertLessEqual(expected_refs,limits["dependency_references"])
             self.assertLessEqual(pages+new_pages,limits["dependency_sources"])
             self.assertLessEqual(pages+new_pages+9+2,limits["presentation_files"])
-            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling")
+            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
-    def _incremental_publication_profile(self,pages,new_pages,repeats,profile):
+    def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None):
+        if missing_repeats is None:
+            missing_repeats = repeats
+        self.assertGreaterEqual(missing_repeats,0)
+        self.assertLessEqual(missing_repeats,repeats)
+        # Retained single-archive build also sees the recoverable targets.
+        self.assertLessEqual(pages*missing_repeats+pages//4,100000)
         import shutil
         import tarfile
         from io import BytesIO
@@ -473,7 +479,9 @@ class CatalogueScaleTest(unittest.TestCase):
             retained=[("stable.gif",b"stable fixture")]
             for i in range(pages):
                 data=(f'<html><p>page {i}</p>'+('<img src="stable.gif">'
-                      '<img src="absent.gif">')*repeats+'<a href="#anchor">anchor</a>')
+                      '<img src="absent.gif">')*missing_repeats
+                      +'<img src="stable.gif">'*(2*(repeats-missing_repeats))
+                      +'<a href="#anchor">anchor</a>')
                 if i%4==0:
                     data+=f'<img src="recover-{i//4%8}.gif">'
                 retained.append((f"page-{i}.html",(data+"</html>").encode()))
@@ -611,7 +619,7 @@ class CatalogueScaleTest(unittest.TestCase):
             regenerated=pages//4
             expected_refs=pages*(2*repeats+1)+regenerated+2*new_pages
             self.assertEqual(result["members"],pages+1+8+new_pages)
-            self.assertEqual(result["missing_count"],pages*repeats)
+            self.assertEqual(result["missing_count"],pages*missing_repeats)
             self.assertEqual(result["operations"],dict(regenerated_text=regenerated,copied_text=pages-regenerated,
                                 copied_assets=1,new_assets=8,new_text=new_pages))
             self.assertEqual(renewed["references"],expected_refs)
