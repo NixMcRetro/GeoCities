@@ -1,5 +1,7 @@
 # Phase 5E - Proposed Isolated Kernel Validation Plan
 
+**Status note (15th December 2026 AEDT):** Historical isolated validation plan; specialist diagnostics suspended. No machine provisioning, package installation, mount changes or Stage D approval. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT. Review-only proposal, not approval to execute or provision anything.
 
 ## Isolation and approval boundary

@@ -1,5 +1,7 @@
 # Current development handover
 
+**Current restart point (15th December 2026 AEDT):** read [Current Project Status](CURRENT-STATUS.md) first, then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
+
 ## Controlling alpha checkpoint - 14th December 2026
 
 The project now prioritises functional, private GeoCities website reconstruction. A bounded real TAR.GZ pilot succeeded with actual HTML and asset requests, including regional hosts. See [alpha scope and instructions](ALPHA.md). This supersedes earlier synthetic-only operational status for that specifically approved pilot, not the preservation or approval boundaries. Specialist diagnostic work is suspended; existing safeguards and historical evidence remain intact. No Stage D, Phase 5F, production backend selection, public deployment or unrestricted original-data processing. Continue normal engineering tests and private operator-approved reconstruction. Earlier entries below are historical.

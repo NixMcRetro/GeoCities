@@ -1,5 +1,7 @@
 # Phase 5E Acceptance Matrix
 
+**Status note (15th December 2026 AEDT):** Historical specialist acceptance matrix; diagnostics suspended, not waived. Earlier pending CI and phase statements are historical; no Stage D or Phase 5F activation. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT. Consolidated Geo12 review checkpoint, not a phase transition or production approval. Historical results and implementation details remain in the existing controlling documents. A verified synthetic gate is not a verified production gate.
 
 ## Latest independently inspected CI

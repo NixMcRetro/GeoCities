@@ -1,5 +1,7 @@
 # SQLite catalogue prototype
 
+**Current checkpoint (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) for the concise acceptance state and active CI. This document remains the detailed append-only engineering log; older measurements and proposed actions are dated. The existing physical storage format is v1; the detached v2 source interning experiment is not activated.
+
 This is a separate, disposable metadata experiment. It does not replace
 the JSON manifest, resolver, object store, or running preview. No payloads
 are opened. Python standard library only.

@@ -1,5 +1,7 @@
 # Phase 5E - 7z decoder dependency and resource gate
 
+**Status note (15th December 2026 AEDT):** Historical specialist decoder evidence; the diagnostic campaign is suspended. No decoder or backend selection, new native test, or Stage D authorisation. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026. Synthetic-only design review, not a decoder installation or real archive trial. Current preflight uses the standard library and checks only the outer envelope and pinned volume bytes. No dependency or storage backend selected.
 
 ## References and candidates

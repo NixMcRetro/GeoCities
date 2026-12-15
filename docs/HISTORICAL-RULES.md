@@ -1,5 +1,7 @@
 # Historical Rule Registry – evidence edition
 
+**Status note (15th December 2026 AEDT):** Historical rule evidence remains review-only; no automatic rule adoption, no legacy execution, and full adjudication remains outstanding. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026. This is an inert, review-only registry, not a shell interpreter
 or executable reconstruction policy. All records remain review_required.
 No original archive or host was accessed.

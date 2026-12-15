@@ -1,5 +1,7 @@
 # Reconstruction roadmap
 
+**Current priorities (15th December 2026 AEDT):** [Current Project Status](CURRENT-STATUS.md) supersedes earlier operational checkpoints. Reconcile corrected near-ceiling CI, validate opt-in physical dependency format v2 independently, then consider evidence-led synthetic capacity increases. Preserve all previous regression coverage. Native ingestion, production selection, Stage D, Phase 5F, and deployment remain gated.
+
 ## Scope of this branch
 
 This branch bootstraps an auditable modernisation of the historical

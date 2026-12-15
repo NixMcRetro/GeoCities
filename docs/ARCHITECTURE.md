@@ -1,5 +1,7 @@
 # Reconstruction architecture and research
 
+**Current architecture position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md). The bounded alpha uses content-addressed loose payloads, streaming SQLite metadata and independently pinned derived presentation/dependency seals in synthetic integration; no final backend selection. Dependency format v1 is current; source interning v2 is detached, opt-in and untested. Earlier proposals and observations below remain dated evidence.
+
 Checkpoint: 13th December 2026. Design proposals, not implemented features.
 Sole target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 26.04 container CI.
 Deployment is private/local-only; Apache is preferred, not mandatory. The

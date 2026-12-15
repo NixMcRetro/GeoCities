@@ -1,5 +1,7 @@
 # Phase 3 - synthetic policy and storage prototype
 
+**Status note (15th December 2026 AEDT):** Historical synthetic policy and storage experiments; no final backend selection. Current catalogue trials are separate bounded evidence. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026. Review only; no archive access, machine changes or storage
 selection. See [historical evidence](HISTORICAL-RULES.md) and [benchmark plan](BENCHMARK-PLAN.md).
 

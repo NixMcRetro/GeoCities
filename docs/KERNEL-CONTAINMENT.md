@@ -1,5 +1,7 @@
 # Phase 5E - Kernel Containment and Immutable Snapshot Design
 
+**Status note (15th December 2026 AEDT):** Historical designs and bounded evidence, not current live sandbox acceptance. Containment and physical durability gates remain open. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT. Synthetic-only; model and read-only observation, not a live sandbox or production authorisation.
 
 ## Delegated Group Contract

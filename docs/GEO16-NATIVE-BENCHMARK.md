@@ -1,5 +1,7 @@
 # Geo16 - native four-backend benchmark
 
+**Status note (15th December 2026 AEDT):** Historical operator-reported bounded measurements, not current N100 capacity or native ingestion readiness. No new hardware action authorised. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT. Phase 5E, synthetic only. Operator-reported terminal summary, not independent access to native artifacts.
 
 

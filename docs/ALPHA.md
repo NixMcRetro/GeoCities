@@ -1,5 +1,7 @@
 # Alpha Scope - 14th December 2026
 
+**Current alpha position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md). Bounded synthetic cross-archive integration and recovery have passed earlier cumulative CI; native-scale integration, fidelity and deployment remain unapproved. The current checkpoint requires no N100 access or terminal intervention. The operator procedures below are historical/conditional and do not confer new approval.
+
 The first bounded real TAR.GZ reconstruction was operated successfully on the
 intended Ubuntu server. Actual HTML and image requests were served over a
 private SSH-forwarded loopback connection. International host separation was

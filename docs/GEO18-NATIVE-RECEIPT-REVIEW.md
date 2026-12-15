@@ -1,5 +1,7 @@
 # Geo18: retained capture semantic review
 
+**Status note (15th December 2026 AEDT):** Historical retained-capture review; unresolved assurance requirements remain open, and the specialist diagnostic campaign is suspended. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 14th December 2026. Phase 5E remains active.
 
 The operator independently reopened all 29 C4B.2 artifacts (97,215 bytes). The complete export and original wrapper matched separately retained SHA-256 pins; eight embedded sources matched retained source bytes. Review confirmed the two positive stage executions, 20 permitted and 20 denied protected-open probes, zero terminal tasks or limit events, and the original cumulative eight-second deadline. Cumulative distinct retained artifact checks: 147. No new decoder run.

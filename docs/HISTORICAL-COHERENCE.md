@@ -1,5 +1,7 @@
 # Historical coherence and missing asset recovery
 
+**Status note (15th December 2026 AEDT):** Historical research, proposals and bounded tests; no automatic historical alias promotion, live-web fallback, or native archive ingestion approval. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT - Geo11 research and acceptance plan (Phase 5E, synthetic only).
 
 ## Evidence from existing archives

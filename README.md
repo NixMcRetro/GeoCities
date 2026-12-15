@@ -8,12 +8,16 @@ operating systems.
 
 ## Current Status - Alpha
 
+See the [current project status](docs/CURRENT-STATUS.md) for verified CI, active
+synthetic capacity trials, outstanding gates, and the documentation map.
+
 On 14th December 2026, a bounded real TAR.GZ pilot successfully reconstructed
 archived HTML and assets for private HTTP browsing on an Ubuntu server,
 including international GeoCities hosts. This is an operator-reported functional
-milestone, not a full restoration or production release. Visual fidelity,
-missing-resource recovery, cross-archive integration, and Apache deployment
-remain open.
+milestone, not a full restoration or production release. Visual fidelity and native-scale missing-resource recovery remain open.
+Independent additions-only integration, catalogue renewal, and recoverable
+publication have passed bounded synthetic tests; native-scale integration and
+Apache deployment remain separately gated.
 
 - [Current technical handover](docs/HANDOVER.md)
 - [Alpha scope and pilot instructions](docs/ALPHA.md)

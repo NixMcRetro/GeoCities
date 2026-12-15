@@ -1,5 +1,7 @@
 # Storage and resolver benchmark plan
 
+**Current benchmark position (15th December 2026 AEDT):** [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md) record actual synthetic measurements and the next paired v1/v2 renewal trial. The original experimental design below remains relevant; its early no-results statement is historical. Use exact pinned identical inputs, independently compare semantic results, report allocated bytes and sampled scratch/inodes, and distinguish uncontrolled sequential timings from causal improvements. No native or backend-selection inference.
+
 Status: proposed experiments, not results. Use synthetic deterministic data only until separately approved. No external archives or hardware changes. Sole target Ubuntu Server 26.04.1; future CI uses Ubuntu 26.04 containers only, not native N100 performance evidence. Earlier 24.04 results remain historical observations.
 
 ## Experiment design

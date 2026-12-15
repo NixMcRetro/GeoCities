@@ -1,5 +1,7 @@
 # Geo16 - staged decoder containment integration
 
+**Status note (15th December 2026 AEDT):** Historical containment integration evidence and designs; Stage D and any new native diagnostic remain separately gated. No live containment claim. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026 AEDT. Phase 5E, synthetic-only engineering plan. Not a live launcher, a production authorisation, or a proposal to bypass the N100 namespace denial.
 
 ## Existing interface review

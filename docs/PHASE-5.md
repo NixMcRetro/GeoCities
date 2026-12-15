@@ -1,5 +1,7 @@
 # Phase 5 - bounded archive streaming
 
+**Status note (15th December 2026 AEDT):** Historical bounded archive-streaming implementation and specialist diagnostics; Stage D and Phase 5F remain gated. No operational permission inferred. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026. Original-source-first, synthetic only. No extraction to a filesystem, execution, network access, or real archive access.
 
 ## Phase 5A: strict USTAR inventory

@@ -1,5 +1,7 @@
 # Phase 4 - original-source-first reconstruction
 
+**Status note (15th December 2026 AEDT):** Historical original-source provenance and comparison controls remain applicable; no new original access or unrestricted native ingestion. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 13th December 2026. Originals are the authoritative captured material, subject to fixity and provenance checks. Rebuild v5 is an immutable historical comparison dataset only; never a production base, automatic fallback or source of approved rules. No backend selected. Ubuntu Server 26.04.1 x86-64 only.
 
 ## First synthetic implementation

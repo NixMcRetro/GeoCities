@@ -1,5 +1,7 @@
 # Legacy migration audit – 13th December 2026
 
+**Status note (15th December 2026 AEDT):** Historical static audit, not permission to execute legacy code. Remaining detailed adjudication and provenance checks remain open. See [Current Project Status](CURRENT-STATUS.md) for controlling operational status. Dated entries below are preserved evidence, not current branch or approval instructions.
+
 Static review, not execution. Baselines: [2022-archived](https://github.com/NixMcRetro/GeoCities/tree/7dbc1807692c909450c8b93bc9ee2827c819cd37) and [WIP-Ubuntu-22.04](https://github.com/NixMcRetro/GeoCities/tree/bc139883ffa584b838452b0cb40de6705e79f8fe). Every script/config/SQL path is mapped below; the long hand-curated lists were inspected for structure and representative operations, not individually adjudicated. No legacy program is approved for execution. Preserve licensing and attribution.
 
 ## Numbered pipeline
