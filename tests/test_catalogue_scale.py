@@ -717,7 +717,8 @@ class CatalogueScaleTest(unittest.TestCase):
         for distribution in ("sparse","mixed","dense"):
             with self.subTest(distribution=distribution), tempfile.TemporaryDirectory() as tmp:
                 base=Path(tmp)
-                archive=base/"source.tar.gz"
+                source=base/"source";source.mkdir()
+                archive=source/"source.tar.gz"
                 # Fixed-width ASCII targets and equal HTML reference counts;
                 # only key reuse changes. All targets intentionally absent.
                 with tarfile.open(archive,"w:gz") as tar:
