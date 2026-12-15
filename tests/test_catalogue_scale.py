@@ -62,7 +62,96 @@ def _tracked_incremental_allowances():
              +2*cq.MAX_PUBLICATION_SEAL)
 
 
+def _dependency_storage_observations(database):
+    """Post-verification read-only telemetry, outside timed phases.
+
+    Reconstruct canonical renewal event lengths from sealed source rows and
+    stored reference JSON. No new trust in receipts, no payload reread.
+    """
+    from geocities_rebuild import catalogue_queries as cq
+    from geocities_rebuild.catalogue import packed
+    def event_bytes(event):
+        return len(packed(event).encode("ascii"))
+    with closing(sqlite3.connect(database.as_uri()+"?mode=ro",uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        refs, raw_bytes, largest_ref = db.execute(
+            "SELECT COUNT(*),COALESCE(SUM(length(CAST(raw AS BLOB))),0),"
+            "COALESCE(MAX(length(CAST(raw AS BLOB))),0) FROM refs").fetchone()
+        sources, source_event_bytes, largest_source_event = 0, 0, 0
+        for identity,payload,kind,coverage,charset,count in db.execute(
+                "SELECT identity,payload,kind,coverage,charset,references_count FROM sources"):
+            lengths = (
+                event_bytes(dict(event="source-start",source_identity=identity,
+                                 payload_sha256=payload,kind=kind)),
+                event_bytes(dict(event="source-end",source_identity=identity,
+                                 coverage=coverage,references=count,charset=charset)))
+            sources += 1
+            source_event_bytes += sum(lengths)
+            largest_source_event = max(largest_source_event,*lengths)
+        end_bytes = event_bytes(dict(event="build-end",protocol=cq.DEPENDENCY_VERSION,
+                                     sources=sources,references=refs))
+        postings,key_bytes = db.execute(
+            "SELECT COUNT(*),COALESCE(SUM(length(CAST(host AS BLOB))+length(path)),0) "
+            "FROM probes").fetchone()
+        return dict(sources=sources,references=refs,reference_event_bytes=raw_bytes,
+                    source_event_bytes=source_event_bytes,build_end_event_bytes=end_bytes,
+                    total_canonical_event_bytes=raw_bytes+source_event_bytes+end_bytes,
+                    max_event_bytes=max(largest_ref,largest_source_event,end_bytes),
+                    probe_postings=postings,probe_host_and_path_bytes=key_bytes,
+                    page_size=db.execute("PRAGMA page_size").fetchone()[0],
+                    page_count=db.execute("PRAGMA page_count").fetchone()[0],
+                    freelist_count=db.execute("PRAGMA freelist_count").fetchone()[0])
+
+
 class CatalogueScaleTest(unittest.TestCase):
+    def test_dependency_storage_observations(self):
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue import packed
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"dependencies.sqlite3"
+            identity="a"*64+":0"
+            skipped="a"*64+":1"
+            source=dict(event="source-start",source_identity=identity,
+                        payload_sha256="b"*64,kind="html")
+            reference=dict(event="reference",source_identity=identity,ordinal=1,
+                           ref="caf\u00e9.gif",target="http://example.com/caf\u00e9.gif",
+                           role="src",charset="utf-8",tier="not-captured",
+                           method="not-captured",selected_identity=None,
+                           selected_sha256=None,cross_archive_only=False)
+            end=dict(event="source-end",source_identity=identity,
+                     coverage="parser-complete",references=1,charset="utf-8")
+            skipped_start=dict(event="source-start",source_identity=skipped,
+                               payload_sha256="c"*64,kind="css")
+            skipped_end=dict(event="source-end",source_identity=skipped,
+                             coverage="skipped-text-limit",references=0,charset=None)
+            build_end=dict(event="build-end",protocol=cq.DEPENDENCY_VERSION,
+                           sources=2,references=1)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.executescript(cq.DEPENDENCY_SCHEMA)
+                db.executemany("INSERT INTO sources VALUES(?,?,?,?,?,?)",[
+                    (identity,"b"*64,"html","parser-complete","utf-8",1),
+                    (skipped,"c"*64,"css","skipped-text-limit",None,0)])
+                db.execute("INSERT INTO refs VALUES(?,?,?,?,?)",
+                           (1,identity,1,"indexed",packed(reference)))
+                keys=[(0,"example.com",b"/caf\xc3\xa9.gif",1),
+                      (1,"example.com",b"/caf\xc3\xa9.gif",1)]
+                db.executemany("INSERT INTO probes VALUES(?,?,?,?)",keys)
+            before=file_digest(path)
+            result=_dependency_storage_observations(path)
+            lengths=[len(packed(event).encode("ascii")) for event in
+                     (source,reference,end,skipped_start,skipped_end,build_end)]
+            self.assertEqual(result["total_canonical_event_bytes"],sum(lengths))
+            self.assertEqual(result["reference_event_bytes"],lengths[1])
+            self.assertEqual(result["source_event_bytes"],sum(lengths[i] for i in (0,2,3,4)))
+            self.assertEqual(result["build_end_event_bytes"],lengths[-1])
+            self.assertEqual(result["max_event_bytes"],max(lengths))
+            self.assertEqual(result["probe_postings"],len(keys))
+            self.assertEqual(result["probe_host_and_path_bytes"],
+                             sum(len(host.encode("ascii"))+len(key) for _,host,key,_ in keys))
+            self.assertEqual(result["page_size"]*result["page_count"],path.stat().st_size)
+            self.assertEqual(file_digest(path),before)
+
     def test_tracked_incremental_allowances(self):
         from geocities_rebuild import catalogue_queries as cq
         plan = _tracked_incremental_allowances()
@@ -485,7 +574,16 @@ class CatalogueScaleTest(unittest.TestCase):
             # performance claim. Existing source preparation is excluded
             # from the incremental total but reported separately.
             import resource
+            dependency_path=published/"dependencies"/"dependencies.sqlite3"
+            storage=_dependency_storage_observations(dependency_path)
+            self.assertEqual(storage["references"],expected_refs)
+            self.assertEqual(storage["sources"],pages+new_pages)
+            self.assertEqual(storage["page_size"]*storage["page_count"],dependency_path.stat().st_size)
+            self.assertLessEqual(storage["total_canonical_event_bytes"],cq.MAX_DEPENDENCY_INPUT)
+            self.assertLessEqual(storage["max_event_bytes"],cq.MAX_DEPENDENCY_EVENT)
+            self.assertGreater(storage["probe_postings"],0)
             report=dict(profile=profile,sqlite_version=sqlite3.sqlite_version,
+                dependency_storage=storage,
                 capacity_limits=cq.synthetic_capacity_limits(),
                 filesystem=dict(baseline_free=baseline,incremental_baseline_free=incremental_baseline,
                     incremental_sampled_peak_consumption=_filesystem_consumption(incremental_baseline,
