@@ -17,6 +17,33 @@ from test_catalogue import fixture
 
 
 class CatalogueQueriesTest(unittest.TestCase):
+    def test_adaptive_probe_online_partition(self):
+        import sqlite3
+        from contextlib import closing
+        from geocities_rebuild import catalogue_queries as cq
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.executescript(cq._dependency_storage_schema(3))
+            db.execute("INSERT INTO sources(id,identity,payload,kind) VALUES(1,'s','p','html')")
+            db.executemany("INSERT INTO refs VALUES(?,1,?,'indexed','{}')",((i,i) for i in range(1,9)))
+            rows=[(0,"a",b"/rare",1),(1,"a",b"/pair",2),(0,"a",b"/many",3),
+                  (1,"a",b"/pair",4),(0,"a",b"/many",5),(0,"a",b"/many",6),
+                  (0,"a",b"/many",7),(0,"a",b"/rare",8)]
+            for row in rows:
+                cq._insert_adaptive_probe(db,*row)
+                cq._verify_adaptive_partition(db)
+            self.assertEqual(db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id").fetchall(),sorted(rows))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM direct_probes").fetchone(),(4,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM probe_keys").fetchone(),(1,))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM shared_probes").fetchone(),(4,))
+            db.execute("INSERT INTO direct_probes VALUES(0,'a',?,1)",(b"/many",))
+            with self.assertRaisesRegex(ValueError,"partition"):
+                cq._verify_adaptive_partition(db)
+            db.execute("DELETE FROM direct_probes WHERE path=?",(b"/many",))
+            db.execute("DELETE FROM shared_probes WHERE ref_id IN (3,5)")
+            with self.assertRaisesRegex(ValueError,"partition"):
+                cq._verify_adaptive_partition(db)
+
     def test_named_synthetic_capacity_scope(self):
         from geocities_rebuild import catalogue_queries as cq
         ordinary = dict(profile="synthetic-default", dependency_sources=10000,
@@ -1192,6 +1219,42 @@ class CatalogueQueriesTest(unittest.TestCase):
                 self.assertEqual(old.unclassified_page(),new.unclassified_page())
                 self.assertEqual(old.skipped_source_page(),new.skipped_source_page())
             self.assertEqual(verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"]),result)
+            v3 = base / "adaptive"
+            v3_receipt = renew_dependency_store(root,cat1,inv,v3,**args,
+                expected_inventory_sha256=receipt["inventory_sha256"],storage_version=3)
+            self.assertEqual(v3_receipt["protocol"],1)
+            self.assertEqual(v3_receipt["storage_version"],3)
+            self.assertEqual(v3_receipt["verification"],result)
+            with open_dep(dep,opts["dependency_sha256"]) as old, open_dep(v3,v3_receipt["database_sha256"]) as new:
+                self.assertEqual(list(old.reference_rows()),list(new.reference_rows()))
+                self.assertEqual(list(old.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")),
+                                 list(new.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")))
+                for path in (b"/site/logo.gif",b"/site/main.css",b"/absent"):
+                    for after in (0,1,3,999):
+                        for limit in (1,7):
+                            self.assertEqual(old.impact_key_page("example.com",path,after=after,limit=limit),
+                                             new.impact_key_page("example.com",path,after=after,limit=limit))
+                self.assertEqual(old.unclassified_page(),new.unclassified_page())
+                self.assertEqual(old.skipped_source_page(),new.skipped_source_page())
+            self.assertEqual(verify(v3,expected_dependency_sha256=v3_receipt["database_sha256"]),result)
+            for name, sql, error in (
+                ("adaptive-empty-key","INSERT INTO probe_keys(mode,host,path) VALUES(0,'invented.example',X'2F')","partition"),
+                ("adaptive-extra-probe","INSERT INTO direct_probes VALUES(0,'invented.example',X'2F',1)","membership"),
+                ("adaptive-orphan","INSERT INTO shared_probes VALUES(999999,1)","foreign key"),
+                ("adaptive-wrong-header","PRAGMA user_version=2","header mismatch"),
+            ):
+                forged=base/name
+                shutil.copytree(v3,forged)
+                database=forged/"dependencies.sqlite3"
+                database.chmod(0o600)
+                with closing(sqlite3.connect(database)) as conn, conn:
+                    conn.execute(sql)
+                marker=forged/"complete.json"
+                record=json.loads(marker.read_text())
+                record.update(database_sha256=file_digest(database),database_bytes=database.stat().st_size)
+                marker.write_text(packed(record)+"\n")
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(forged,expected_dependency_sha256=record["database_sha256"])
             for name, sql, error in (
                 ("wrong-mapping","UPDATE refs SET source=(SELECT id FROM sources WHERE references_count=0 LIMIT 1) WHERE id=1","reference observation"),
                 ("orphan","UPDATE refs SET source=999999 WHERE id=1","foreign key mismatch"),
@@ -1210,7 +1273,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                 marker.write_text(packed(record)+"\n")
                 with self.assertRaisesRegex(ValueError,error):
                     verify(forged,expected_dependency_sha256=record["database_sha256"])
-            for version in (0,1,3,True,2.0,"2",None):
+            for version in (0,1,4,True,2.0,"2",None):
                 with self.subTest(storage_version=version):
                     marker=v2/"complete.json"
                     original=marker.read_bytes()
@@ -1232,7 +1295,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                     verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"])
             finally:
                 marker.write_bytes(original)
-            for i, version in enumerate((0,3,True,2.0,"2",None)):
+            for i, version in enumerate((0,4,True,2.0,"2",None)):
                 invalid=base/("invalid-storage-"+str(i))
                 with self.assertRaisesRegex(ValueError,"storage version"):
                     renew_dependency_store(root,cat1,inv,invalid,**args,
@@ -1804,7 +1867,7 @@ class CatalogueQueriesTest(unittest.TestCase):
     def test_mixed_storage_two_generation_dependency_bound_publication(self):
         # Existing v1 inputs -> v2 publication -> v1 publication, and
         # v2 inputs -> v2 publication. Never rewrite a retained store.
-        for versions in ((2,1),(2,2)):
+        for versions in ((2,1),(2,2),(3,1),(3,2),(2,3),(3,3)):
             with self.subTest(versions=versions):
                 self._two_generation_dependency_bound_publication(*versions)
 
