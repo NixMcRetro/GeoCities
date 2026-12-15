@@ -343,7 +343,7 @@ class CatalogueScaleTest(unittest.TestCase):
 
     def test_incremental_publication_larger_capacity(self):
         """More files, denser references, still within production pilot caps."""
-        self._incremental_publication_profile(4096,64,3,"larger",compare_storage=True)
+        self._incremental_publication_profile(4096,64,3,"larger",compare_storage=True,adaptive_storage=True)
 
     def test_incremental_publication_expanded_capacity(self):
         """Cross the ordinary text-source, reference and inventory count caps."""
@@ -393,7 +393,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10,compare_storage=True)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
-    def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None,compare_storage=False):
+    def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None,compare_storage=False,adaptive_storage=False):
         if missing_repeats is None:
             missing_repeats = repeats
         self.assertGreaterEqual(missing_repeats,0)
@@ -705,7 +705,7 @@ class CatalogueScaleTest(unittest.TestCase):
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
             if compare_storage:
                 # Separate paired renewal diagnostic, outside baseline timing.
-                # Both versions renew from the very same pinned corpus.
+                # All compared versions renew from the very same pinned corpus.
                 from hashlib import sha256
                 from geocities_rebuild.catalogue import packed
                 binding=dict(expected_manifest_sha256=file_digest(rec/"manifest.json"),
@@ -715,12 +715,39 @@ class CatalogueScaleTest(unittest.TestCase):
                 before=tree(published)
                 pairs=[]
                 pair_baseline=_filesystem_free(base)
-                for version in (1,2):
+                for version in ((1,2,3) if adaptive_storage else (1,2)):
                     out=base/("paired-dependencies-"+str(version))
+                    # Observe filesystem-wide free space while renewal runs.
+                    # Keep only running minima and a sample count; this is
+                    # not a hard peak, a quota, or process-exclusive usage.
+                    from threading import Event, Thread
+                    stop=Event()
+                    start_sample=_filesystem_free(base)
+                    samples=[start_sample]
+                    sample_count=[1]
+                    sample_errors=[]
+                    def observe():
+                        while not stop.wait(0.25):
+                            try:
+                                samples[0]=_filesystem_minimum((samples[0],_filesystem_free(base)))
+                                sample_count[0]+=1
+                            except OSError as exc:
+                                sample_errors.append(str(exc))
+                                return
+                    sampler=Thread(target=observe)
                     start=perf_counter()
-                    receipt=renew_dependency_store(rec,published/"catalogue",published/"inventory",
-                        out,storage_version=version,**binding)
-                    renewal_sample=_filesystem_consumption(pair_baseline,_filesystem_free(base))
+                    sampler.start()
+                    try:
+                        receipt=renew_dependency_store(rec,published/"catalogue",published/"inventory",
+                            out,storage_version=version,**binding)
+                    finally:
+                        stop.set()
+                        sampler.join()
+                    final_sample=_filesystem_free(base)
+                    minimum=_filesystem_minimum((samples[0],final_sample))
+                    self.assertFalse(sample_errors)
+                    renewal_sample=_filesystem_consumption(pair_baseline,final_sample)
+                    renewal_sampled_max=_filesystem_consumption(start_sample,minimum)
                     renewal_seconds=perf_counter()-start
                     start=perf_counter()
                     with cq.DependencyQueries(out,
@@ -737,8 +764,15 @@ class CatalogueScaleTest(unittest.TestCase):
                             return h.hexdigest()
                         reference_digest=digest(reader.reference_rows())
                         reference_seconds=perf_counter()-start
+                        start=perf_counter()
                         probe_digest=digest((mode,host,path.hex(),ref_id) for mode,host,path,ref_id
                             in reader.db.execute("SELECT mode,host,path,ref_id FROM probes ORDER BY mode,host,path,ref_id"))
+                        probe_seconds=perf_counter()-start
+                        partition=None
+                        if version==3:
+                            partition={table:reader.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                                       for table in ("direct_probes","probe_keys","shared_probes")}
+                            self.assertEqual(partition["direct_probes"]+partition["shared_probes"],reader.probe_count())
                         self.assertEqual(reader.storage_version,version)
                         start=perf_counter()
                         self.assertIsNone(reader.db.execute("PRAGMA foreign_key_check").fetchone())
@@ -754,13 +788,17 @@ class CatalogueScaleTest(unittest.TestCase):
                     pairs.append(dict(version=version,bytes=receipt["database_bytes"],
                         page_size=page_size,page_count=page_count,object_bytes=objects,
                         foreign_key_seconds=foreign_key_seconds,renewal_sample=renewal_sample,
+                        renewal_sampled_max=renewal_sampled_max,renewal_sample_count=sample_count[0]+1,
+                        renewal_available_start=start_sample,renewal_available_minimum=minimum,
                         renewal_seconds=renewal_seconds,open_seconds=open_seconds,
                         reference_seconds=reference_seconds,reference_digest=reference_digest,
+                        probe_seconds=probe_seconds,probe_partition=partition,
                         probe_digest=probe_digest,verification=receipt["verification"]))
                     shutil.rmtree(out)
                 for key in ("reference_digest","probe_digest","verification"):
-                    self.assertEqual(pairs[0][key],pairs[1][key])
+                    for compared in pairs[1:]:
+                        self.assertEqual(pairs[0][key],compared[key])
                 self.assertEqual(tree(published),before)
                 print("DEPENDENCY_STORAGE_PAIR "+json.dumps(dict(profile=profile,versions=pairs,
-                    caveat="sequential v1 then v2; warm-cache and host effects uncontrolled; post-renewal filesystem sample is not a peak; FK pass timed separately after open, not subtraction of verified open cost"),sort_keys=True),flush=True)
+                    caveat="sequential ascending versions; warm-cache and host effects uncontrolled; 250 ms filesystem-wide samples plus start/end are not a hard peak or quota; FK pass timed separately after open, not subtraction of verified open cost"),sort_keys=True),flush=True)
 
