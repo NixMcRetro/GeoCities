@@ -25,7 +25,7 @@ class RepresentativeDependencyTest(unittest.TestCase):
                 ("example.com/site/a.html",
                  b'<meta charset="windows-1252"><base href="/site/">'
                  b'<a href="b.html">caf\xe9</a><a href="b.html">repeat</a>'
-                 b'<img src="conflict.gif"><img src="missing.gif">'
+                 b'<img src="conflict.gif"><img src="missing.gif"><img src="remote.gif">'
                  b'<a href="#local">fragment</a><a href="mailto:x@example.com">mail</a>'),
                 ("example.com/site/b.html", b"<p>outside sample</p>"),
                 ("example.com/site/main.css", b'@import "other.css";p{background:url(logo.gif)}'),
@@ -39,9 +39,18 @@ class RepresentativeDependencyTest(unittest.TestCase):
                     info = tarfile.TarInfo(name)
                     info.size = len(data)
                     tar.addfile(info, BytesIO(data))
+            second_archive = sources / "second.tar.gz"
+            with tarfile.open(second_archive, "w:gz") as tar:
+                for name, data in (("example.com/site/remote.gif", b"remote asset"),
+                                   ("example.com/site/logo.gif", b"alternate asset")):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
             root = base / "reconstruction"
             original = []
             build(archive, root, sha256(archive.read_bytes()).hexdigest(),
+                  additional=second_archive,
+                  additional_expected=sha256(second_archive.read_bytes()).hexdigest(),
                   dependency_sink=original.append)
             cat = base / "catalogue"
             build_catalogue(root, cat)
@@ -84,7 +93,9 @@ class RepresentativeDependencyTest(unittest.TestCase):
                 actual = [json.loads(line) for line in first if json.loads(line)["event"] == "reference"]
                 self.assertEqual([{k:v for k,v in e.items() if k not in ("status","probes")}
                                   for e in actual], expected)
-                self.assertEqual(receipt["totals"]["references"], 8)
+                self.assertEqual(receipt["totals"]["references"], 9)
+                self.assertEqual(sum(e["cross_archive_only"] for e in actual), 1)
+                self.assertEqual(receipt["outcomes"]["same-source-exact"], 1)
                 self.assertEqual(receipt["outcomes"]["conflicting-candidates"], 1)
                 self.assertEqual(receipt["outcomes"]["not-captured"], 1)
                 self.assertEqual(receipt["totals"]["local-fragment"], 1)
