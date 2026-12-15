@@ -1308,3 +1308,27 @@ Original [49459939234](https://github.com/NixMcRetro/GeoCities/actions/runs/4945
 Actual PR test durations (seconds): non-scale 128.506; larger 77.156; other 78.762; expanded 194.039; near-ceiling 627.803; dense 759.507. Paired v1/v2 allocations identical across original and sharded runs: larger 30,019,584/25,169,920 B; dense 210,464,768/179,326,976 B; near-ceiling 230,633,472/201,207,808 B. Within-pair semantic and ordered digest checks passed; no cross-run digest identity asserted. All scale and non-scale assertions retained.
 
 CI structure review: four workflow definitions, five-shard reusable scale matrix, local unittest discovery unchanged, narrow fast routing and read-only workflow permissions. Remaining maintenance candidates: automatic cross-job identity reconciliation, explicit non-scale timeout supported by measurements, reviewed immutable action and image pins with renewal procedure, and monitoring exact fast allowlists as dependencies evolve. Existing fast runs overlap cumulative discovery on workflow changes intentionally for immediate feedback. Avoid architecture churn, blanket timeout reductions, or removal of capability checks. These are proposed follow-ups, not implemented changes.
+
+## Geo35 - Adaptive storage first comparative evidence - 15th December 2026 AEDT
+
+Independent Geo34 main [49465686676](https://github.com/NixMcRetro/GeoCities/actions/runs/49465686676), exact checkout `ea90270bf7fd2fb126fb0d0b3dd1421b8d1adc0d`: 408 distinct test identities, 406 passed, two established capability skips; all six jobs successful, 475 s workflow elapsed. Targeted adaptive [49466847700](https://github.com/NixMcRetro/GeoCities/actions/runs/49466847700), exact checkout `033c4cd0662e2254ad1f5d58cebd8ea36db17ee7`: 47/47 in 5.972 s, no skips or failures. Adaptive v3 remains opt-in; v1 default and canonical protocol 1 unchanged.
+
+First three-layout [larger fixture](https://github.com/NixMcRetro/GeoCities/actions/runs/49467570561/job/152279641221), exact checkout `d75196dd9a49fb8c00390070412390df3ecbd735`, 1/1 in 155.901 s. Same pinned synthetic corpus, 4160 sources, 29824 references, 205824 probes and 12288 missing references. All versions passed independent semantic reparse, identical ordered reference/probe digests, foreign-key integrity and retained publication fixity.
+
+| Metric | v1 | v2 | v3 |
+| --- | ---: | ---: | ---: |
+| SQLite bytes | 30,003,200 | 25,161,728 | 16,928,768 |
+| Pages (4096 B) | 7,325 | 6,143 | 4,133 |
+| Renewal (s) | 12.825773 | 12.821672 | 13.400449 |
+| Verified open (s) | 0.023130 | 0.142897 | 0.133433 |
+| Reference traversal (s) | 0.155475 | 0.156388 | 0.156197 |
+| Probe traversal (s) | 0.732660 | 0.740300 | 0.757634 |
+| Foreign-key check (s) | 0.148354 | 0.124016 | 0.121522 |
+| Sampled renewal consumption (B) | 33,554,432 | 28,712,960 | 20,480,000 |
+| Sampled inode consumption | 5 | 5 | 5 |
+
+V3 reduced SQLite allocation by 43.58% versus v1 and 32.72% versus v2. V3 partition: zero direct postings, 80 dictionary keys, 205824 shared postings. Sequential ascending versions, uncontrolled host/cache effects; 250 ms filesystem-wide free-space samples plus start/end are not hard peaks or isolated quotas. SQLite page allocation is not separately measured physical filesystem allocation. No inference of representative native distribution, savings, or capacity from this repeated-target workload.
+
+Cumulative [49467570561](https://github.com/NixMcRetro/GeoCities/actions/runs/49467570561) was still active at this evidence checkpoint. Completed non-scale 400 tests (398 passed, same two skips), other 5/5, larger 1/1, expanded 1/1 (194.993 s, 10240 sources, 112640 refs, 115396608 DB bytes, zero unattributed/freelist pages). Non-scale selected identities differ from Geo34 only by the added adaptive online partition test. Dense and near-ceiling reconciliation outstanding at this checkpoint; do not infer cumulative success.
+
+Next test-only candidate `f9f8d20a4d3f9b9511061776956456b6be3519c7` adds matched 256-source/2048-reference sparse, mixed and dense missing-target profiles, fixed-width ASCII paths, expected 16384 postings per profile. Reuses three-layout renewal/verification, adds physical database block allocation and post-reopen fixity. Candidate not yet executed at this checkpoint. No new workflow, default, runtime implementation, canonical protocol or capacity changes. No native or deployment acceptance.
