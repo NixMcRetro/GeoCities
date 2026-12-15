@@ -13,7 +13,7 @@ from urllib.parse import urljoin
 from geocities_rebuild.catalogue import occurrence_identity, packed, pin, natural
 from geocities_rebuild.catalogue_queries import (
     CandidateLimit, MAX_DEPENDENCY_EVENT, MAX_REFERENCE_BYTES,
-    observed_resolution, reference_probes)
+    _observed_resolution_with_probes, reference_probes)
 from geocities_rebuild.international_pilot import (
     BaseFinder, MAX_TEXT, Presentation, decode_text, rewrite_css)
 
@@ -124,7 +124,7 @@ def observe_sample(catalogue, plan, read_payload, emit):
     for cohort in ("representative", "challenge"):
         for identity in plan[cohort]:
             row = catalogue.source_member(identity)
-            if row is None or not row.get("presentation", "").endswith(("/page.html", "/style.css")):
+            if row is None or not (row.get("presentation") or "").endswith(("/page.html", "/style.css")):
                 raise ValueError("Selected source is not retained text")
             css = row["presentation"].endswith("/style.css")
             size, expected = natural(row["size"]), pin(row["sha256"])
@@ -186,8 +186,8 @@ def observe_sample(catalogue, plan, read_payload, emit):
                         raise ValueError("Unclassified sample reference requires review") from exc
                     probes = reference_probes(target, encoding)
                     status = "indexed" if probes is not None else "unclassified"
-                    outcome = observed_resolution(catalogue, dict(target=target,
-                        charset=encoding, source_identity=identity))
+                    outcome = _observed_resolution_with_probes(catalogue, dict(target=target,
+                        charset=encoding, source_identity=identity), probes)
                 keys = [] if probes is None else [
                     [mode, host, path.hex()] for mode, group in enumerate(probes)
                     for host, path in sorted(group)]
@@ -212,5 +212,7 @@ def observe_sample(catalogue, plan, read_payload, emit):
                         coverage="skipped-text-limit" if skipped else "parser-complete"))
     if totals["sources"] != len(ids):
         raise ValueError("Sample membership mismatch")
+    record(dict(event="sample-end", sources=totals["sources"],
+                references=totals["references"]))
     return dict(totals=dict(totals), roles=dict(roles), outcomes=dict(outcomes),
                 observation_sha256=digest.hexdigest())

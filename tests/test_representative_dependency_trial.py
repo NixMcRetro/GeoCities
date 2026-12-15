@@ -58,6 +58,15 @@ class RepresentativeDependencyTest(unittest.TestCase):
                 self.assertEqual(plan["population"], 4)
                 self.assertEqual(plan["excluded"], 1)
                 self.assertEqual(len(set(plan["representative"] + plan["challenge"])), 3)
+                planned_reads = []
+                def tracked_read(row, limit):
+                    planned_reads.append(occurrence_identity(row["archive_sha256"], row["member_ordinal"]))
+                    return read(row, limit)
+                planned_stream = []
+                planned_receipt = observe_sample(q, plan, tracked_read, planned_stream.append)
+                self.assertEqual(planned_reads, plan["representative"] + plan["challenge"])
+                self.assertEqual(planned_receipt["totals"]["sources"], 3)
+                self.assertEqual(json.loads(planned_stream[-1])["event"], "sample-end")
                 # Explicit selected sources test: a.html and main.css; b.html
                 # and other.css are absent as sources but present as targets.
                 selected = {}
@@ -85,6 +94,16 @@ class RepresentativeDependencyTest(unittest.TestCase):
                 self.assertEqual(actual[0]["charset"], "cp1252")
                 self.assertTrue(actual[0]["probes"])
                 self.assertTrue(all(e["source_identity"] in ids for e in actual))
+                self.assertEqual(json.loads(first[-1])["event"], "sample-end")
+                bad_plan = dict(subset, challenge=ids[:1])
+                with self.assertRaisesRegex(ValueError, "membership"):
+                    observe_sample(q, bad_plan, read, lambda _: None)
+                with patch("representative_dependency_trial.MAX_PAYLOAD", 1):
+                    with self.assertRaises(CandidateLimit):
+                        observe_sample(q, subset, lambda *_: self.fail("payload read after budget refusal"), lambda _: None)
+                with patch("representative_dependency_trial.MAX_EVENTS", 1):
+                    with self.assertRaises(CandidateLimit):
+                        observe_sample(q, subset, lambda *_: self.fail("payload read after budget refusal"), lambda _: None)
                 with patch("representative_dependency_trial.MAX_REFS", 1):
                     with self.assertRaises(CandidateLimit):
                         observe_sample(q, subset, read, lambda _: None)
@@ -93,6 +112,9 @@ class RepresentativeDependencyTest(unittest.TestCase):
 
             with CatalogueQueries(cat, **args) as q:
                 self.assertEqual(plan_sample(q, representative=2, challenge=1), plan)
+                again = []
+                self.assertEqual(observe_sample(q, plan, read, again.append), planned_receipt)
+                self.assertEqual(again, planned_stream)
                 second = []
                 self.assertEqual(observe_sample(q, subset, read, second.append), receipt)
                 self.assertEqual(second, first)
