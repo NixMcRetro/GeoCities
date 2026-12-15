@@ -563,6 +563,62 @@ DEPENDENCY_STORAGE_SCHEMAS = {
     ),
 }
 
+# Experimental v3: online promotion on the third posting; no second DB.
+ADAPTIVE_PROBE_THRESHOLD = 3
+_ADAPTIVE_PROBE_SCHEMA = """
+CREATE TABLE direct_probes(
+ mode INTEGER NOT NULL, host TEXT NOT NULL, path BLOB NOT NULL,
+ ref_id INTEGER NOT NULL REFERENCES refs(id),
+ PRIMARY KEY(mode,host,path,ref_id)) WITHOUT ROWID;
+CREATE TABLE probe_keys(
+ id INTEGER PRIMARY KEY, mode INTEGER NOT NULL, host TEXT NOT NULL,
+ path BLOB NOT NULL, UNIQUE(mode,host,path));
+CREATE TABLE shared_probes(
+ key_id INTEGER NOT NULL REFERENCES probe_keys(id),
+ ref_id INTEGER NOT NULL REFERENCES refs(id),
+ PRIMARY KEY(key_id,ref_id)) WITHOUT ROWID;
+CREATE VIEW probes AS
+ SELECT mode,host,path,ref_id FROM direct_probes
+ UNION ALL
+ SELECT k.mode,k.host,k.path,p.ref_id FROM probe_keys k
+ JOIN shared_probes p ON p.key_id=k.id;
+"""
+DEPENDENCY_STORAGE_SCHEMAS[3] = DEPENDENCY_STORAGE_SCHEMAS[2].split(
+    "CREATE TABLE probes(", 1)[0] + _ADAPTIVE_PROBE_SCHEMA
+
+
+def _insert_adaptive_probe(db, mode, host, path, ref_id):
+    key = (mode,host,path)
+    shared = db.execute("SELECT id FROM probe_keys WHERE mode=? AND host=? AND path=?",key).fetchone()
+    if shared is not None:
+        db.execute("INSERT INTO shared_probes VALUES(?,?)",(shared[0],ref_id))
+        return
+    # Buffer at most three IDs, including the corruption check.
+    existing = db.execute("SELECT ref_id FROM direct_probes WHERE mode=? AND host=? AND path=? "
+                          "ORDER BY ref_id LIMIT ?",(*key,ADAPTIVE_PROBE_THRESHOLD)).fetchall()
+    if len(existing) >= ADAPTIVE_PROBE_THRESHOLD:
+        raise ValueError("Adaptive direct probe threshold exceeded")
+    if len(existing) < ADAPTIVE_PROBE_THRESHOLD - 1:
+        db.execute("INSERT INTO direct_probes VALUES(?,?,?,?)",(*key,ref_id))
+        return
+    key_id = db.execute("INSERT INTO probe_keys(mode,host,path) VALUES(?,?,?)",key).lastrowid
+    db.executemany("INSERT INTO shared_probes VALUES(?,?)",
+                   ((key_id,r[0]) for r in existing))
+    db.execute("INSERT INTO shared_probes VALUES(?,?)",(key_id,ref_id))
+    db.execute("DELETE FROM direct_probes WHERE mode=? AND host=? AND path=?",key)
+
+
+def _verify_adaptive_partition(db):
+    if (db.execute("SELECT 1 FROM direct_probes GROUP BY mode,host,path "
+                   "HAVING COUNT(*)>=? LIMIT 1",(ADAPTIVE_PROBE_THRESHOLD,)).fetchone() is not None
+            or db.execute("SELECT 1 FROM probe_keys k WHERE "
+                          "(SELECT COUNT(*) FROM (SELECT 1 FROM shared_probes p "
+                          "WHERE p.key_id=k.id LIMIT ?))<? LIMIT 1",
+                          (ADAPTIVE_PROBE_THRESHOLD,ADAPTIVE_PROBE_THRESHOLD)).fetchone() is not None
+            or db.execute("SELECT 1 FROM direct_probes d JOIN probe_keys k "
+                          "ON (d.mode,d.host,d.path)=(k.mode,k.host,k.path) LIMIT 1").fetchone() is not None):
+        raise ValueError("Adaptive probe partition mismatch")
+
 
 def _dependency_storage_schema(version):
     if type(version) is not int or version not in DEPENDENCY_STORAGE_SCHEMAS:
@@ -642,6 +698,11 @@ def build_dependency_store(events, catalogue_directory, output, *,
         if expected_counts is None or expected_sources > _capacity_limit("MAX_DEPENDENCY_SOURCES", MAX_DEPENDENCY_SOURCES):
             raise ValueError("Missing outcome totals or source budget exceeded")
         expected_counts = json.loads(expected_counts[0])
+        if storage_version == 3:
+            import shutil
+            # Main file plus journal allowance; not a total scratch quota.
+            if shutil.disk_usage(output.parent).free < 2 * MAX_DEPENDENCY_DATABASE:
+                raise CandidateLimit("Insufficient adaptive dependency scratch capacity")
         output.mkdir(mode=0o700)
         database = output / "dependencies.sqlite3"
         current = None
@@ -674,7 +735,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
                         if (suffix is None or not presentation or not presentation.endswith(suffix)
                                 or digest != pin(event.get("payload_sha256"))):
                             raise ValueError("Source kind or payload mismatch")
-                        if storage_version == 2:
+                        if storage_version in (2,3):
                             db.execute("INSERT INTO sources(id,identity,payload,kind) VALUES(?,?,?,?)",
                                        (source_count+1, identity, digest, event["kind"]))
                         else:
@@ -716,13 +777,17 @@ def build_dependency_store(events, catalogue_directory, output, *,
                         reference_count += 1
                         source_refs += 1
                         db.execute("INSERT INTO refs VALUES(?,?,?,?,?)",
-                                   (reference_count, source_count if storage_version == 2 else identity,
+                                   (reference_count, source_count if storage_version in (2,3) else identity,
                                     source_refs, status, raw))
                         if probes is not None:
                             for mode, keys in enumerate(probes):
-                                db.executemany("INSERT INTO probes VALUES(?,?,?,?)",
-                                               ((mode, host, path, reference_count)
-                                                for host, path in sorted(keys)))
+                                if storage_version == 3:
+                                    for host, path in sorted(keys):
+                                        _insert_adaptive_probe(db,mode,host,path,reference_count)
+                                else:
+                                    db.executemany("INSERT INTO probes VALUES(?,?,?,?)",
+                                                   ((mode, host, path, reference_count)
+                                                    for host, path in sorted(keys)))
                     elif typ == "source-end":
                         coverage = event.get("coverage")
                         charset = event.get("charset")
@@ -754,6 +819,8 @@ def build_dependency_store(events, catalogue_directory, output, *,
                 if (db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
                         or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
                     raise ValueError("Dependency integrity check failed")
+                if storage_version == 3:
+                    _verify_adaptive_partition(db)
                 totals = dict(db.execute("SELECT status,COUNT(*) FROM refs GROUP BY status"))
                 skipped = db.execute("SELECT COUNT(*) FROM sources WHERE coverage='skipped-text-limit'").fetchone()[0]
         _dependency_sidecars(database)
@@ -764,7 +831,7 @@ def build_dependency_store(events, catalogue_directory, output, *,
                        catalogue_sha256=catalogue_pin, database_sha256=file_digest(database),
                        database_bytes=size, sources=source_count, references=reference_count,
                        status_counts=totals, skipped_sources=skipped)
-        if storage_version == 2:
+        if storage_version in (2,3):
             receipt["storage_version"] = storage_version
         # Exclusive publication last. Trusted quiescent scratch, not a
         # power-loss durability or hostile-filesystem guarantee.
@@ -795,7 +862,7 @@ class DependencyQueries:
             raise ValueError("Dependency receipt mismatch")
         storage_version = receipt.get("storage_version",1)
         storage_schema = _dependency_storage_schema(storage_version)
-        if "storage_version" in receipt and storage_version != 2:
+        if "storage_version" in receipt and storage_version not in (2,3):
             raise ValueError("Noncanonical dependency storage version")
         self.storage_version = storage_version
         _dependency_sidecars(database)
@@ -823,8 +890,10 @@ class DependencyQueries:
                 count = self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 if count != natural(receipt.get(field)) or count > limit:
                     raise ValueError("Dependency count or capacity profile mismatch")
-            if storage_version == 2 and self.db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            if storage_version in (2,3) and self.db.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("Dependency foreign key mismatch")
+            if storage_version == 3:
+                _verify_adaptive_partition(self.db)
             _dependency_sidecars(database)
         except BaseException:
             self.db.close()
@@ -838,10 +907,40 @@ class DependencyQueries:
 
     def reference_rows(self):
         """Canonical reference projection, including the original source identity."""
-        if self.storage_version == 2:
+        if self.storage_version in (2,3):
             return self.db.execute("SELECT r.id,s.identity,r.ordinal,r.status,r.raw "
                                    "FROM refs r JOIN sources s ON s.id=r.source ORDER BY r.id")
         return self.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id")
+
+    def _probe_location(self, mode, host, path):
+        """Resolve one key to exactly one indexed physical posting list.
+
+        The sealed v3 partition is checked on open. No union/sort of both
+        representations on hot key lookups, and no unbounded key cache.
+        SQL fragments below are fixed internal constants, not user input.
+        """
+        key = (mode,host,path)
+        if self.storage_version == 3:
+            shared = self.db.execute("SELECT id FROM probe_keys WHERE mode=? AND host=? AND path=?",key).fetchone()
+            if shared is not None:
+                return "shared_probes", "key_id=?", shared
+            return "direct_probes", "mode=? AND host=? AND path=?", key
+        return "probes", "mode=? AND host=? AND path=?", key
+
+    def probe_ids(self, mode, host, path):
+        table, where, values = self._probe_location(mode,host,path)
+        return self.db.execute(f"SELECT ref_id FROM {table} WHERE {where} ORDER BY ref_id",values)
+
+    def has_probe(self, mode, host, path, ref_id):
+        table, where, values = self._probe_location(mode,host,path)
+        return self.db.execute(f"SELECT 1 FROM {table} WHERE {where} AND ref_id=?",
+                               (*values,ref_id)).fetchone() is not None
+
+    def probe_count(self):
+        if self.storage_version == 3:
+            return sum(self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                       for table in ("direct_probes","shared_probes"))
+        return self.db.execute("SELECT COUNT(*) FROM probes").fetchone()[0]
 
     def impact_key_page(self, host, path, *, folded=False, after=0, limit=50):
         """One indexed probe posting list; union/deduplicate IDs across keys.
@@ -856,10 +955,12 @@ class DependencyQueries:
         if folded and not keys.folded:
             raise ValueError("Query or question-mark paths cannot be folded")
         key = next(iter(keys.folded if folded else keys.exact))
+        table, where, values = self._probe_location(int(folded),*key)
+        # Qualify ref_id; mode/host/path and key_id belong only to postings.
         rows = self.db.execute(
-            "SELECT p.ref_id,r.raw FROM probes p JOIN refs r ON r.id=p.ref_id "
-            "WHERE p.mode=? AND p.host=? AND p.path=? AND p.ref_id>? "
-            "ORDER BY p.ref_id LIMIT ?", (int(folded),*key,after,limit)).fetchall()
+            f"SELECT p.ref_id,r.raw FROM {table} p JOIN refs r ON r.id=p.ref_id "
+            f"WHERE {where} AND p.ref_id>? ORDER BY p.ref_id LIMIT ?",
+            (*values,after,limit)).fetchall()
         return dict(rows=[dict(id=i, reference=json.loads(raw)) for i,raw in rows],
                     next_after=rows[-1][0] if len(rows)==limit else None)
 
@@ -1038,9 +1139,7 @@ class SelectivePlan:
         seen = bytearray(_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES) + 1)
         postings = 0
         for mode,host,path in self.probes:
-            for (ref_id,) in self.dependencies.db.execute(
-                    "SELECT ref_id FROM probes WHERE mode=? AND host=? AND path=? "
-                    "ORDER BY ref_id",(mode,host,path)):
+            for (ref_id,) in self.dependencies.probe_ids(mode,host,path):
                 postings += 1
                 if postings > MAX_PLAN_POSTINGS:
                     raise CandidateLimit("Multi-key plan posting work budget exceeded")
@@ -1865,8 +1964,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                     for mode, keys in enumerate(probes):
                         for host, path in keys:
                             probes_count += 1
-                            if deps.db.execute("SELECT 1 FROM probes WHERE mode=? AND host=? AND path=? AND ref_id=?",
-                                               (mode, host, path, references)).fetchone() is None:
+                            if not deps.has_probe(mode,host,path,references):
                                 raise ValueError("Retained reference probe mismatch")
                 if status == "local-fragment":
                     return ref
@@ -1907,7 +2005,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
         if any(next(rows, None) is not None for rows in (ref_rows, missing_rows, affine_rows)):
             raise ValueError("Unexpected trailing retained observation or audit rows")
         if (deps.db.execute("SELECT COUNT(*) FROM sources").fetchone()[0] != sources
-                or deps.db.execute("SELECT COUNT(*) FROM probes").fetchone()[0] != probes_count
+                or deps.probe_count() != probes_count
                 or sources != len(pins)):
             raise ValueError("Retained observation membership mismatch")
         raw_counts = catalogue.db.execute("SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
