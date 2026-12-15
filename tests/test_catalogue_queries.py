@@ -23,6 +23,14 @@ class CatalogueQueriesTest(unittest.TestCase):
                         dependency_references=100000, presentation_files=10002, publication_entries=22000)
         expanded = dict(profile="synthetic-expanded", dependency_sources=12000,
                         dependency_references=150000, presentation_files=12002, publication_entries=40000)
+        dense = dict(profile="synthetic-dense", dependency_sources=14000,
+                     dependency_references=225000, presentation_files=14002, publication_entries=50000)
+        self.assertEqual(cq.synthetic_capacity_limits(), ordinary)
+        with cq.synthetic_capacity_profile("synthetic-dense"):
+            self.assertEqual(cq.synthetic_capacity_limits(), dense)
+            with cq.synthetic_capacity_profile("synthetic-expanded"):
+                self.assertEqual(cq.synthetic_capacity_limits(), expanded)
+            self.assertEqual(cq.synthetic_capacity_limits(), dense)
         self.assertEqual(cq.synthetic_capacity_limits(), ordinary)
         with self.assertRaisesRegex(ValueError, "Unknown synthetic capacity"):
             with cq.synthetic_capacity_profile("native"):

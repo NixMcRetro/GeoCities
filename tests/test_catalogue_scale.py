@@ -221,6 +221,23 @@ class CatalogueScaleTest(unittest.TestCase):
             self._incremental_publication_profile(pages,new_pages,repeats,"expanded")
         self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
 
+    def test_incremental_publication_dense_capacity(self):
+        """Increase reference density and cross the earlier expanded count caps."""
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.international_pilot import MAX_ENTRIES
+        pages, new_pages, repeats = 9216, 4096, 10
+        expected_refs = pages*(2*repeats+1)+pages//4+2*new_pages
+        self.assertLessEqual(pages+1, MAX_ENTRIES)
+        self.assertLessEqual(new_pages+8, MAX_ENTRIES)
+        with cq.synthetic_capacity_profile("synthetic-expanded"):
+            previous = cq.synthetic_capacity_limits()
+            self.assertGreater(pages+new_pages, previous["dependency_sources"])
+            self.assertGreater(expected_refs, previous["dependency_references"])
+            self.assertGreater(pages+new_pages+9+2, previous["presentation_files"])
+        with cq.synthetic_capacity_profile("synthetic-dense"):
+            self._incremental_publication_profile(pages,new_pages,repeats,"dense")
+        self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
+
     def _incremental_publication_profile(self,pages,new_pages,repeats,profile):
         import shutil
         import tarfile
@@ -444,16 +461,18 @@ class CatalogueScaleTest(unittest.TestCase):
                                 copied_assets=1,new_assets=8,new_text=new_pages))
             self.assertEqual(renewed["references"],expected_refs)
             self.assertEqual(renewed["references"],clean_renewed["references"])
-            if profile == "expanded":
-                # Reopening under the ordinary profile must refuse a genuinely
+            if profile in ("expanded", "dense"):
+                # Reopening under the preceding profile must refuse a genuinely
                 # oversized store even with correct independent pins.
-                with cq.synthetic_capacity_profile("synthetic-default"):
+                preceding = "synthetic-default" if profile == "expanded" else "synthetic-expanded"
+                with cq.synthetic_capacity_profile(preceding):
+                    previous = cq.synthetic_capacity_limits()
                     with self.assertRaisesRegex(ValueError,"count or capacity profile"):
                         cq.DependencyQueries(published/"dependencies",
                             expected_manifest_sha256=file_digest(rec/"manifest.json"),
                             expected_database_sha256=renewed["database_sha256"])
                 entries=sum(1 for p in published.rglob("*") if p.name!="publication.json")
-                self.assertGreater(entries,cq.MAX_PUBLICATION_FILES)
+                self.assertGreater(entries,previous["publication_entries"])
             for label in ("retained_dependencies","clean_inventory","clean_renewal","clean_seal","clean_publish",
                           "incremental_build","incremental_inventory","incremental_renewal",
                           "incremental_seal","incremental_publish"):
@@ -496,6 +515,8 @@ class CatalogueScaleTest(unittest.TestCase):
                 manifest_bytes=(rec/"manifest.json").stat().st_size,
                 inventory_bytes=(published/"inventory"/"inventory.json").stat().st_size,
                 dependency_database_bytes=(published/"dependencies"/"dependencies.sqlite3").stat().st_size,
+                missing_report_bytes=(rec/"site"/"missing.html").stat().st_size,
+                directory_report_bytes=(rec/"site"/"index.html").stat().st_size,
                 catalogue_database_bytes=(published/"catalogue"/"catalogue.sqlite3").stat().st_size,
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)

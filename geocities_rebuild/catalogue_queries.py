@@ -54,6 +54,12 @@ _CAPACITY_PROFILES = MappingProxyType({
         "MAX_PRESENTATION_FILES": 12002,
         "MAX_PUBLICATION_FILES": 40000,
     }),
+    "synthetic-dense": MappingProxyType({
+        "MAX_DEPENDENCY_SOURCES": 14000,
+        "MAX_DEPENDENCY_REFERENCES": 225000,
+        "MAX_PRESENTATION_FILES": 14002,
+        "MAX_PUBLICATION_FILES": 50000,
+    }),
 })
 _ACTIVE_CAPACITY = ContextVar("catalogue_capacity_profile", default="synthetic-default")
 
