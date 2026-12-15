@@ -94,13 +94,35 @@ def _dependency_storage_observations(database):
         postings,key_bytes = db.execute(
             "SELECT COUNT(*),COALESCE(SUM(length(CAST(host AS BLOB))+length(path)),0) "
             "FROM probes").fetchone()
+        distinct_keys, distinct_key_bytes = db.execute(
+            "SELECT COUNT(*),COALESCE(SUM(key_bytes),0) FROM "
+            "(SELECT length(CAST(host AS BLOB))+length(path) AS key_bytes "
+            "FROM probes GROUP BY mode,host,path)").fetchone()
+        source_identity_bytes = db.execute(
+            "SELECT COALESCE(SUM(length(CAST(source AS BLOB))),0) FROM refs").fetchone()[0]
+        page_size = db.execute("PRAGMA page_size").fetchone()[0]
+        page_count = db.execute("PRAGMA page_count").fetchone()[0]
+        # Optional diagnostic, never a prerequisite for the sealed format.
+        # dbstat omits freelist and certain management pages.
+        objects = None
+        if db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
+            objects = {name: dict(pages=pages,allocated_bytes=allocated,
+                                  payload_bytes=payload,unused_bytes=unused)
+                       for name,pages,allocated,payload,unused in db.execute(
+                "SELECT name,COUNT(*),SUM(pgsize),SUM(payload),SUM(unused) "
+                "FROM dbstat GROUP BY name ORDER BY name")}
+        unattributed = (None if objects is None else page_size*page_count
+                        -sum(o["allocated_bytes"] for o in objects.values()))
         return dict(sources=sources,references=refs,reference_event_bytes=raw_bytes,
                     source_event_bytes=source_event_bytes,build_end_event_bytes=end_bytes,
                     total_canonical_event_bytes=raw_bytes+source_event_bytes+end_bytes,
                     max_event_bytes=max(largest_ref,largest_source_event,end_bytes),
                     probe_postings=postings,probe_host_and_path_bytes=key_bytes,
-                    page_size=db.execute("PRAGMA page_size").fetchone()[0],
-                    page_count=db.execute("PRAGMA page_count").fetchone()[0],
+                    distinct_probe_keys=distinct_keys,
+                    distinct_probe_host_and_path_bytes=distinct_key_bytes,
+                    reference_source_identity_bytes=source_identity_bytes,
+                    object_pages=objects,unattributed_page_bytes=unattributed,
+                    page_size=page_size,page_count=page_count,
                     freelist_count=db.execute("PRAGMA freelist_count").fetchone()[0])
 
 
@@ -150,6 +172,31 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertEqual(result["probe_host_and_path_bytes"],
                              sum(len(host.encode("ascii"))+len(key) for _,host,key,_ in keys))
             self.assertEqual(result["page_size"]*result["page_count"],path.stat().st_size)
+            self.assertEqual(result["distinct_probe_keys"],2)
+            self.assertEqual(result["distinct_probe_host_and_path_bytes"],
+                             result["probe_host_and_path_bytes"])
+            self.assertEqual(result["reference_source_identity_bytes"],len(identity))
+            if result["object_pages"] is not None:
+                self.assertIn("probes",result["object_pages"])
+                self.assertIn("refs",result["object_pages"])
+                self.assertGreaterEqual(result["unattributed_page_bytes"],0)
+                self.assertEqual(sum(o["allocated_bytes"] for o in result["object_pages"].values())
+                                 +result["unattributed_page_bytes"],path.stat().st_size)
+            self.assertEqual(file_digest(path),before)
+            # Repeat one exact probe key at a second reference ID. Distinct
+            # mode/host/path count must stay unchanged while postings grow.
+            with closing(sqlite3.connect(path)) as db, db:
+                other=dict(reference,ordinal=2)
+                db.execute("INSERT INTO refs VALUES(?,?,?,?,?)",(2,identity,2,"indexed",packed(other)))
+                db.execute("UPDATE sources SET references_count=2 WHERE identity=?",(identity,))
+                db.execute("INSERT INTO probes VALUES(?,?,?,?)",(*keys[0][:3],2))
+            before=file_digest(path)
+            duplicate=_dependency_storage_observations(path)
+            self.assertEqual(duplicate["distinct_probe_keys"],2)
+            self.assertEqual(duplicate["probe_postings"],3)
+            self.assertEqual(duplicate["distinct_probe_host_and_path_bytes"],
+                             result["distinct_probe_host_and_path_bytes"])
+            self.assertEqual(duplicate["reference_source_identity_bytes"],2*len(identity))
             self.assertEqual(file_digest(path),before)
 
     def test_tracked_incremental_allowances(self):
@@ -326,6 +373,25 @@ class CatalogueScaleTest(unittest.TestCase):
         with cq.synthetic_capacity_profile("synthetic-dense"):
             self._incremental_publication_profile(pages,new_pages,repeats,"dense")
         self.assertEqual(cq.synthetic_capacity_limits()["profile"], "synthetic-default")
+
+    def test_incremental_publication_near_ceiling(self):
+        """Approach the existing dense count ceilings without raising any limit."""
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.international_pilot import MAX_ENTRIES
+        pages, new_pages, repeats = 9216, 4608, 11
+        expected_refs = pages*(2*repeats+1)+pages//4+2*new_pages
+        self.assertEqual(expected_refs,223488)
+        self.assertLessEqual(pages+1,MAX_ENTRIES)
+        self.assertLessEqual(new_pages+8,MAX_ENTRIES)
+        with cq.synthetic_capacity_profile("synthetic-dense"):
+            limits = cq.synthetic_capacity_limits()
+            self.assertGreater(expected_refs,204032)
+            self.assertGreater(pages+new_pages,13312)
+            self.assertLessEqual(expected_refs,limits["dependency_references"])
+            self.assertLessEqual(pages+new_pages,limits["dependency_sources"])
+            self.assertLessEqual(pages+new_pages+9+2,limits["presentation_files"])
+            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling")
+        self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
     def _incremental_publication_profile(self,pages,new_pages,repeats,profile):
         import shutil
@@ -550,7 +616,7 @@ class CatalogueScaleTest(unittest.TestCase):
                                 copied_assets=1,new_assets=8,new_text=new_pages))
             self.assertEqual(renewed["references"],expected_refs)
             self.assertEqual(renewed["references"],clean_renewed["references"])
-            if profile in ("expanded", "dense"):
+            if profile in ("expanded", "dense", "near-ceiling"):
                 # Reopening under the preceding profile must refuse a genuinely
                 # oversized store even with correct independent pins.
                 preceding = "synthetic-default" if profile == "expanded" else "synthetic-expanded"
@@ -582,6 +648,17 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertLessEqual(storage["total_canonical_event_bytes"],cq.MAX_DEPENDENCY_INPUT)
             self.assertLessEqual(storage["max_event_bytes"],cq.MAX_DEPENDENCY_EVENT)
             self.assertGreater(storage["probe_postings"],0)
+            # These fixtures have ten simple ASCII asset targets; each has
+            # five exact and three folded keys. Local fragments have none.
+            self.assertEqual(storage["probe_postings"],8*(expected_refs-pages))
+            self.assertEqual(storage["distinct_probe_keys"],80)
+            self.assertLessEqual(storage["distinct_probe_keys"],storage["probe_postings"])
+            self.assertLessEqual(storage["distinct_probe_host_and_path_bytes"],
+                                 storage["probe_host_and_path_bytes"])
+            if storage["object_pages"] is not None:
+                self.assertGreaterEqual(storage["unattributed_page_bytes"],0)
+                self.assertEqual(sum(o["allocated_bytes"] for o in storage["object_pages"].values())
+                                 +storage["unattributed_page_bytes"],dependency_path.stat().st_size)
             report=dict(profile=profile,sqlite_version=sqlite3.sqlite_version,
                 dependency_storage=storage,
                 capacity_limits=cq.synthetic_capacity_limits(),
