@@ -36,6 +36,23 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM direct_probes").fetchone(),(4,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM probe_keys").fetchone(),(1,))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM shared_probes").fetchone(),(4,))
+            # Use the real reader methods against the isolated physical
+            # layout. The full sealed reopen is tested separately.
+            reader=object.__new__(DependencyQueries)
+            reader.db=db
+            reader.storage_version=3
+            for mode,host,path in ((0,"a",b"/many"),(1,"a",b"/pair"),(0,"a",b"/rare"),(0,"a",b"/absent")):
+                expected=[r[3] for r in sorted(rows) if r[:3]==(mode,host,path)]
+                self.assertEqual(list(reader.probe_ids(mode,host,path)),[(i,) for i in expected])
+                for i in range(1,9):
+                    self.assertEqual(reader.has_probe(mode,host,path,i),i in expected)
+                table,where,values=reader._probe_location(mode,host,path)
+                plan=db.execute(f"EXPLAIN QUERY PLAN SELECT p.ref_id,r.raw FROM {table} p JOIN refs r ON r.id=p.ref_id "
+                    f"WHERE {where} AND p.ref_id>? ORDER BY p.ref_id LIMIT ?",(*values,0,1)).fetchall()
+                detail=" ".join(row[3] for row in plan).upper()
+                self.assertIn("SEARCH P USING PRIMARY KEY",detail)
+                self.assertNotIn("TEMP B-TREE",detail)
+            self.assertEqual(reader.probe_count(),len(rows))
             db.execute("INSERT INTO direct_probes VALUES(0,'a',?,1)",(b"/many",))
             with self.assertRaisesRegex(ValueError,"partition"):
                 cq._verify_adaptive_partition(db)
@@ -1241,6 +1258,9 @@ class CatalogueQueriesTest(unittest.TestCase):
                 ("adaptive-empty-key","INSERT INTO probe_keys(mode,host,path) VALUES(0,'invented.example',X'2F')","partition"),
                 ("adaptive-extra-probe","INSERT INTO direct_probes VALUES(0,'invented.example',X'2F',1)","membership"),
                 ("adaptive-orphan","INSERT INTO shared_probes VALUES(999999,1)","foreign key"),
+                ("adaptive-wrong-source","UPDATE refs SET source=(SELECT id FROM sources WHERE references_count=0 LIMIT 1) WHERE id=1","reference observation"),
+                ("adaptive-altered-key","UPDATE direct_probes SET path=X'2F666F72676564' WHERE (mode,host,path,ref_id)=(SELECT mode,host,path,ref_id FROM direct_probes LIMIT 1)","reference probe"),
+                ("adaptive-overfull-direct","INSERT INTO direct_probes VALUES(0,'invented.example',X'2F',1),(0,'invented.example',X'2F',2),(0,'invented.example',X'2F',3)","partition"),
                 ("adaptive-wrong-header","PRAGMA user_version=2","header mismatch"),
             ):
                 forged=base/name
@@ -1301,6 +1321,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                     renew_dependency_store(root,cat1,inv,invalid,**args,
                         expected_inventory_sha256=receipt["inventory_sha256"],storage_version=version)
                 self.assertFalse(invalid.exists())
+            self.assertEqual(file_digest(v3/"dependencies.sqlite3"),v3_receipt["database_sha256"])
             self.assertEqual(file_digest(v2/"dependencies.sqlite3"),v2_receipt["database_sha256"])
             self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
 

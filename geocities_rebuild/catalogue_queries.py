@@ -912,6 +912,36 @@ class DependencyQueries:
                                    "FROM refs r JOIN sources s ON s.id=r.source ORDER BY r.id")
         return self.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id")
 
+    def _probe_location(self, mode, host, path):
+        """Resolve one key to exactly one indexed physical posting list.
+
+        The sealed v3 partition is checked on open. No union/sort of both
+        representations on hot key lookups, and no unbounded key cache.
+        SQL fragments below are fixed internal constants, not user input.
+        """
+        key = (mode,host,path)
+        if self.storage_version == 3:
+            shared = self.db.execute("SELECT id FROM probe_keys WHERE mode=? AND host=? AND path=?",key).fetchone()
+            if shared is not None:
+                return "shared_probes", "key_id=?", shared
+            return "direct_probes", "mode=? AND host=? AND path=?", key
+        return "probes", "mode=? AND host=? AND path=?", key
+
+    def probe_ids(self, mode, host, path):
+        table, where, values = self._probe_location(mode,host,path)
+        return self.db.execute(f"SELECT ref_id FROM {table} WHERE {where} ORDER BY ref_id",values)
+
+    def has_probe(self, mode, host, path, ref_id):
+        table, where, values = self._probe_location(mode,host,path)
+        return self.db.execute(f"SELECT 1 FROM {table} WHERE {where} AND ref_id=?",
+                               (*values,ref_id)).fetchone() is not None
+
+    def probe_count(self):
+        if self.storage_version == 3:
+            return sum(self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                       for table in ("direct_probes","shared_probes"))
+        return self.db.execute("SELECT COUNT(*) FROM probes").fetchone()[0]
+
     def impact_key_page(self, host, path, *, folded=False, after=0, limit=50):
         """One indexed probe posting list; union/deduplicate IDs across keys.
 
@@ -925,10 +955,12 @@ class DependencyQueries:
         if folded and not keys.folded:
             raise ValueError("Query or question-mark paths cannot be folded")
         key = next(iter(keys.folded if folded else keys.exact))
+        table, where, values = self._probe_location(int(folded),*key)
+        # Qualify ref_id; mode/host/path and key_id belong only to postings.
         rows = self.db.execute(
-            "SELECT p.ref_id,r.raw FROM probes p JOIN refs r ON r.id=p.ref_id "
-            "WHERE p.mode=? AND p.host=? AND p.path=? AND p.ref_id>? "
-            "ORDER BY p.ref_id LIMIT ?", (int(folded),*key,after,limit)).fetchall()
+            f"SELECT p.ref_id,r.raw FROM {table} p JOIN refs r ON r.id=p.ref_id "
+            f"WHERE {where} AND p.ref_id>? ORDER BY p.ref_id LIMIT ?",
+            (*values,after,limit)).fetchall()
         return dict(rows=[dict(id=i, reference=json.loads(raw)) for i,raw in rows],
                     next_after=rows[-1][0] if len(rows)==limit else None)
 
@@ -1107,9 +1139,7 @@ class SelectivePlan:
         seen = bytearray(_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES) + 1)
         postings = 0
         for mode,host,path in self.probes:
-            for (ref_id,) in self.dependencies.db.execute(
-                    "SELECT ref_id FROM probes WHERE mode=? AND host=? AND path=? "
-                    "ORDER BY ref_id",(mode,host,path)):
+            for (ref_id,) in self.dependencies.probe_ids(mode,host,path):
                 postings += 1
                 if postings > MAX_PLAN_POSTINGS:
                     raise CandidateLimit("Multi-key plan posting work budget exceeded")
@@ -1934,8 +1964,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                     for mode, keys in enumerate(probes):
                         for host, path in keys:
                             probes_count += 1
-                            if deps.db.execute("SELECT 1 FROM probes WHERE mode=? AND host=? AND path=? AND ref_id=?",
-                                               (mode, host, path, references)).fetchone() is None:
+                            if not deps.has_probe(mode,host,path,references):
                                 raise ValueError("Retained reference probe mismatch")
                 if status == "local-fragment":
                     return ref
@@ -1976,7 +2005,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
         if any(next(rows, None) is not None for rows in (ref_rows, missing_rows, affine_rows)):
             raise ValueError("Unexpected trailing retained observation or audit rows")
         if (deps.db.execute("SELECT COUNT(*) FROM sources").fetchone()[0] != sources
-                or deps.db.execute("SELECT COUNT(*) FROM probes").fetchone()[0] != probes_count
+                or deps.probe_count() != probes_count
                 or sources != len(pins)):
             raise ValueError("Retained observation membership mismatch")
         raw_counts = catalogue.db.execute("SELECT raw FROM metadata WHERE key='resolution_counts'").fetchone()
