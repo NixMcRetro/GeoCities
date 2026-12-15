@@ -43,6 +43,55 @@ def fixture(root, n=6, m=11):
 
 
 class CatalogueTest(unittest.TestCase):
+    def test_main_database_page_budget_and_publication(self):
+        from geocities_rebuild import catalogue
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); root=base/"input"; fixture(root, 7, 13)
+            pins=dict(expected_manifest_sha256=file_digest(root/"manifest.json"),
+                      expected_summary_sha256=file_digest(root/"summary.json"))
+            reference=base/"reference"
+            size=build_catalogue(root, reference)["database_bytes"]
+            with patch.object(catalogue, "MAX_DATABASE", size+1):
+                out=base/"exact"
+                self.assertEqual(build_catalogue(root,out)["database_bytes"],size)
+                with closing(open_catalogue(out)) as db:
+                    self.assertEqual(db.execute("PRAGMA page_size").fetchone(), (4096,))
+            with patch.object(catalogue, "MAX_DATABASE", size-1):
+                bad=base/"over-budget"
+                with self.assertRaisesRegex(sqlite3.DatabaseError,"full"):
+                    build_catalogue(root,bad)
+                self.assertFalse((bad/"complete.json").exists())
+                with self.assertRaisesRegex(ValueError,"database size"):
+                    open_catalogue(reference)
+            stage=base/"stage"
+            resumable_stage(root,stage,**pins)
+            database=stage/"stage.sqlite3"
+            stage_size=database.stat().st_size
+            before=file_digest(database)
+            with patch.object(catalogue,"MAX_DATABASE",stage_size-1):
+                with self.assertRaisesRegex(ValueError,"byte budget"):
+                    resumable_stage(root,stage,resume=True,**pins)
+                with self.assertRaisesRegex(ValueError,"Invalid stage database"):
+                    publish_stage(root,stage,base/"bad-publication",**pins)
+            self.assertEqual(file_digest(database),before)
+            self.assertFalse((base/"bad-publication").exists())
+            # Emulate an existing valid stage from a SQLite build with a
+            # different default page size. Resume and copy must not change it.
+            with closing(sqlite3.connect(database)) as db:
+                db.execute("PRAGMA page_size=8192")
+                db.execute("VACUUM")
+            old_size=database.stat().st_size
+            old_pin=file_digest(database)
+            with patch.object(catalogue,"MAX_DATABASE",old_size+1):
+                resumable_stage(root,stage,resume=True,**pins)
+                self.assertEqual(file_digest(database),old_pin)
+                out=base/"published"
+                report=publish_stage(root,stage,out,**pins)
+                self.assertLessEqual(report["database_bytes"],old_size+1)
+                with closing(open_catalogue(out)) as db:
+                    self.assertEqual(db.execute("PRAGMA page_size").fetchone(),(8192,))
+                self.assertEqual(file_digest(database),old_pin)
+
     def test_roundtrip_and_exact_identity(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp); root=base/"input"; out=base/"catalogue"

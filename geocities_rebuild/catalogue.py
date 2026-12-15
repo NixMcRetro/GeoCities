@@ -24,6 +24,7 @@ MAX_ROWS = {"archives": 1000, "records": 500000, "missing": 3000000,
 CATALOGUE_VERSION = 1
 APPLICATION_ID = 0x47434C31  # GCL1
 MAX_DATABASE = 4 * 1024**3
+DATABASE_PAGE_BYTES = 4096
 MAX_MARKER = 65536
 PIN = re.compile(r"[0-9a-f]{64}\Z")
 SCHEMA = """
@@ -342,6 +343,32 @@ def verify_legacy_rows(db, manifest, marker, expected_manifest_sha256):
         raise ValueError("Legacy manifest changed during verification")
 
 
+def _configure_main_database_budget(db, *, new=False):
+    """Main-file cap only; journals and SQLite sorting scratch are separate.
+
+    New catalogues use explicit 4 KiB pages. Existing valid databases retain
+    their actual SQLite page geometry, including on resume/publication.
+    """
+    if new:
+        db.execute(f"PRAGMA page_size={DATABASE_PAGE_BYTES}")
+    size = db.execute("PRAGMA page_size").fetchone()[0]
+    if new and size != DATABASE_PAGE_BYTES:
+        raise ValueError("Catalogue database page size mismatch")
+    if type(MAX_DATABASE) is not int or MAX_DATABASE < size:
+        raise ValueError("Catalogue database byte budget below one page")
+    pages = MAX_DATABASE // size
+    if db.execute(f"PRAGMA max_page_count={pages}").fetchone() != (pages,):
+        raise ValueError("Catalogue database page budget not accepted")
+
+
+def _check_main_database_budget(db, database):
+    size = database.stat().st_size
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    pages = db.execute("PRAGMA page_count").fetchone()[0]
+    if not 0 < size <= MAX_DATABASE or pages <= 0 or pages*page_size != size:
+        raise ValueError("Catalogue database page or byte budget mismatch")
+
+
 def open_catalogue(directory, *, legacy_manifest=None,
                    expected_manifest_sha256=None, expected_database_sha256=None):
     """Return a checked read-only connection and hold a read transaction.
@@ -390,6 +417,7 @@ def open_catalogue(directory, *, legacy_manifest=None,
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("BEGIN")
+        _check_main_database_budget(db, database)
         check_schema(db)  # establishes the read snapshot before hashing
         header = (db.execute("PRAGMA application_id").fetchone()[0],
                   db.execute("PRAGMA user_version").fetchone()[0])
@@ -432,7 +460,7 @@ def build_catalogue(root, output):
     try:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA journal_mode=DELETE")
-        db.execute("PRAGMA max_page_count=1048576")  # 4 GiB at default 4 KiB pages
+        _configure_main_database_budget(db, new=True)
         db.executescript(SCHEMA)
         db.execute(f"PRAGMA application_id={APPLICATION_ID}")
         db.execute(f"PRAGMA user_version={CATALOGUE_VERSION}")
@@ -476,6 +504,7 @@ def build_catalogue(root, output):
             raise ValueError("SQLite foreign key check failed")
         if file_digest(manifest) != original_hash:
             raise ValueError("Manifest changed during import")
+        _check_main_database_budget(db, database)
         report = dict(result="PASS", catalogue_version=CATALOGUE_VERSION, counts={k: counts[k] for k in TABLES},
                       source_manifest_bytes=size, source_manifest_sha256=original_hash,
                       import_and_index_seconds=round(load_seconds, 4),
@@ -484,6 +513,8 @@ def build_catalogue(root, output):
         db.close()
     os.chmod(database, 0o400)
     report["database_bytes"] = database.stat().st_size
+    if not 0 < report["database_bytes"] <= MAX_DATABASE:
+        raise ValueError("Catalogue database byte budget exceeded")
     report["database_sha256"] = file_digest(database)
     report["total_seconds"] = round(perf_counter() - started, 4)
     (output / "complete.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -565,6 +596,8 @@ def resumable_stage(root, output, *, expected_manifest_sha256,
                 (output/"complete.json").exists() or
                 (output/"catalogue.sqlite3").exists()):
             raise ValueError("Not an isolated resumable stage")
+        if not 0 < database.stat().st_size <= MAX_DATABASE:
+            raise ValueError("Stage database byte budget exceeded")
         for suffix in ("-wal", "-shm", "-journal"):
             sidecar = database.with_name(database.name+suffix)
             if sidecar.is_symlink() or (suffix != "-journal" and sidecar.exists()):
@@ -581,7 +614,9 @@ def resumable_stage(root, output, *, expected_manifest_sha256,
         db.execute("PRAGMA synchronous=FULL")
         if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
             raise ValueError("Unexpected stage journal mode")
-        db.execute("PRAGMA max_page_count=1048576")
+        _configure_main_database_budget(db, new=not resume)
+        if resume:
+            _check_main_database_budget(db, database)
         if not resume:
             db.executescript("BEGIN IMMEDIATE;" + SCHEMA + INDEXES + STAGE_SCHEMA)
             db.execute(f"PRAGMA application_id={STAGE_APPLICATION_ID}")
@@ -682,6 +717,7 @@ def resumable_stage(root, output, *, expected_manifest_sha256,
             state = commit_stage_batch(db, state, processed, complete=True)
         else:
             db.rollback()
+        _check_main_database_budget(db, database)
     return dict(result="STAGED", counts=expected_counts, processed=processed,
                 previously_committed=committed, complete=True)
 
@@ -745,6 +781,7 @@ def verified_stage_connection(root, stage, job):
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("BEGIN")
+        _check_main_database_budget(db, database)
         with closing(sqlite3.connect(":memory:")) as reference:
             reference.executescript(SCHEMA + INDEXES + STAGE_SCHEMA)
             if schema_rows(db) != schema_rows(reference):
@@ -821,6 +858,7 @@ def publish_stage(root, stage, output, *, expected_manifest_sha256,
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")
+            _configure_main_database_budget(db)
             db.execute("BEGIN IMMEDIATE")
             db.execute("DROP TABLE ingestion_checkpoint")
             db.execute(f"PRAGMA application_id={APPLICATION_ID}")
@@ -831,6 +869,7 @@ def publish_stage(root, stage, output, *, expected_manifest_sha256,
             db.execute("PRAGMA query_only=ON")
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("BEGIN")
+            _check_main_database_budget(db, database)
             check_schema(db)
             if (db.execute("PRAGMA application_id").fetchone() != (APPLICATION_ID,) or
                     db.execute("PRAGMA user_version").fetchone() != (CATALOGUE_VERSION,)):
