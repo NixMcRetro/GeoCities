@@ -550,6 +550,26 @@ CREATE TABLE probes(
 """
 
 
+# Physical layout version is independent of the canonical event protocol.
+# The existing v1 receipt and schema remain byte-for-byte compatible.
+DEPENDENCY_STORAGE_SCHEMAS = {
+    1: DEPENDENCY_SCHEMA,
+    2: DEPENDENCY_SCHEMA.replace(
+        "identity TEXT PRIMARY KEY, payload TEXT NOT NULL",
+        "id INTEGER PRIMARY KEY, identity TEXT NOT NULL UNIQUE, payload TEXT NOT NULL"
+    ).replace(
+        "source TEXT NOT NULL REFERENCES sources(identity)",
+        "source INTEGER NOT NULL REFERENCES sources(id)"
+    ),
+}
+
+
+def _dependency_storage_schema(version):
+    if type(version) is not int or version not in DEPENDENCY_STORAGE_SCHEMAS:
+        raise ValueError("Unsupported dependency storage version")
+    return DEPENDENCY_STORAGE_SCHEMAS[version]
+
+
 DATABASE_PAGE_BYTES = 4096
 
 
@@ -596,13 +616,15 @@ def _dependency_member(catalogue, identity):
 
 
 def build_dependency_store(events, catalogue_directory, output, *,
-                           expected_manifest_sha256, expected_catalogue_sha256):
+                           expected_manifest_sha256, expected_catalogue_sha256,
+                           storage_version=1):
     """Validate an observation stream into a new sealed, synthetic-only store.
 
     Independently pinned catalogue supplies source membership and outcome
     totals; it cannot prove that each individual reference was captured.
     The event producer is trusted. No archive or payload access occurs.
     """
+    storage_schema = _dependency_storage_schema(storage_version)
     manifest_pin = pin(expected_manifest_sha256)
     catalogue_pin = pin(expected_catalogue_sha256)
     catalogue_directory, output = Path(catalogue_directory).resolve(), Path(output).resolve()
@@ -631,9 +653,9 @@ def build_dependency_store(events, catalogue_directory, output, *,
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA journal_mode=DELETE")
             _configure_database_budget(db, MAX_DEPENDENCY_DATABASE)
-            db.executescript(DEPENDENCY_SCHEMA)
+            db.executescript(storage_schema)
             db.execute(f"PRAGMA application_id={DEPENDENCY_APPLICATION}")
-            db.execute(f"PRAGMA user_version={DEPENDENCY_VERSION}")
+            db.execute(f"PRAGMA user_version={storage_version}")
             with db:
                 for event in events:
                     if completed or not isinstance(event, dict):
@@ -652,8 +674,12 @@ def build_dependency_store(events, catalogue_directory, output, *,
                         if (suffix is None or not presentation or not presentation.endswith(suffix)
                                 or digest != pin(event.get("payload_sha256"))):
                             raise ValueError("Source kind or payload mismatch")
-                        db.execute("INSERT INTO sources(identity,payload,kind) VALUES(?,?,?)",
-                                   (identity, digest, event["kind"]))
+                        if storage_version == 2:
+                            db.execute("INSERT INTO sources(id,identity,payload,kind) VALUES(?,?,?,?)",
+                                       (source_count+1, identity, digest, event["kind"]))
+                        else:
+                            db.execute("INSERT INTO sources(identity,payload,kind) VALUES(?,?,?)",
+                                       (identity, digest, event["kind"]))
                         current, source_refs, source_charset = identity, 0, None
                         source_count += 1
                     elif typ == "reference":
@@ -690,7 +716,8 @@ def build_dependency_store(events, catalogue_directory, output, *,
                         reference_count += 1
                         source_refs += 1
                         db.execute("INSERT INTO refs VALUES(?,?,?,?,?)",
-                                   (reference_count, identity, source_refs, status, raw))
+                                   (reference_count, source_count if storage_version == 2 else identity,
+                                    source_refs, status, raw))
                         if probes is not None:
                             for mode, keys in enumerate(probes):
                                 db.executemany("INSERT INTO probes VALUES(?,?,?,?)",
@@ -737,6 +764,8 @@ def build_dependency_store(events, catalogue_directory, output, *,
                        catalogue_sha256=catalogue_pin, database_sha256=file_digest(database),
                        database_bytes=size, sources=source_count, references=reference_count,
                        status_counts=totals, skipped_sources=skipped)
+        if storage_version == 2:
+            receipt["storage_version"] = storage_version
         # Exclusive publication last. Trusted quiescent scratch, not a
         # power-loss durability or hostile-filesystem guarantee.
         database.chmod(0o400)
@@ -764,6 +793,11 @@ class DependencyQueries:
                 or not 0 < natural(receipt.get("database_bytes")) <= MAX_DEPENDENCY_DATABASE
                 or database.stat().st_size != receipt["database_bytes"]):
             raise ValueError("Dependency receipt mismatch")
+        storage_version = receipt.get("storage_version",1)
+        storage_schema = _dependency_storage_schema(storage_version)
+        if "storage_version" in receipt and storage_version != 2:
+            raise ValueError("Noncanonical dependency storage version")
+        self.storage_version = storage_version
         _dependency_sidecars(database)
         self.db = sqlite3.connect(database.as_uri()+"?mode=ro", uri=True)
         try:
@@ -773,12 +807,12 @@ class DependencyQueries:
             _check_database_budget(self.db, MAX_DEPENDENCY_DATABASE, receipt["database_bytes"])
             header = tuple(self.db.execute("PRAGMA "+p).fetchone()[0]
                            for p in ("application_id","user_version"))
-            if header != (DEPENDENCY_APPLICATION, DEPENDENCY_VERSION):
+            if header != (DEPENDENCY_APPLICATION, storage_version):
                 raise ValueError("Dependency header mismatch")
             def schema(db):
                 return db.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name").fetchall()
             with closing(sqlite3.connect(":memory:")) as trusted:
-                trusted.executescript(DEPENDENCY_SCHEMA)
+                trusted.executescript(storage_schema)
                 if schema(self.db) != schema(trusted):
                     raise ValueError("Dependency schema mismatch")
             if file_digest(database) != expected_database_sha256:
@@ -789,6 +823,8 @@ class DependencyQueries:
                 count = self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                 if count != natural(receipt.get(field)) or count > limit:
                     raise ValueError("Dependency count or capacity profile mismatch")
+            if storage_version == 2 and self.db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise ValueError("Dependency foreign key mismatch")
             _dependency_sidecars(database)
         except BaseException:
             self.db.close()
@@ -799,6 +835,13 @@ class DependencyQueries:
 
     def __exit__(self,*exc):
         self.db.close()
+
+    def reference_rows(self):
+        """Canonical reference projection, including the original source identity."""
+        if self.storage_version == 2:
+            return self.db.execute("SELECT r.id,s.identity,r.ordinal,r.status,r.raw "
+                                   "FROM refs r JOIN sources s ON s.id=r.source ORDER BY r.id")
+        return self.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id")
 
     def impact_key_page(self, host, path, *, folded=False, after=0, limit=50):
         """One indexed probe posting list; union/deduplicate IDs across keys.
@@ -1718,7 +1761,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                           expected_database_sha256=expected_catalogue_sha256) as catalogue, \
          DependencyQueries(dependency_directory, **verification,
                            expected_database_sha256=expected_dependency_sha256) as deps:
-        ref_rows = iter(deps.db.execute("SELECT id,source,ordinal,status,raw FROM refs ORDER BY id"))
+        ref_rows = iter(deps.reference_rows())
         missing_rows = iter(catalogue.db.execute("SELECT raw FROM missing ORDER BY id"))
         affine_rows = iter(catalogue.db.execute("SELECT raw FROM affine ORDER BY seq"))
         def compare_audit(rows, expected, label):
@@ -1899,7 +1942,7 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
 
 def renew_dependency_store(reconstruction, catalogue_directory, inventory_directory,
                            output, *, expected_manifest_sha256, expected_catalogue_sha256,
-                           expected_inventory_sha256):
+                           expected_inventory_sha256, storage_version=1):
     """Generate a fresh dependency store from the expanded original payloads.
 
     Does not consume retained observations, selective projections or clean
@@ -1907,6 +1950,7 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
     before returning the new pin. Synthetic, trusted single-writer scratch;
     publication durability is a separate gate.
     """
+    _dependency_storage_schema(storage_version)
     from tempfile import TemporaryDirectory
     root, catalogue, inventory, output = (Path(p).resolve() for p in
         (reconstruction, catalogue_directory, inventory_directory, output))
@@ -2025,7 +2069,7 @@ def renew_dependency_store(reconstruction, catalogue_directory, inventory_direct
         from tempfile import TemporaryFile
         with TemporaryFile(mode="w+b",dir=tmp) as spool, closing(
                 observations(_SourceSpool(spool))) as events:
-            receipt = build_dependency_store(events, catalogue, staged, **binding)
+            receipt = build_dependency_store(events, catalogue, staged, storage_version=storage_version, **binding)
         verification = verify_retained_reparse(root, catalogue, staged, inventory, **binding,
             expected_inventory_sha256=expected_inventory_sha256,
             expected_dependency_sha256=receipt["database_sha256"])

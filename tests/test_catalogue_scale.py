@@ -343,7 +343,7 @@ class CatalogueScaleTest(unittest.TestCase):
 
     def test_incremental_publication_larger_capacity(self):
         """More files, denser references, still within production pilot caps."""
-        self._incremental_publication_profile(4096,64,3,"larger")
+        self._incremental_publication_profile(4096,64,3,"larger",compare_storage=True)
 
     def test_incremental_publication_expanded_capacity(self):
         """Cross the ordinary text-source, reference and inventory count caps."""
@@ -393,7 +393,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
-    def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None):
+    def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None,compare_storage=False):
         if missing_repeats is None:
             missing_repeats = repeats
         self.assertGreaterEqual(missing_repeats,0)
@@ -703,4 +703,64 @@ class CatalogueScaleTest(unittest.TestCase):
                 catalogue_database_bytes=(published/"catalogue"/"catalogue.sqlite3").stat().st_size,
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
+            if compare_storage:
+                # Separate paired renewal diagnostic, outside baseline timing.
+                # Both versions renew from the very same pinned corpus.
+                from hashlib import sha256
+                from geocities_rebuild.catalogue import packed
+                binding=dict(expected_manifest_sha256=file_digest(rec/"manifest.json"),
+                             expected_catalogue_sha256=file_digest(published/"catalogue"/"catalogue.sqlite3"),
+                             expected_inventory_sha256=file_digest(published/"inventory"/"inventory.json"))
+                # Inventory seal pin is its actual file digest; no receipt-derived trust.
+                before=tree(published)
+                pairs=[]
+                pair_baseline=_filesystem_free(base)
+                for version in (1,2):
+                    out=base/("paired-dependencies-"+str(version))
+                    start=perf_counter()
+                    receipt=renew_dependency_store(rec,published/"catalogue",published/"inventory",
+                        out,storage_version=version,**binding)
+                    renewal_sample=_filesystem_consumption(pair_baseline,_filesystem_free(base))
+                    renewal_seconds=perf_counter()-start
+                    start=perf_counter()
+                    with cq.DependencyQueries(out,
+                            expected_manifest_sha256=binding["expected_manifest_sha256"],
+                            expected_catalogue_sha256=binding["expected_catalogue_sha256"],
+                            expected_database_sha256=receipt["database_sha256"]) as reader:
+                        open_seconds=perf_counter()-start
+                        start=perf_counter()
+                        def digest(rows):
+                            h=sha256()
+                            for row in rows:
+                                data=packed(list(row)).encode("ascii")
+                                h.update(len(data).to_bytes(8,"big"));h.update(data)
+                            return h.hexdigest()
+                        reference_digest=digest(reader.reference_rows())
+                        reference_seconds=perf_counter()-start
+                        probe_digest=digest((mode,host,path.hex(),ref_id) for mode,host,path,ref_id
+                            in reader.db.execute("SELECT mode,host,path,ref_id FROM probes ORDER BY mode,host,path,ref_id"))
+                        self.assertEqual(reader.storage_version,version)
+                        start=perf_counter()
+                        self.assertIsNone(reader.db.execute("PRAGMA foreign_key_check").fetchone())
+                        foreign_key_seconds=perf_counter()-start
+                        page_size=reader.db.execute("PRAGMA page_size").fetchone()[0]
+                        page_count=reader.db.execute("PRAGMA page_count").fetchone()[0]
+                        self.assertEqual(page_size*page_count,receipt["database_bytes"])
+                        objects=None
+                        if reader.db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
+                            objects={name:allocated for name,allocated in reader.db.execute(
+                                "SELECT name,SUM(pgsize) FROM dbstat GROUP BY name ORDER BY name")}
+                            self.assertLessEqual(sum(objects.values()),receipt["database_bytes"])
+                    pairs.append(dict(version=version,bytes=receipt["database_bytes"],
+                        page_size=page_size,page_count=page_count,object_bytes=objects,
+                        foreign_key_seconds=foreign_key_seconds,renewal_sample=renewal_sample,
+                        renewal_seconds=renewal_seconds,open_seconds=open_seconds,
+                        reference_seconds=reference_seconds,reference_digest=reference_digest,
+                        probe_digest=probe_digest,verification=receipt["verification"]))
+                    shutil.rmtree(out)
+                for key in ("reference_digest","probe_digest","verification"):
+                    self.assertEqual(pairs[0][key],pairs[1][key])
+                self.assertEqual(tree(published),before)
+                print("DEPENDENCY_STORAGE_PAIR "+json.dumps(dict(profile=profile,versions=pairs,
+                    caveat="sequential v1 then v2; warm-cache and host effects uncontrolled; post-renewal filesystem sample is not a peak; FK pass timed separately after open, not subtraction of verified open cost"),sort_keys=True),flush=True)
 

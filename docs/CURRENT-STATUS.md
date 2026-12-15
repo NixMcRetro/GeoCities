@@ -17,29 +17,29 @@
 | Cumulative accepted baseline, e7f7c70 | 406 tests, 404 passed, 2 capability skips, 0 errors; 1183.317 s | [49432446525](https://github.com/NixMcRetro/GeoCities/actions/runs/49432446525) |
 | Dedicated attribution, 48b685e | 9 tests, 8 passed, 1 error; 673.097 s | [49435788561](https://github.com/NixMcRetro/GeoCities/actions/runs/49435788561) |
 | Cumulative attribution, 48b685e | 407 tests, 404 passed, 1 error, 2 capability skips; 1381.064 s | [49435788417](https://github.com/NixMcRetro/GeoCities/actions/runs/49435788417) |
-| Corrected near-ceiling fixture, a33c1f8 | In progress at checkpoint; no acceptance claim | [49439402206](https://github.com/NixMcRetro/GeoCities/actions/runs/49439402206) |
-| Corrected cumulative fixture, a33c1f8 | In progress at checkpoint; no acceptance claim | [49439402198](https://github.com/NixMcRetro/GeoCities/actions/runs/49439402198) |
+| Corrected near-ceiling fixture, a33c1f8 | 9/9 passed, 1009.097 s | [49439402206](https://github.com/NixMcRetro/GeoCities/actions/runs/49439402206) |
+| Corrected cumulative fixture, a33c1f8 | 407 tests, 405 passed, 2 capability skips, 0 errors; 1136.153 s | [49439402198](https://github.com/NixMcRetro/GeoCities/actions/runs/49439402198) |
 
 Exact tested commits: [e7f7c700](https://github.com/NixMcRetro/GeoCities/commit/e7f7c7003f20b8db11d1e7fbda59d5ab6427ca9c), [48b685e](https://github.com/NixMcRetro/GeoCities/commit/48b685e444738cda42173793033ead79a9a198f3), [a33c1f8](https://github.com/NixMcRetro/GeoCities/commit/a33c1f8d9aad2aec388cc870e0458bcaa43f699a). Recheck current main and actual run logs on restart. The sole new error was a correctly enforced retained single-archive missing-reference report guard; prior four fixtures passed. The corrected fixture keeps the intended count while replacing excess missing references with stable references. The two existing skips concern unavailable C compiler/liblzma development headers and unavailable/not-permitted fs-verity.
 
 ## Synthetic Capacity and Storage
 
-| Profile | Verified text sources | Verified references | Dedicated attribution DB bytes |
+| Profile | Verified text sources | Verified references | Corrected dedicated scale DB bytes |
 | --- | ---: | ---: | ---: |
-| Moderate | 528 | 1,696 | 1,724,416 |
-| Larger | 4,160 | 29,824 | 30,003,200 |
+| Moderate | 528 | 1,696 | 1,732,608 |
+| Larger | 4,160 | 29,824 | 30,019,584 |
 | Expanded | 10,240 | 112,640 | 115,396,608 |
-| Dense | 13,312 | 204,032 | 210,464,768 |
-| Corrected near-ceiling | 13,824 target | 223,488 target | Pending |
+| Dense | 13,312 | 204,032 | 210,489,344 |
+| Corrected near-ceiling | 13,824 | 223,488 | 230,633,472 |
 
 Dense canonical events 85,900,483 B (64.00% of 128 MiB), largest event 458 B; DB ~200.71 MiB (78.40% of 256 MiB). Actual 1,558,528 postings, 80 distinct keys, 2,982 B distinct host/path vs 54,507,264 B repeated host/path, 14,052,511 B repeated source identity column. Complete dbstat allocation: refs 105,332,736 B, probes 78,778,368 B, unique refs index 18,149,376 B, other objects 8,204,288 B; no unattributed or freelist pages. Full-run allocation differed by 24,576 B. Dedicated dense sampled filesystem delta 988,708,864 B / 72,533 inodes; not a hard peak or quota. Synthetic target reuse is not representative native distribution.
 
-Corrected near-ceiling target: 13,824 / 14,000 sources, 223,488 / 225,000 references, 94,464 initially missing including recoverable (single-archive report ceiling 100,000), 92,160 finally missing, 1,714,176 expected postings. Existing count and byte ceilings unchanged. Dedicated scale timeout remains 20 minutes; actual admission/runtime pending.
+Corrected near-ceiling verified: 13,824 / 14,000 sources, 223,488 / 225,000 references, 92,160 final missing, 1,714,176 postings / 80 distinct keys, 94,911,005 canonical input B and 230,633,472 DB B (219.95 MiB, 85.92% of 256 MiB). Fixture retained missing including recoverable 94,464 (single-archive report ceiling 100,000). Both runs exactly match logical counts, main DB pages and every dbstat object allocation; zero freelist/unattributed pages. Dedicated/full clean 110.964769/111.048522 s; incremental 142.812108/143.208432 s; filesystem sampled total 1,039,708,160/1,037,672,448 B, 74,581/74,418 inodes, not hard peak/quota. Existing count and byte ceilings unchanged. Dedicated scale timeout remains 20 minutes.
 
 ## Next Engineering Gates
 
-1. Reconcile both active corrected runs from actual logs and exact checkout; keep existing fixtures, report every failure, do not bypass readiness checks. Preserve active CI instead of superseding it with a push that cancels the running workflow.
-2. Compare the separate opt-in physical storage v2 candidate with v1: [detached draft dc98b0b](https://github.com/NixMcRetro/GeoCities/commit/dc98b0b5d5ec6f052137a9cb642d02b265ab9d82). Default v1 remains unchanged; canonical event protocol 1, original identities and JSON preserved. Draft includes joined reference parity, tamper refusal, mixed-version recovery and a 29,824-reference paired renewal experiment. Not executed or activated. Rebase independently, validate targeted and cumulative CI before any default change.
+1. Both corrected runs accepted from actual logs and exact checkout. Preserve all five scale profiles and existing cumulative tests; report every failure and do not bypass readiness checks. Preserve active CI instead of superseding it with a push that cancels the running workflow.
+2. Activate the opt-in physical storage v2 candidate for validation from [detached draft cf4b9bb](https://github.com/NixMcRetro/GeoCities/commit/cf4b9bb40e7f595f64889591db139b0ad874e467). Default v1 remains unchanged; canonical event protocol 1, original identities and JSON preserved. Includes joined reference parity, tamper refusal, mixed-version recovery and a 29,824-reference paired renewal experiment with dbstat, timing and foreign-key diagnostics. New validation pending; no default change or measured saving claim.
 3. Evaluate measured source interning and selective probe normalisation separately; isolated SQLite experiments are not whole-store or native savings. Require versioned schema, independent reparse, bounded scratch, exact digests and recovery.
 4. Expand synthetic capacity only from measured evidence and explicit scope; native readiness, archive provenance, true historical fidelity, physical durability, containment and deployment remain gated.
 

@@ -1171,6 +1171,76 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(result["resolution_counts"],
                              json.loads((root / "manifest.json").read_text())["resolution_counts"])
 
+            # Explicit v2 renewal uses the same canonical event protocol and
+            # independently reparses the original payloads. v1 stays default.
+            from geocities_rebuild.catalogue_queries import DependencyQueries, renew_dependency_store
+            v2 = base / "interned"
+            v2_receipt = renew_dependency_store(root,cat1,inv,v2,**args,
+                expected_inventory_sha256=receipt["inventory_sha256"],storage_version=2)
+            self.assertEqual(v2_receipt["protocol"],1)
+            self.assertEqual(v2_receipt["storage_version"],2)
+            self.assertEqual(v2_receipt["verification"],result)
+            def open_dep(directory, digest):
+                return DependencyQueries(directory, **args, expected_database_sha256=digest)
+            with open_dep(dep,opts["dependency_sha256"]) as old, open_dep(v2,v2_receipt["database_sha256"]) as new:
+                self.assertEqual((old.storage_version,new.storage_version),(1,2))
+                self.assertEqual(list(old.reference_rows()),list(new.reference_rows()))
+                self.assertEqual(list(old.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")),
+                                 list(new.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")))
+                self.assertEqual(old.impact_key_page("example.com",b"/site/logo.gif"),
+                                 new.impact_key_page("example.com",b"/site/logo.gif"))
+                self.assertEqual(old.unclassified_page(),new.unclassified_page())
+                self.assertEqual(old.skipped_source_page(),new.skipped_source_page())
+            self.assertEqual(verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"]),result)
+            for name, sql, error in (
+                ("wrong-mapping","UPDATE refs SET source=(SELECT id FROM sources WHERE references_count=0 LIMIT 1) WHERE id=1","reference observation"),
+                ("orphan","UPDATE refs SET source=999999 WHERE id=1","foreign key mismatch"),
+                ("wrong-header","PRAGMA user_version=1","header mismatch"),
+                ("wrong-schema","CREATE INDEX extra_source_index ON sources(kind)","schema mismatch"),
+            ):
+                forged = base / name
+                shutil.copytree(v2,forged)
+                database = forged / "dependencies.sqlite3"
+                database.chmod(0o600)
+                with closing(sqlite3.connect(database)) as conn, conn:
+                    conn.execute(sql)
+                marker = forged / "complete.json"
+                record = json.loads(marker.read_text())
+                record.update(database_sha256=file_digest(database),database_bytes=database.stat().st_size)
+                marker.write_text(packed(record)+"\n")
+                with self.assertRaisesRegex(ValueError,error):
+                    verify(forged,expected_dependency_sha256=record["database_sha256"])
+            for version in (0,1,3,True,2.0,"2",None):
+                with self.subTest(storage_version=version):
+                    marker=v2/"complete.json"
+                    original=marker.read_bytes()
+                    try:
+                        record=json.loads(original)
+                        record["storage_version"]=version
+                        marker.write_text(packed(record)+"\n")
+                        with self.assertRaisesRegex(ValueError,"storage version"):
+                            verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"])
+                    finally:
+                        marker.write_bytes(original)
+            marker=v2/"complete.json"
+            original=marker.read_bytes()
+            try:
+                record=json.loads(original)
+                del record["storage_version"]
+                marker.write_text(packed(record)+"\n")
+                with self.assertRaisesRegex(ValueError,"header mismatch"):
+                    verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"])
+            finally:
+                marker.write_bytes(original)
+            for i, version in enumerate((0,3,True,2.0,"2",None)):
+                invalid=base/("invalid-storage-"+str(i))
+                with self.assertRaisesRegex(ValueError,"storage version"):
+                    renew_dependency_store(root,cat1,inv,invalid,**args,
+                        expected_inventory_sha256=receipt["inventory_sha256"],storage_version=version)
+                self.assertFalse(invalid.exists())
+            self.assertEqual(file_digest(v2/"dependencies.sqlite3"),v2_receipt["database_sha256"])
+            self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
+
             # An internally re-sealed dependency DB can lie about individual
             # observations even with correct totals and catalogue binding.
             def alter(name, change, error, *, repin_counts=False):
@@ -1729,6 +1799,16 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(verify_publication_stage(dest,**args),receipt)
 
     def test_two_generation_dependency_bound_publication(self):
+        self._two_generation_dependency_bound_publication(1,1)
+
+    def test_mixed_storage_two_generation_dependency_bound_publication(self):
+        # Existing v1 inputs -> v2 publication -> v1 publication, and
+        # v2 inputs -> v2 publication. Never rewrite a retained store.
+        for versions in ((2,1),(2,2)):
+            with self.subTest(versions=versions):
+                self._two_generation_dependency_bound_publication(*versions)
+
+    def _two_generation_dependency_bound_publication(self, first_version, second_version):
         import shutil
         import tarfile
         from io import BytesIO
@@ -1792,7 +1872,7 @@ class CatalogueQueriesTest(unittest.TestCase):
             old_pins=dict(old_binding,expected_inventory_sha256=inv["inventory_sha256"],
                           expected_dependency_sha256=opts["dependency_sha256"])
 
-            def generation(rec,cat,deps,inventory,pins,archive,label):
+            def generation(rec,cat,deps,inventory,pins,archive,label,storage_version):
                 stage=base/(label+"-stage")
                 stage.mkdir()
                 packet=base/(label+"-packet")
@@ -1811,7 +1891,9 @@ class CatalogueQueriesTest(unittest.TestCase):
                     stage/"inventory",**renewed_binding)
                 renewed_binding["expected_inventory_sha256"]=seal["inventory_sha256"]
                 renewal=renew_dependency_store(stage/"reconstruction",stage/"catalogue",
-                    stage/"inventory",stage/"dependencies",**renewed_binding)
+                    stage/"inventory",stage/"dependencies",storage_version=storage_version,**renewed_binding)
+                self.assertEqual(renewal.get("storage_version",1),storage_version)
+                self.assertEqual(renewal["protocol"],1)
                 renewed_binding["expected_dependency_sha256"]=renewal["database_sha256"]
                 publication_pins=dict(renewed_binding,expected_summary_sha256=result["summary_sha256"])
                 # Dependency-bearing stages cannot be accepted as legacy
@@ -1843,14 +1925,20 @@ class CatalogueQueriesTest(unittest.TestCase):
                 self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=False))
                 self.assertEqual(publish_sealed_stage(stage,dest,**args),dict(receipt,recovered=True))
                 self.assertEqual(verify_publication_stage(dest,**args),receipt)
+                from geocities_rebuild.catalogue_queries import DependencyQueries
+                with DependencyQueries(dest/"dependencies",
+                        expected_manifest_sha256=renewed_binding["expected_manifest_sha256"],
+                        expected_catalogue_sha256=renewed_binding["expected_catalogue_sha256"],
+                        expected_database_sha256=renewal["database_sha256"]) as reader:
+                    self.assertEqual(reader.storage_version,storage_version)
                 return dest,renewed_binding,result
 
             first,first_pins,first_result=generation(old,cat1,dep,initial_inventory,old_pins,
-                base/"sources"/"b.tar.gz","first")
+                base/"sources"/"b.tar.gz","first",first_version)
             first_before=tree(first)
             first_rows=json.loads((first/"reconstruction"/"manifest.json").read_text())["records"]
             second,second_pins,second_result=generation(first/"reconstruction",first/"catalogue",
-                first/"dependencies",first/"inventory",first_pins,third,"second")
+                first/"dependencies",first/"inventory",first_pins,third,"second",second_version)
             reconstructed=second/"reconstruction"
             self.assertEqual(tree(reconstructed/"site"),expected_site)
             self.assertEqual(tree(reconstructed/"payloads"),expected_payloads)
