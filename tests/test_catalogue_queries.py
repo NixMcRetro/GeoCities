@@ -1236,6 +1236,20 @@ class CatalogueQueriesTest(unittest.TestCase):
                 self.assertEqual(old.unclassified_page(),new.unclassified_page())
                 self.assertEqual(old.skipped_source_page(),new.skipped_source_page())
             self.assertEqual(verify(v2,expected_dependency_sha256=v2_receipt["database_sha256"]),result)
+            # Refuse insufficient adaptive scratch before creating a store;
+            # the renewal wrapper must also remove its temporary directory.
+            from types import SimpleNamespace
+            refused = base / "adaptive-insufficient-scratch"
+            before = set(base.iterdir())
+            with patch.object(shutil, "disk_usage", return_value=SimpleNamespace(
+                    free=2*cq.MAX_DEPENDENCY_DATABASE-1)):
+                with self.assertRaisesRegex(CandidateLimit,"Insufficient adaptive dependency scratch"):
+                    renew_dependency_store(root,cat1,inv,refused,**args,
+                        expected_inventory_sha256=receipt["inventory_sha256"],storage_version=3)
+            self.assertFalse(refused.exists())
+            self.assertEqual(set(base.iterdir()),before)
+            self.assertEqual(file_digest(dep/"dependencies.sqlite3"),opts["dependency_sha256"])
+            self.assertEqual(file_digest(v2/"dependencies.sqlite3"),v2_receipt["database_sha256"])
             v3 = base / "adaptive"
             v3_receipt = renew_dependency_store(root,cat1,inv,v3,**args,
                 expected_inventory_sha256=receipt["inventory_sha256"],storage_version=3)
@@ -1243,6 +1257,9 @@ class CatalogueQueriesTest(unittest.TestCase):
             self.assertEqual(v3_receipt["storage_version"],3)
             self.assertEqual(v3_receipt["verification"],result)
             with open_dep(dep,opts["dependency_sha256"]) as old, open_dep(v3,v3_receipt["database_sha256"]) as new:
+                # Ensure altered-key cases below cannot silently mutate zero rows.
+                for table in ("direct_probes","probe_keys","shared_probes"):
+                    self.assertGreater(new.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0],0)
                 self.assertEqual(list(old.reference_rows()),list(new.reference_rows()))
                 self.assertEqual(list(old.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")),
                                  list(new.db.execute("SELECT * FROM probes ORDER BY mode,host,path,ref_id")))
@@ -1260,6 +1277,7 @@ class CatalogueQueriesTest(unittest.TestCase):
                 ("adaptive-orphan","INSERT INTO shared_probes VALUES(999999,1)","foreign key"),
                 ("adaptive-wrong-source","UPDATE refs SET source=(SELECT id FROM sources WHERE references_count=0 LIMIT 1) WHERE id=1","reference observation"),
                 ("adaptive-altered-key","UPDATE direct_probes SET path=X'2F666F72676564' WHERE (mode,host,path,ref_id)=(SELECT mode,host,path,ref_id FROM direct_probes LIMIT 1)","reference probe"),
+                ("adaptive-altered-shared-key","UPDATE probe_keys SET path=X'2F666F726765642D736861726564' WHERE id=(SELECT MIN(id) FROM probe_keys)","reference probe"),
                 ("adaptive-overfull-direct","INSERT INTO direct_probes VALUES(0,'invented.example',X'2F',1),(0,'invented.example',X'2F',2),(0,'invented.example',X'2F',3)","partition"),
                 ("adaptive-wrong-header","PRAGMA user_version=2","header mismatch"),
             ):
