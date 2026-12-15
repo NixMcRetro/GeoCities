@@ -704,101 +704,168 @@ class CatalogueScaleTest(unittest.TestCase):
                 process_lifetime_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             print("INCREMENTAL_PUBLICATION_SCALE "+json.dumps(dict(report,source_spool="disk-backed"),sort_keys=True),flush=True)
             if compare_storage:
-                # Separate paired renewal diagnostic, outside baseline timing.
-                # All compared versions renew from the very same pinned corpus.
-                from hashlib import sha256
-                from geocities_rebuild.catalogue import packed
-                binding=dict(expected_manifest_sha256=file_digest(rec/"manifest.json"),
-                             expected_catalogue_sha256=file_digest(published/"catalogue"/"catalogue.sqlite3"),
-                             expected_inventory_sha256=file_digest(published/"inventory"/"inventory.json"))
-                # Inventory seal pin is its actual file digest; no receipt-derived trust.
-                before=tree(published)
-                pairs=[]
-                pair_baseline=_filesystem_free(base)
-                for version in ((1,2,3) if adaptive_storage else (1,2)):
-                    out=base/("paired-dependencies-"+str(version))
-                    # Observe filesystem-wide free space while renewal runs.
-                    # Keep only running minima and a sample count; this is
-                    # not a hard peak, a quota, or process-exclusive usage.
-                    from threading import Event, Thread
-                    stop=Event()
-                    start_sample=_filesystem_free(base)
-                    samples=[start_sample]
-                    sample_count=[1]
-                    sample_errors=[]
-                    def observe():
-                        while not stop.wait(0.25):
-                            try:
-                                samples[0]=_filesystem_minimum((samples[0],_filesystem_free(base)))
-                                sample_count[0]+=1
-                            except OSError as exc:
-                                sample_errors.append(str(exc))
-                                return
-                    sampler=Thread(target=observe)
-                    start=perf_counter()
-                    sampler.start()
-                    try:
-                        receipt=renew_dependency_store(rec,published/"catalogue",published/"inventory",
-                            out,storage_version=version,**binding)
-                    finally:
-                        stop.set()
-                        sampler.join()
-                    final_sample=_filesystem_free(base)
-                    minimum=_filesystem_minimum((samples[0],final_sample))
-                    self.assertFalse(sample_errors)
-                    renewal_sample=_filesystem_consumption(pair_baseline,final_sample)
-                    renewal_sampled_max=_filesystem_consumption(start_sample,minimum)
-                    renewal_seconds=perf_counter()-start
-                    start=perf_counter()
-                    with cq.DependencyQueries(out,
-                            expected_manifest_sha256=binding["expected_manifest_sha256"],
-                            expected_catalogue_sha256=binding["expected_catalogue_sha256"],
-                            expected_database_sha256=receipt["database_sha256"]) as reader:
-                        open_seconds=perf_counter()-start
-                        start=perf_counter()
-                        def digest(rows):
-                            h=sha256()
-                            for row in rows:
-                                data=packed(list(row)).encode("ascii")
-                                h.update(len(data).to_bytes(8,"big"));h.update(data)
-                            return h.hexdigest()
-                        reference_digest=digest(reader.reference_rows())
-                        reference_seconds=perf_counter()-start
-                        start=perf_counter()
-                        probe_digest=digest((mode,host,path.hex(),ref_id) for mode,host,path,ref_id
-                            in reader.db.execute("SELECT mode,host,path,ref_id FROM probes ORDER BY mode,host,path,ref_id"))
-                        probe_seconds=perf_counter()-start
-                        partition=None
-                        if version==3:
-                            partition={table:reader.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-                                       for table in ("direct_probes","probe_keys","shared_probes")}
-                            self.assertEqual(partition["direct_probes"]+partition["shared_probes"],reader.probe_count())
-                        self.assertEqual(reader.storage_version,version)
-                        start=perf_counter()
-                        self.assertIsNone(reader.db.execute("PRAGMA foreign_key_check").fetchone())
-                        foreign_key_seconds=perf_counter()-start
-                        page_size=reader.db.execute("PRAGMA page_size").fetchone()[0]
-                        page_count=reader.db.execute("PRAGMA page_count").fetchone()[0]
-                        self.assertEqual(page_size*page_count,receipt["database_bytes"])
-                        objects=None
-                        if reader.db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
-                            objects={name:allocated for name,allocated in reader.db.execute(
-                                "SELECT name,SUM(pgsize) FROM dbstat GROUP BY name ORDER BY name")}
-                            self.assertLessEqual(sum(objects.values()),receipt["database_bytes"])
-                    pairs.append(dict(version=version,bytes=receipt["database_bytes"],
-                        page_size=page_size,page_count=page_count,object_bytes=objects,
-                        foreign_key_seconds=foreign_key_seconds,renewal_sample=renewal_sample,
-                        renewal_sampled_max=renewal_sampled_max,renewal_sample_count=sample_count[0]+1,
-                        renewal_available_start=start_sample,renewal_available_minimum=minimum,
-                        renewal_seconds=renewal_seconds,open_seconds=open_seconds,
-                        reference_seconds=reference_seconds,reference_digest=reference_digest,
-                        probe_seconds=probe_seconds,probe_partition=partition,
-                        probe_digest=probe_digest,verification=receipt["verification"]))
-                    shutil.rmtree(out)
-                for key in ("reference_digest","probe_digest","verification"):
-                    for compared in pairs[1:]:
-                        self.assertEqual(pairs[0][key],compared[key])
-                self.assertEqual(tree(published),before)
-                print("DEPENDENCY_STORAGE_PAIR "+json.dumps(dict(profile=profile,versions=pairs,
-                    caveat="sequential ascending versions; warm-cache and host effects uncontrolled; 250 ms filesystem-wide samples plus start/end are not a hard peak or quota; FK pass timed separately after open, not subtraction of verified open cost"),sort_keys=True),flush=True)
+                self._compare_dependency_storage(base,published,profile,adaptive_storage)
 
+    def test_dependency_storage_distributions(self):
+        """Bounded, matched-length missing-target workload; not native distribution."""
+        import tarfile
+        from io import BytesIO
+        from geocities_rebuild.international_pilot import build
+        from geocities_rebuild.catalogue_queries import seal_presentation_inventory
+        pages, per_page, shared_keys = 256, 8, 16
+        references=pages*per_page
+        for distribution in ("sparse","mixed","dense"):
+            with self.subTest(distribution=distribution), tempfile.TemporaryDirectory() as tmp:
+                base=Path(tmp)
+                archive=base/"source.tar.gz"
+                # Fixed-width ASCII targets and equal HTML reference counts;
+                # only key reuse changes. All targets intentionally absent.
+                with tarfile.open(archive,"w:gz") as tar:
+                    for page in range(pages):
+                        targets=[]
+                        for index in range(per_page):
+                            ordinal=page*per_page+index
+                            if distribution=="sparse" or (distribution=="mixed" and ordinal%2==0):
+                                key=shared_keys+ordinal
+                            else:
+                                key=(ordinal//2 if distribution=="mixed" else ordinal)%shared_keys
+                            targets.append(f'<img src="target-{key:06d}.gif">')
+                        data=(f'<html><p>page {page:06d}</p>'+"".join(targets)+"</html>").encode("ascii")
+                        info=tarfile.TarInfo(f"example.com/site/page-{page:06d}.html")
+                        info.size=len(data)
+                        tar.addfile(info,BytesIO(data))
+                archive_pin=file_digest(archive)
+                stage=base/"pinned";stage.mkdir()
+                rec=stage/"reconstruction"
+                build(archive,rec,archive_pin)
+                cat=build_catalogue(rec,stage/"catalogue")
+                seal_presentation_inventory(rec,stage/"catalogue",stage/"inventory",
+                    expected_manifest_sha256=file_digest(rec/"manifest.json"),
+                    expected_catalogue_sha256=cat["database_sha256"])
+                pairs=self._compare_dependency_storage(base,stage,"distribution-"+distribution,True)
+                # Each ordinary ASCII asset URL generates eight distinct
+                # exact/folded resolver keys. No fragments or captured targets.
+                direct_refs=references if distribution=="sparse" else references//2 if distribution=="mixed" else 0
+                repeated_keys=0 if distribution=="sparse" else shared_keys
+                expected_partition=dict(direct_probes=8*direct_refs,probe_keys=8*repeated_keys,
+                                        shared_probes=8*(references-direct_refs))
+                for pair in pairs:
+                    verified=pair["verification"]
+                    self.assertEqual(verified["sources"],pages)
+                    self.assertEqual(verified["references"],references)
+                    self.assertEqual(verified["missing"],references)
+                    self.assertEqual(verified["probes"],8*references)
+                self.assertEqual(pairs[2]["probe_partition"],expected_partition)
+                self.assertEqual(file_digest(archive),archive_pin)
+
+    def _compare_dependency_storage(self,base,published,profile,adaptive_storage):
+        """Renew from the same independently pinned corpus; compare logical parity."""
+        import shutil
+        from geocities_rebuild import catalogue_queries as cq
+        from geocities_rebuild.catalogue_queries import renew_dependency_store
+        rec=published/"reconstruction"
+        def tree(root):
+            return {p.relative_to(root).as_posix():file_digest(p)
+                    for p in root.rglob("*") if p.is_file()}
+        # All compared versions renew from the very same pinned corpus.
+        from hashlib import sha256
+        from geocities_rebuild.catalogue import packed
+        binding=dict(expected_manifest_sha256=file_digest(rec/"manifest.json"),
+                     expected_catalogue_sha256=file_digest(published/"catalogue"/"catalogue.sqlite3"),
+                     expected_inventory_sha256=file_digest(published/"inventory"/"inventory.json"))
+        # Inventory seal pin is its actual file digest; no receipt-derived trust.
+        before=tree(published)
+        pairs=[]
+        pair_baseline=_filesystem_free(base)
+        for version in ((1,2,3) if adaptive_storage else (1,2)):
+            out=base/("paired-dependencies-"+str(version))
+            # Observe filesystem-wide free space while renewal runs.
+            # Keep only running minima and a sample count; this is
+            # not a hard peak, a quota, or process-exclusive usage.
+            from threading import Event, Thread
+            stop=Event()
+            start_sample=_filesystem_free(base)
+            samples=[start_sample]
+            sample_count=[1]
+            sample_errors=[]
+            def observe():
+                while not stop.wait(0.25):
+                    try:
+                        samples[0]=_filesystem_minimum((samples[0],_filesystem_free(base)))
+                        sample_count[0]+=1
+                    except OSError as exc:
+                        sample_errors.append(str(exc))
+                        return
+            sampler=Thread(target=observe)
+            start=perf_counter()
+            sampler.start()
+            try:
+                receipt=renew_dependency_store(rec,published/"catalogue",published/"inventory",
+                    out,storage_version=version,**binding)
+            finally:
+                stop.set()
+                sampler.join()
+            final_sample=_filesystem_free(base)
+            minimum=_filesystem_minimum((samples[0],final_sample))
+            self.assertFalse(sample_errors)
+            renewal_sample=_filesystem_consumption(pair_baseline,final_sample)
+            renewal_sampled_max=_filesystem_consumption(start_sample,minimum)
+            renewal_seconds=perf_counter()-start
+            start=perf_counter()
+            with cq.DependencyQueries(out,
+                    expected_manifest_sha256=binding["expected_manifest_sha256"],
+                    expected_catalogue_sha256=binding["expected_catalogue_sha256"],
+                    expected_database_sha256=receipt["database_sha256"]) as reader:
+                open_seconds=perf_counter()-start
+                start=perf_counter()
+                def digest(rows):
+                    h=sha256()
+                    for row in rows:
+                        data=packed(list(row)).encode("ascii")
+                        h.update(len(data).to_bytes(8,"big"));h.update(data)
+                    return h.hexdigest()
+                reference_digest=digest(reader.reference_rows())
+                reference_seconds=perf_counter()-start
+                start=perf_counter()
+                probe_digest=digest((mode,host,path.hex(),ref_id) for mode,host,path,ref_id
+                    in reader.db.execute("SELECT mode,host,path,ref_id FROM probes ORDER BY mode,host,path,ref_id"))
+                probe_seconds=perf_counter()-start
+                partition=None
+                if version==3:
+                    partition={table:reader.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                               for table in ("direct_probes","probe_keys","shared_probes")}
+                    self.assertEqual(partition["direct_probes"]+partition["shared_probes"],reader.probe_count())
+                self.assertEqual(reader.storage_version,version)
+                start=perf_counter()
+                self.assertIsNone(reader.db.execute("PRAGMA foreign_key_check").fetchone())
+                foreign_key_seconds=perf_counter()-start
+                page_size=reader.db.execute("PRAGMA page_size").fetchone()[0]
+                page_count=reader.db.execute("PRAGMA page_count").fetchone()[0]
+                self.assertEqual(page_size*page_count,receipt["database_bytes"])
+                objects=None
+                if reader.db.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
+                    objects={name:allocated for name,allocated in reader.db.execute(
+                        "SELECT name,SUM(pgsize) FROM dbstat GROUP BY name ORDER BY name")}
+                    self.assertLessEqual(sum(objects.values()),receipt["database_bytes"])
+            database=out/"dependencies.sqlite3"
+            self.assertEqual(file_digest(database),receipt["database_sha256"])
+            self.assertEqual(database.stat().st_size,receipt["database_bytes"])
+            allocated_bytes=database.stat().st_blocks*512
+            pairs.append(dict(version=version,bytes=receipt["database_bytes"],
+                allocated_file_bytes=allocated_bytes,
+                page_size=page_size,page_count=page_count,object_bytes=objects,
+                foreign_key_seconds=foreign_key_seconds,renewal_sample=renewal_sample,
+                renewal_sampled_max=renewal_sampled_max,renewal_sample_count=sample_count[0]+1,
+                renewal_available_start=start_sample,renewal_available_minimum=minimum,
+                renewal_seconds=renewal_seconds,open_seconds=open_seconds,
+                reference_seconds=reference_seconds,reference_digest=reference_digest,
+                probe_seconds=probe_seconds,probe_partition=partition,
+                probe_digest=probe_digest,verification=receipt["verification"]))
+            shutil.rmtree(out)
+        for key in ("reference_digest","probe_digest","verification"):
+            for compared in pairs[1:]:
+                self.assertEqual(pairs[0][key],compared[key])
+        self.assertEqual(tree(published),before)
+        print("DEPENDENCY_STORAGE_PAIR "+json.dumps(dict(profile=profile,versions=pairs,
+            caveat="sequential ascending versions; warm-cache and host effects uncontrolled; 250 ms filesystem-wide samples plus start/end are not a hard peak or quota; FK pass timed separately after open, not subtraction of verified open cost"),sort_keys=True),flush=True)
+        return pairs
