@@ -908,8 +908,18 @@ def terminal_unavailable(url, encoding):
 
 def observed_resolution(catalogue, reference):
     """Recompute indexed outcomes or prove a terminal unavailable outcome."""
+    probes = reference_probes(reference["target"], reference["charset"])
+    return _observed_resolution_with_probes(catalogue, reference, probes)
+
+
+def _observed_resolution_with_probes(catalogue, reference, probes):
+    """Use the probe classification computed in this independent pass.
+
+    Private helper: no externally supplied classification or cross-pass cache.
+    The reparse caller still checks every individual posting in the sealed DB.
+    """
     url, charset = reference["target"], reference["charset"]
-    if reference_probes(url,charset) is None:
+    if probes is None:
         terminal = terminal_unavailable(url,charset)
         if terminal is None:
             raise ValueError("Unclassified reference requires review")
@@ -1795,8 +1805,8 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                         raise ValueError("Unclassified reference requires review") from exc
                     probes = reference_probes(url, encoding)
                     status = "indexed" if probes is not None else "unclassified"
-                    outcome = observed_resolution(catalogue, dict(target=url, charset=encoding,
-                                                                  source_identity=identity))
+                    outcome = _observed_resolution_with_probes(catalogue,
+                        dict(target=url, charset=encoding, source_identity=identity), probes)
                 event = dict(event="reference", source_identity=identity, ordinal=ordinal,
                              ref=ref, target=url, role=role, charset=encoding, **outcome)
                 actual = next(ref_rows, None)

@@ -1149,7 +1149,13 @@ class CatalogueQueriesTest(unittest.TestCase):
             def verify(dependencies=dep, inventory=inv, **override):
                 return verify_retained_reparse(root, cat1, dependencies, inventory,
                                                **dict(verification, **override))
-            result = verify()
+            # Each non-fragment URL gets one freshly computed conservative
+            # probe classification in this independent pass; posting checks
+            # and the false-observation/false-probe cases below still run.
+            from geocities_rebuild import catalogue_queries as cq
+            with patch.object(cq,"reference_probes",wraps=cq.reference_probes) as probes:
+                result = verify()
+            self.assertEqual(probes.call_count, 6)
             self.assertEqual(result["sources"], 4)
             self.assertEqual(result["references"], 7)
             self.assertEqual(result["missing"], 1)
