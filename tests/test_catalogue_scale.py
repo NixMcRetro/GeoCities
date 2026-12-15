@@ -390,7 +390,7 @@ class CatalogueScaleTest(unittest.TestCase):
             self.assertLessEqual(expected_refs,limits["dependency_references"])
             self.assertLessEqual(pages+new_pages,limits["dependency_sources"])
             self.assertLessEqual(pages+new_pages+9+2,limits["presentation_files"])
-            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10)
+            self._incremental_publication_profile(pages,new_pages,repeats,"near-ceiling",missing_repeats=10,compare_storage=True)
         self.assertEqual(cq.synthetic_capacity_limits()["profile"],"synthetic-default")
 
     def _incremental_publication_profile(self,pages,new_pages,repeats,profile,*,missing_repeats=None,compare_storage=False):

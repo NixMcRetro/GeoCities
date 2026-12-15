@@ -24,9 +24,12 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:26.04
-    # Expanded fixture completed in the prior 10-minute run, but the
-    # following retained benchmark was cancelled at the job deadline.
-    timeout-minutes: 20
+    # Run 49448547597 reached the near-ceiling fixture after ~15.5 min
+    # and was cancelled at 20 min. Full run 49448547652 took ~10 min
+    # for that fixture alone; its additional v1/v2 pair is now enabled.
+    # Allow 45 min for the complete dedicated suite, including host variance.
+    # All assertions, discovery, resource guards and full CI are unchanged.
+    timeout-minutes: 45
     steps:
       - name: Install minimal standard-library runtime
         run: |
