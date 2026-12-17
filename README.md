@@ -91,8 +91,14 @@ legacy scripts against originals.
 
 ## Preservation and Licensing
 
-AGPL-3.0-or-later; see [LICENSE](LICENSE) and [agpl3.txt](agpl3.txt). Preserve
-original contributor attribution. Archive content may have different rights
-and is not part of this repository.
+The reconstruction software is licensed under [AGPL-3.0-or-later](agpl3.txt).
+Preserve the [original copyright notice](LICENSE) and contributor credits.
+
+If you modify the software and people interact with your version over a
+network, [section 13 of the AGPL](agpl3.txt#L540) requires you to prominently
+offer those users the corresponding source for that version at no charge.
+
+The archive collections are held separately. Each archived website retains
+its own copyright and permissions.
 
 **The old web deserves a second life. 💾**
