@@ -47,7 +47,27 @@ jobs:
       - name: Install runtime and checkout prerequisites
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 git ca-certificates tar unzip libarchive13t64=3.8.5-1ubuntu2.3 libseccomp2=2.6.0-2ubuntu5 liblzma5=5.8.3-1ubuntu0.1
+          # Keep the reviewed upstream versions and security floors, but permit
+          # newer Ubuntu revisions as superseded revisions leave the live mirrors.
+          # libarchive floor: USN-9761-1; liblzma floor: USN-8945-1.
+          reviewed_candidate() {
+            candidate="$(LC_ALL=C apt-cache policy "$1" | awk '/Candidate:/ {print $2; exit}')"
+            case "$candidate" in
+              "$2"-*) ;;
+              *) echo "Unexpected or unavailable candidate for $1: $candidate (expected upstream $2)" >&2; return 1 ;;
+            esac
+            if ! dpkg --compare-versions "$candidate" ge "$3"; then
+              echo "Candidate for $1 ($candidate) is below reviewed floor $3" >&2
+              return 1
+            fi
+            printf '%s=%s\n' "$1" "$candidate"
+          }
+          archive="$(reviewed_candidate libarchive13t64 3.8.5 3.8.5-1ubuntu2.4)"
+          seccomp="$(reviewed_candidate libseccomp2 2.6.0 2.6.0-2ubuntu5)"
+          lzma="$(reviewed_candidate liblzma5 5.8.3 5.8.3-1ubuntu0.1)"
+          printf 'Selected runtime: %s\n' "$archive" "$seccomp" "$lzma"
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            python3 git ca-certificates tar unzip "$archive" "$seccomp" "$lzma"
       - uses: actions/checkout@v7
       - name: Compile Python modules
         run: python3 -m compileall -q geocities_rebuild scripts tests
