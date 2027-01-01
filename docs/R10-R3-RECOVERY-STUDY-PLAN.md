@@ -1,8 +1,9 @@
 # Bounded missing-reference and shared-resource recovery study (R10/R3)
 
-1st January 2027. **Status: research and experimental plan prepared for
-independent review. No implementation, large-scale processing or production
-integration is authorised by this document.**
+1st January 2027. **Status: amended after independent review (CONDITIONAL GO);
+Phase 1 synthetic implementation and regression testing are complete and await
+independent review. Phase 0/2 real-data processing, larger-scale processing and
+production integration remain separately gated and have not started.**
 
 This plan addresses the next substantive GeoCities reconstruction task recorded
 in [CURRENT-STATUS.md](CURRENT-STATUS.md), [ROADMAP.md](ROADMAP.md) and
@@ -157,7 +158,7 @@ classes are always labelled **candidate substitution** and stay reversible.
 
 ## 4. Experimental design
 
-### 4.1 Inputs and preservation controls
+### 4.1 Inputs, ground-truth isolation and preservation controls
 
 - Primary input: the existing completed `Geo24-JCN` workspace on the encrypted
   Samsung-backed store. `verify-workspace` must pass before and after the study;
@@ -173,6 +174,29 @@ classes are always labelled **candidate substitution** and stay reversible.
   mode restricted, never committed. Public outputs are aggregate-only and pass
   an automated disclosure check for target strings, hostnames, paths, payload
   digests, private identities and checksums.
+- **Ground-truth isolation is mandatory.** Frozen labels, withheld occurrences
+  and masked-holdout truth live in a separate private truth store that candidate
+  generation never mounts, opens or receives. Candidate input is produced by an
+  explicit allow-list projection from the filtered occurrence set: any withheld
+  occurrence is removed before URL, host/basename, payload-digest-to-URL,
+  directory, cohort, alias and provenance secondary indexes are built. There are
+  no stale references, reverse maps, tombstone locators, trace/provenance IDs,
+  counts of hidden identities, or summary fields that reveal withheld records.
+  Non-withheld capture evidence and provenance remain intact so independent
+  capture evidence is preserved. Candidate methods execute against only this
+  projected view and produce a frozen output ledger before labels are opened for
+  scoring. Scoring reads candidate outputs plus frozen labels/withheld truth
+  separately; no candidate process receives the truth path.
+- **Freeze candidate methods before real-target adjudication and scoring.**
+  Candidate implementation version, method list, configuration, deterministic
+  ordering/tie rules and overflow policy are hashed and recorded in the private
+  run receipt. Real-target adjudication labels are then produced and frozen with
+  their own digest before candidate evaluation is scored. If a method or rule
+  must change, a new method version/receipt is created and scoring is rerun
+  against the unchanged frozen labels; labels are never silently regenerated to
+  fit a method. Synthetic Phase 1 fixtures similarly keep construction-time
+  truth separate from the candidate view and assert that labels/withheld data
+  are absent from method inputs and aggregate outputs.
 
 ### 4.2 Phase 0 — baseline freeze and sampling frame
 
@@ -291,6 +315,37 @@ conflicting payloads at one URL stay conflicts; numbered `ww#` hosts are not
 invented; archive-generated/error-like payloads are flagged separately; no
 chain of inferred aliases; no recursive transitive mapping.
 
+### 5.1 Candidate caps, overflow and deterministic truncation
+
+The five-candidate-per-method/target limit is a **row-retention cap only**, not
+an evidence limit. Before/during retention, each method/target pair tracks the
+full proposal stream counts (`total_proposals`, distinct identities, distinct
+payload digests, same-URL conflict flag, overflow/truncated flags). Candidate
+proposals are sorted by a deterministic key (URL bytes, payload digest,
+synthetic/real provenance locator) independent of any score. If more than five
+candidate identities exist:
+
+- retain the deterministic first five rows for audit, preserve the full counts
+  and conflict/overflow flags, and explicitly report `overflow=true`,
+  `truncated=true`, total discovered identities/payloads and dropped-row count;
+- classify that method/target pair as `ambiguous-truncated`, never
+  `confirmed-url-capture`, `confirmed-dated-alias` or inferred success;
+- a conflict or overflow remains conflict even if retained rows alone would
+  appear unique; apparent uniqueness is permitted only when total distinct
+  candidate identities is exactly one, total conflicting payloads is zero and no
+  overflow/truncation occurred.
+
+The **global 2,000-row retention limit** is applied deterministically in frozen
+target order, then fixed method order, then candidate sort key. When adding the
+next row would exceed 2,000, no row is written: the trial stops fail-closed with
+`result=TRUNCATED`, records the deterministic cutoff marker
+`(target ordinal, method, candidate sort key)`, counts of evaluated/remaining
+pairs and retained/overflowed rows, and marks all incomplete pairs not evaluated.
+No pair affected by the global cutoff may be classified confirmed or inferred.
+The partial ledger and diagnostic receipt are preserved; reruns with identical
+inputs/limits produce the identical cutoff and ledger. Truncation never rescues
+or promotes ambiguity into recovery.
+
 ## 6. Metrics, ground truth and acceptance criteria
 
 For each method, report counts and denominators for:
@@ -300,7 +355,8 @@ For each method, report counts and denominators for:
   `inferred-payload-substitution`, `inferred-contextual-substitution`,
   `ambiguous` and `unresolved` targets/candidates;
 - temporal states (`dated-compatible`, `dated-conflicting`, `undated-unknown`,
-  `mtime-only-not-capture`);
+  `mtime-only-not-capture`); **confirmed URL availability** and **confirmed
+  temporally compatible recovery** are separate counts;
 - adjudicated ground truth: TP, FP, ambiguous/unresolved truth, unknown; candidate
   precision = `TP / (TP + FP)` with Wilson 95% confidence interval and explicit
   adjudication coverage; false-discovery proportion; negative-control FPR =
@@ -308,13 +364,20 @@ For each method, report counts and denominators for:
   reported confirmed or any temporal claim without independent date evidence);
 - protected payload/format evidence: payload-size buckets, roles, unique payload
   count and bytes; no hash/target disclosure publicly;
-- page-impact measures (simulated from manifest only, no page rewriting):
-  distinct HTML/CSS source occurrences referencing sampled targets, pages with at
-  least one candidate, distribution of candidate coverage per page, pages with
-  25%/50%/100% reference-count coverage (reported separately for confirmed
-  availability vs inferred candidates), ambiguous-only affected pages and
-  conflict-risk pages; unique-resource impact and occurrence/page-weighted impact
-  are reported separately;
+- page-impact measures (simulated from manifest only, no page rewriting): the
+  denominator for each affected page's completeness is **all originally missing
+  reference occurrences on that page**, including unsampled references. Sampled
+  missing-reference coverage is reported separately and sampled-out references
+  are never counted as recovered. Report per-page original missing count,
+  sampled count/fraction, confirmed-URL-availability count and fraction,
+  confirmed-temporally-compatible count and fraction (separately), inferred
+  candidates, ambiguous/unresolved counts and conflict-risk pages. A page is
+  `confirmed-url-complete` or `temporally-compatible-complete` only when every
+  original missing reference on that page has the respective status; partial
+  reference-count coverage is never complete. Unique-resource impact and
+  occurrence/page-weighted impact are reported separately. Reference-count
+  coverage is not visual fidelity, rendering correctness or a claim that the
+  page will look or behave historically correctly;
 - cost and reproducibility: wall time, peak RSS, payload bytes read, private
   sidecar size/record count, deterministic aggregate and private-ledger equality
   on repeated run.
@@ -326,15 +389,22 @@ For each method, report counts and denominators for:
    no extraction, no script execution; public report sanitisation PASS.
 2. **Synthetic/negative controls:** 100% of labelled cases match expected
    tier/temporal/unresolved outcome; zero false confirmed recoveries on negative
-   controls; byte-only matches never confirmed; conflicts/ambiguity retained; two
-   runs byte-identical on aggregate output.
-3. **Pilot validity:** deterministic sample frame and frozen labels; all retained
-   proposed candidates adjudicated or explicitly reported as unadjudicated and
-   excluded from TP/FP; zero policy-tier violations; budgets respected.
+   controls; byte-only matches never confirmed; conflicts/ambiguity retained;
+   candidate overflow/truncation explicit and never classified confirmed/inferred;
+   global row-limit cutoff deterministic and reported; two runs byte-identical on
+   aggregate output and ledger.
+3. **Pilot validity:** deterministic sample frame and frozen labels; candidate
+   view contains no withheld truth or label leakage; methods frozen before
+   adjudication/scoring; all retained proposed candidates adjudicated or
+   explicitly reported as unadjudicated and excluded from TP/FP; zero policy-tier
+   violations; budgets enforced with safe termination and preserved diagnostic
+   receipts; page denominators use all originally missing page references and
+   report sampled coverage separately.
 4. **Reporting completeness:** all target/resource/page/cost metrics above with
-   denominators and stratified-sample caveat; no claim of visual fidelity,
-   production recovery rate or full-collection recall; concrete private evidence
-   ledger and public aggregate report delivered.
+   denominators and stratified-sample caveat; confirmed URL availability separated
+   from temporally compatible recovery; no claim of visual fidelity, production
+   recovery rate or full-collection recall; concrete private evidence ledger and
+   public aggregate report delivered.
 5. **Go/no-go:** a low recovery yield is a valid outcome. No method with any
    confirmed-tier policy violation or negative-control false positive may be
    proposed for integration. Any read-only visibility improvement, broader
@@ -356,6 +426,43 @@ untrusted tools; no external downloads; no writes to `/srv/geocities/sources/res
 or completed workspaces; all private outputs mode `0600` outside Git; public
 report generated by allow-listed aggregate schema only; terminate on budget,
 integrity or disclosure-check failure.
+
+### 7.1 Practical enforcement of resource limits
+
+- **Host-capacity preflight:** before a real-data run, check read-only available
+  memory and free space on the Samsung workspace; require at least the full
+  2 GiB process allowance plus a 2 GiB host reserve, and at least 1 GiB free
+  scratch/ledger headroom above the scratch cap. Abort without starting if
+  capacity is lower. Run one bounded process at a time at low CPU/I/O priority
+  where non-privileged; do not change systemd, cgroups, networking or Mainframe,
+  and do not contend with or restart unrelated workloads.
+- **Wall time:** a monotonic deadline is checked at every target, method,
+  candidate row, payload chunk and write checkpoint. The bounded run uses a
+  single-process runner and a parent/pilot watchdog; on expiry it stops reading,
+  writes the diagnostic receipt, preserves partial ledger and exits nonzero.
+- **Aggregate memory:** the single analysis process is launched with an explicit
+  address-space/data limit and sampled aggregate RSS (process tree if any) at
+  least once per second; exceeding 2 GiB stops the run and records peak RSS and
+  the triggering limit. The runner refuses to start if the host-capacity
+  preflight fails.
+- **Payload-read budget:** candidate-analysis payload reads are metered through
+  one guarded reader charging every binary byte (1 MiB chunks) against the
+  64 MiB cap; exceeding the cap before/at a read stops the run. Mandatory
+  full-workspace integrity verification (`verify-workspace`) is a **separate**
+  category: its complete read pass has its own pre/post accounting and is not
+  charged to the 64 MiB candidate-analysis payload budget, while still being
+  included in overall wall/RSS observations and reported explicitly.
+- **Scratch/ledger budget:** an exclusive private run directory on Samsung is
+  checked for free space before launch; every scratch/ledger write is charged
+  against the 256 MiB scratch and 20 MiB ledger caps before writing. Writes stop
+  at the cap without overwriting previous receipts.
+- **Failure receipt:** before exit, reserve a small separate receipt allowance
+  outside the scratch cap and write an atomic `0600` diagnostic receipt (phase,
+  reason, observed/limit, cutoff marker if any, elapsed, peak RSS, category
+  payload reads, scratch bytes, completed count and partial-ledger pin) with
+  nonzero exit status. On budget failure no incomplete pair is promoted to
+  confirmed or inferred recovery; receipts and partial state remain available
+  for independent review.
 
 ## 8. Deliverables and review gates
 
@@ -389,3 +496,52 @@ integrity or disclosure-check failure.
 - Shared-resource false positives could show a wrong image/style if ever
   presented as confirmed; therefore inferred candidates remain non-substituting
   research evidence until separately reviewed.
+
+## 10. Phase 1 synthetic implementation checkpoint
+
+Implementation is in `tests/recovery_study_trial.py` and
+`tests/test_recovery_study_trial.py` only; no real historical data or production
+code was accessed or changed. It provides:
+
+- 108 deterministic synthetic labelled cases across 18 scenario families
+  (construction-time ground truth 108; explicit negative controls 84);
+- projection/ground-truth isolation: withheld captures and truth fields are
+  absent from candidate views; every secondary index is rebuilt from filtered
+  visible captures; candidate methods are frozen to a recorded fingerprint and
+  receive only the projected view;
+- evidence-graded methods M0–M4 and a reflection of confirmed URL availability
+  versus dated temporal compatibility, inferred payload/contextual candidates,
+  conflicts, ambiguity and observation-only meta-refresh;
+- deterministic five-identity-per-pair retention with full overflow counts and
+  no promotion of truncated pairs to confirmed/inferred; deterministic global
+  2,000-row cutoff marker and fail-closed `TRUNCATED` result;
+- bounded `ResourceGuard` with wall-time, aggregate-memory, candidate
+  payload-read and scratch caps; separate integrity-verification read
+  accounting; deterministic diagnostic receipts on failure;
+- page-impact metrics using all originally missing references per affected page
+  as completeness denominator, sampled-target coverage separate, confirmed URL
+  availability separate from temporal compatibility, and
+  `visual_fidelity_claimed=false`.
+
+Local synthetic regression command and measurements:
+
+```text
+PYTHONPATH=tests python3 -B -m unittest -v test_recovery_study_trial
+Ran 6 tests in 0.051 s — OK
+```
+
+`/usr/bin/time -v` on that command reported elapsed `0.16 s`, user `0.14 s`,
+system `0.02 s`, maximum RSS `25,444 KiB`, exit 0. The in-process 108-case
+aggregate run evaluated 540 method/target pairs, retained 108 candidate rows,
+matched 108/108 labelled expectations, had 0 false confirmed negative controls,
+0 policy violations, 0 payload bytes read and 0 scratch bytes; in-process wall
+was `0.012159 s` and peak `ru_maxrss` `21,240 KiB`.
+
+Remaining limitations before Phase 0/2: no real-data candidate evaluation or
+independent adjudication has started; retained real workspace paths and
+integrity pins have not yet been measured for this study; resource enforcement
+is demonstrated by synthetic guard tests and an in-process trial, not by a
+separate OS watchdog/cgroup on a real-data run; horizon/ground-truth labels are
+synthetic only; no production CLI, presentation integration or UI change exists.
+These are deliberate Phase 1 limits pending independent review of this amended
+plan and implementation.

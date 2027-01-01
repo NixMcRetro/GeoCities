@@ -25,15 +25,18 @@ owner approval.
 **Next substantive reconstruction task:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed
 aggregate baseline (R10/R3). The [bounded research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md)
-is prepared for independent review before implementation. It defines evidence
+was amended after independent CONDITIONAL GO review; **Phase 1 synthetic
+implementation and regression testing are complete** (18 families, 108 labelled
+cases, ground-truth isolation, overflow/truncation, page metrics, resource
+guards) and await independent review before Phase 0/2 real-data processing. No
+real historical data was accessed for candidate evaluation. It defines evidence
 tiers, synthetic/masked/adjudicated ground truth, resource and page-impact
-metrics, negative controls, experiment boundaries and budgets. Inspect
-high-repeat/high-spread unresolved targets in private detail, build an
+metrics, negative controls, experiment boundaries and budgets. On approval,
+inspect high-repeat/high-spread unresolved targets in private detail, build an
 evidence-graded candidate catalogue using exact URLs, content hashes and
-temporal/capture evidence, create sanitised/synthetic regression fixtures for
-observed quirks, and measure precision, false positives and temporal validity on
-bounded subsets. Do not auto-merge, follow live links, mutate originals, publish
-private identities or start unrestricted processing.
+temporal/capture evidence, and measure precision, false positives and temporal
+validity on bounded subsets. Do not auto-merge, follow live links, mutate
+originals, publish private identities or start unrestricted processing.
 
 **GEO49 infrastructure workstream (unprivileged preparation only):** see
 [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md), the
