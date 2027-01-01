@@ -1,0 +1,17 @@
+[Unit]
+Description=GeoCities historical read-only research mounts (GEO49)
+Documentation=https://github.com/NixMcRetro/GeoCities/blob/main/docs/GEO49-RECOVERY-AND-MIGRATION.md
+RequiresMountsFor=@SOURCE_ROOT@
+After=local-fs.target
+Before=geocities-opencode.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@PYTHON@ @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
+ExecStop=@PYTHON@ @LIBEXEC@/geo49_mounts.py stop --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --umount @UMOUNT@
+ExecReload=@PYTHON@ @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
+TimeoutStartSec=120
+TimeoutStopSec=60
+SyslogIdentifier=geocities-research-mounts
+[Install]
+WantedBy=multi-user.target

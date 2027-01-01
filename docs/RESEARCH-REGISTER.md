@@ -40,6 +40,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
 | R14 | Which upstream replay/indexing components are worth bounded comparative trials? | Metadata/licence review completed for pywb, ReplayWeb.page/wabac.js, warcio, OutbackCDX, oldweb-today, Internet Archive warc, ArchiveBox; no adoption decision; bounded synthetic comparison open if WARC/CDX archives are introduced |
+| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49 package prepared and synthetically tested using systemd/bindfs/rsync/OpenCode upstream docs; read-only inventory and private mount/cleanup maps recorded; privileged install/activation/reboot validation, live bindfs apply, OpenCode auth/state relocation validation, independent off-N100 backups and cleanup approval remain open |
 
 ## 2. Sources and bibliography reviewed or identified
 
@@ -80,6 +81,24 @@ already invested. Historical scripts are evidence, not executable instructions.
 - tentcities methodology/findings: cross-mirror and nested-archive recovery claims
   are project-reported leads; direct access returned HTTP 403 from this host on
   1 Jan 2027. Not independently reproduced; no automatic adoption/extraction.
+
+### GEO49 infrastructure upstream references (reviewed 1 Jan 2027)
+
+- systemd.unit(5), systemd.service(5), systemd.exec(5) latest manuals
+  (freedesktop.org): `RequiresMountsFor=`, `Requires=`, `BindsTo=`, `After=`,
+  `Type=oneshot`/`RemainAfterExit=`, `ExecStartPre=`, `Restart=on-failure`,
+  `KillMode=`, `TimeoutStopSec=`, `User=`/`Group=`/`WorkingDirectory=`.
+- bindfs(1) 1.18.4 (`https://bindfs.org/docs/bindfs.1.html`): strict `-r`,
+  forced user/group, permission mapping, `--xattr-none`, FUSE `nodev,nosuid,noexec`.
+- rsync(1) 3.5.2 (`https://download.samba.org/pub/rsync/rsync.1`): metadata
+  preservation flags, `--checksum`, `--one-file-system`, `--fsync`, dry-run and
+  refusal to use `--delete` for staging/backup.
+- OpenCode official CLI/service/troubleshooting/config docs
+  (`https://opencode.ai/docs/cli/web/`, `/troubleshooting/`, `/config/`):
+  `serve` supported foreground mode, password behaviour, persistent DB/config/
+  state paths, commands that list paths without starting a server.
+- Owner-observed reboot/access results and 32 live bindfs command lines; no live
+  system changes or secret reads were performed for this research.
 
 ### Web archiving and replay software (public metadata inspected)
 
@@ -158,6 +177,18 @@ already invested. Historical scripts are evidence, not executable instructions.
   malformed-url 14 (483/53,090/16 occurrences respectively for the first three).
   These are candidate sharing/recovery leads and do not prove identity or
   recoverability.
+- **GEO49 persistent recovery/migration package (1 Jan 2027):** private 32-entry
+  research-mount inventory validated against live `/proc/self/mountinfo` (0
+  failures; exact observed bindfs args); root-owned mount manager and unprivileged
+  fail-closed preflight implemented with synthetic lifecycle/rollback tests;
+  single owner-run staging installer/rollback and systemd unit templates validated
+  by synthetic staging and unit syntax check; read-only metadata inventory found
+  350,109 entries / 229,816 files / 26,992,259,290 bytes across 32 research mounts,
+  529 repo entries / 34,625,959 bytes, and separate OpenCode runtime/config/data/
+  state/cache areas; maintained rsync 3.5.2 synthetic copy+manifest verification
+  passed; private canonical migration/cleanup plan recorded. No privileged install,
+  activation, live mount operation, migration, deletion or reboot validation was
+  performed.
 - **Meta-refresh evidence (1 Jan 2027):** read-only `redirect-audit` on Geo24-JCN
   (55.06 s, 926,008 KiB peak RSS) scanned 30,959 pages and found 192 meta-refresh
   elements on 191 pages: 190 extractable targets and 2 delay-only/no-target; 4
@@ -183,6 +214,13 @@ already invested. Historical scripts are evidence, not executable instructions.
   independently quantified in this test subset.
 - Current test bed is a small non-probability subset; counts do not extrapolate to
   the full collection. No full main-collection ingestion or capacity forecast.
+- GEO49 privileged installation, systemd live apply/stop, reboot recovery of the
+  new units, OpenCode authentication persistence across systemd restarts, XDG/
+  OPENCODE_DB state relocation and actual 25 GiB migration are untested; synthetic
+  bindfs/rsync tests do not prove native deployment. Independent off-N100 backup
+  custody and LUKS recovery copy remain unverified/outstanding; Samsung is not an
+  independent backup. `/srv/geocities/preservation` contents and underlying
+  `/home/n100` metadata require owner/root inventory.
 - Planned 1 TB/2 TB drives are not installed; capacity estimates use nominal
   decimal units, estimated filesystem overhead and rounded historical counts.
 - Local non-root test environment shows one pre-existing root-only permission error
@@ -199,7 +237,10 @@ Content-addressed SHA-256 payload objects; stable source-member identity
 views; `verify-workspace` and `verify-browse`; SQLite catalogue/query adapter;
 temporal/historical-coherence test-only policy/manifest/revision/redirect research;
 dependency/shard collection trials; existing synthetic CI and regression fixtures;
-legacy audit/rules evidence for case, host, merge and conflict warnings.
+legacy audit/rules evidence for case, host, merge and conflict warnings; GEO49
+`geocities_rebuild/geo49/{mounts,preflight,install,migration}.py`, rendered
+systemd unit templates, explicit owner-private mount inventory and private
+inventory/migration-plan maps.
 
 ## 6. Candidate approaches (not premature commitments)
 
@@ -236,6 +277,7 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 | Meta-refresh evidence extraction/classification | `redirect-audit` fixture covers quoted/unquoted/non-standard syntax, base resolution, ambiguous/unique-case/exact/unresolved targets, private evidence sidecar and no-follow guarantees; Geo24 run 55.06 s, 926,008 KiB peak RSS, 192 records; 19 pilot tests pass in ~26.7 s |
 | Missing-reference population profile | `missing-audit` manifest-only fixture covers repeated targets, cross-site/archive spread, platform categories/prefixes and aggregate-only output; Geo24 run 9.50 s, 1,104,764 KiB peak RSS, 264,729 unique targets; 20 pilot tests pass in 26.555 s |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
+| GEO49 recovery/migration synthetic tests | 10 tests pass (mounts/preflight/installer staging+rollback; migration manifests/rsync copy/backup precheck); 32-entry private inventory verified against live mountinfo; rendered units pass systemd-analyze verify; read-only inventory recorded; no live changes |
 
 ## 8. Decisions and rationale
 
@@ -256,12 +298,22 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 8. Treat meta-refresh observations as authored evidence only: never follow/apply
    them automatically, never normalise non-standard syntax silently, and keep TAR
    mtime distinct from unknown capture/validity time.
+9. GEO49 uses maintained upstream tools (systemd units, bindfs, rsync) plus small
+   stdlib verification/management scripts; privileged installation/service
+   activation/migration/cleanup is strictly an explicit owner approval gate. Keep
+   original sources until independent off-N100 backups are verified; Samsung on
+   the same host is not an independent backup; no live service/VM interruption or
+   secret access by the agent.
 
 ## 9. Prioritised next actions
 
-1. **Preservation blockers:** back up the four supplement originals (17.52 GB);
-   complete owner read-only diagnostics for unlisted `/home/n100` entries, external
-   storage and the private handover; retain updated recovery metadata/package note.
+1. **Preservation blockers:** prioritise independent off-N100 verified backups of
+   the four supplement originals (17.52 GB), private package and LUKS header/recovery
+   materials; complete owner diagnostics for `/srv/geocities/preservation` and
+   `/home/n100` metadata. GEO49 privileged install/activation and controlled
+   cutover await explicit owner approval; afterward validate reboot persistence,
+   native service auth/sessions and then execute staged migration with separate
+   cleanup approval. Mainframe remains independent.
 2. **Missing-reference population study:** aggregate unique/repeat/source-site/
    platform census is now reproducible via `missing-audit`; next investigate the
    high-spread and high-repeat candidate targets in private detail, define bounded

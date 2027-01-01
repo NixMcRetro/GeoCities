@@ -1,3 +1,58 @@
+## GEO49 persistent recovery, preservation and migration package — 1 January 2027
+
+Unprivileged implementation package prepared in `geocities_rebuild/geo49/`,
+`deploy/geo49/` and the controlling [GEO49 recovery and migration plan](GEO49-RECOVERY-AND-MIGRATION.md).
+**No privileged installation, service activation, reboot validation, deletion or
+live migration has been performed**; owner approval is required at the deployment
+gate.
+
+Implemented and synthetically tested:
+
+- Explicit owner-private 32-entry research mount inventory
+  (`.geocities-private/geo49/research-mounts.tsv`, SHA-256
+  `60b612c0c9f669357065fdfd410da502a18f4f39d8229d7f6673e3551fd9aebb`) validated
+  against live `/proc/self/mountinfo` with 0 failures and matching the exact
+  observed read-only bindfs command.
+- Root-owned manager `geo49_mounts.py` (strict inventory validation, idempotent
+  apply that skips exact existing mounts, conflict refusal, rollback of newly
+  created mounts on failure, strict verify/stop) and unprivileged
+  `geo49_preflight.py` (fails closed on missing `/srv/geocities` ext4 mount with
+  verified options, missing/mismatched mounts, access-matrix mismatch, runtime
+  metadata/ownership/permission failures; never reads secrets/database content).
+- Owner-operated single installer/rollback `deploy/geo49/install.py` with dry-run,
+  backups, state manifest, rendered root-owned systemd units and staging tests;
+  systemd unit templates for research mounts and native unprivileged OpenCode
+  service preserving the exact observed `opencode serve --service --hostname
+  127.0.0.1 --port 49374` command/home/state paths and current sessions/config.
+- Non-destructive Stage B tooling `migrate.py`: metadata-only inventory,
+  deterministic SHA-256 manifests, tamper verification, maintained rsync copy
+  planning/apply (no `--delete`), source-unchanged-during-copy check and
+  independent-backup precheck (different device + explicit off-N100 confirmation;
+  never proves physical custody). Synthetic rsync 3.5.2 copy/verify passed.
+- Read-only metadata inventory recorded privately: research mounts 350,109 entries
+  / 229,816 files / 26,992,259,290 bytes; `/home/geocities` areas and canonical
+  `/srv/geocities` layout mapped in `GEO49-RECOVERY-AND-MIGRATION.md`; private
+  `inventory-2027-01-01.json` and `migration-plan.json` record exact owner-review
+  details and cleanup inventory. No files were changed outside the working tree
+  and private ignored directory.
+- 10 new GEO49 synthetic tests pass (`test_geo49_recovery.py`,
+  `test_geo49_migration.py`); rendered units pass `systemd-analyze verify` without
+  GEO49 diagnostics. A live read-only preflight as unprivileged `geocities`
+  returned `GEO49_PREFLIGHT_PASS` (32 mounts, `/srv/geocities` mount verified,
+  access matrix verified, runtime metadata verified) without reading secrets or
+  changing state.
+
+Untested/blocking: privileged install/activation and reboot validation of the new
+units; live bindfs apply/stop (only parser/verification of existing mounts and
+synthetic runner tested); OpenCode authentication persistence across systemd
+restart; OpenCode state relocation via isolated XDG/OPENCODE_DB pilot; independent
+off-N100 backups of the four restricted supplements and LUKS recovery materials;
+owner/root inventory of `/srv/geocities/preservation` and `/home/n100` metadata;
+actual 25 GiB migration. Mainframe unaffected; separate recovery recommendation in
+the plan.
+
+---
+
 ## Actual N100 cold-boot recovery checkpoint — 1 January 2027 (owner-operated)
 
 **This supersedes the immediately following pre-reboot HOLD for the completed boot test only.** The owner deliberately rebooted the Ubuntu N100 with console access. The dedicated Samsung GeoCities LUKS volume automatically unlocked and mounted at `/srv/geocities` as ext4 with `rw,nosuid,nodev,noexec`. The existing unprivileged `geocities` access test passed: `sources` read/traverse yes, write no; `work` read/write/traverse yes; `preservation` read/write/traverse no. This demonstrates the actual boot-time storage and access controls, not independent disaster recovery or permission correctness for future sources. Original archives were not erased, migrated, ingested or republished.
