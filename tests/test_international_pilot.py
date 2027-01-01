@@ -2,6 +2,7 @@
 from hashlib import sha256
 from io import BytesIO
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,8 @@ import tempfile
 import unittest
 
 from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
-                                                  ArchiveDirectory, BrowseHandler, kind, verify_browse)
+                                                  ArchiveDirectory, BrowseHandler, kind, verify_browse,
+                                                  verify_workspace)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -694,6 +696,80 @@ class InternationalPilotTest(unittest.TestCase):
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[0], "<p>café</p>")
         self.assertEqual(decode_text(b"<p>caf\xe9</p>", "ar.example.com")[2], "heuristic; review required")
 
+
+    def test_workspace_integrity_verification_and_tamper_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            first, second = sources / "first.tar.gz", sources / "second.tar.gz"
+            entries = [
+                [("ar.example.com/site/index.html", b'<img src="asset.gif"><a href="page.html">Page</a>'),
+                 ("ar.example.com/site/asset.gif", b"GIF89a-asset"),
+                 ("ar.example.com/site/page.html", b"<p>Page</p>")],
+                [("br.example.com/site/index.html", b'<a href="missing.html">Missing</a>'),
+                 ("ar.example.com/site/logo.gif", b"GIF89a-logo")],
+            ]
+            for path, items in zip((first, second), entries):
+                with tarfile.open(path, "w:gz") as tar:
+                    for name, data in items:
+                        info = tarfile.TarInfo(name); info.size = len(data)
+                        tar.addfile(info, BytesIO(data))
+            pins = [sha256(p.read_bytes()).hexdigest() for p in (first, second)]
+            output = base / "combined"
+            build(first, output, pins[0], additional=second, additional_expected=pins[1])
+            report = verify_workspace(output)
+            self.assertEqual(report["result"], "PASS")
+            self.assertEqual(report["records"], 5)
+            self.assertEqual(report["distinct_payloads"], 5)
+            self.assertEqual(report["payload_objects_verified"], 5)
+            self.assertEqual(report["presentation_files_verified"], 5)
+            self.assertEqual(report["missing_references"], 1)
+
+            def fresh():
+                target = base / ("case" + str(len(list(base.iterdir()))))
+                shutil.copytree(output, target)
+                return target
+
+            self.assertEqual(verify_workspace(fresh())["result"], "PASS")
+
+            broken = fresh()
+            payloads = sorted((broken / "payloads/sha256").glob("*/*"))
+            payloads[0].chmod(0o600)
+            payloads[0].write_bytes(payloads[0].read_bytes() + b"tamper")
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
+
+            broken = fresh()
+            (broken / "payloads/sha256/zz").mkdir()
+            (broken / "payloads/sha256/zz/unexpected").write_bytes(b"extra")
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
+
+            broken = fresh()
+            next((broken / "site/r").glob("*/page.html")).unlink()
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
+
+            broken = fresh()
+            manifest_path = broken / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["records"][0]["archive_sha256"] = "0" * 64
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
+
+            broken = fresh()
+            summary_path = broken / "summary.json"
+            summary = json.loads(summary_path.read_text())
+            summary["payload_bytes"] += 1
+            summary_path.write_text(json.dumps(summary))
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
+
+            broken = fresh()
+            (broken / "site/r/0/extra.html").write_text("unexpected")
+            with self.assertRaises(ValueError):
+                verify_workspace(broken)
 
     def test_dependency_observation_covers_resolved_and_unresolved(self):
         from geocities_rebuild.catalogue_queries import AddedReferenceKeys

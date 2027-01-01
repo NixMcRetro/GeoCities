@@ -605,6 +605,208 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                              references=observed_references))
     return summary
 
+
+def verify_workspace(root):
+    """Read-only integrity verification of a completed reconstruction workspace.
+
+    Checks the manifest/summary relationship, archive identities and counts,
+    source-member uniqueness, exact payload objects and their SHA-256 digests,
+    derived presentation files, and missing/source-affine reference identities.
+    It does not re-extract archives, alter files, or prove historical fidelity.
+    """
+    root = Path(root).resolve()
+    manifest_path, summary_path = root / "manifest.json", root / "summary.json"
+    for path in (manifest_path, summary_path):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Incomplete reconstruction metadata")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or not isinstance(summary, dict):
+        raise ValueError("Invalid reconstruction metadata")
+    if manifest.get("payload_layout") != "sha256-v1" or summary.get("payload_layout") != "sha256-v1":
+        raise ValueError("Unsupported payload layout")
+    archives = manifest.get("archives")
+    if not isinstance(archives, list) or not archives or len(archives) > MAX_CATALOGUE:
+        raise ValueError("Invalid archive description")
+    pins, archive_entries = [], {}
+    for archive in archives:
+        if not isinstance(archive, dict):
+            raise ValueError("Invalid archive description")
+        pin = archive.get("sha256")
+        if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin) or pin in pins:
+            raise ValueError("Invalid archive identity")
+        entries = archive.get("entries")
+        if type(entries) is not int or not 0 <= entries <= MAX_CATALOGUE:
+            raise ValueError("Invalid archive entry count")
+        regular_bytes = archive.get("regular_payload_bytes")
+        if type(regular_bytes) is not int or regular_bytes < 0:
+            raise ValueError("Invalid archive payload byte count")
+        pins.append(pin)
+        archive_entries[pin] = entries
+    if len(archives) == 1 and manifest.get("archive_sha256") != pins[0]:
+        raise ValueError("Single-archive manifest pin mismatch")
+    records = manifest.get("records")
+    if not isinstance(records, list) or len(records) > MAX_CATALOGUE:
+        raise ValueError("Invalid reconstruction records")
+    expected_objects, stored = set(), {}
+    archive_counts, seen_identities = Counter(), set()
+    regular_rows = payload_bytes = 0
+    presentation_paths, page_rows, site_keys = set(), 0, set()
+    record_by_id = {}
+    for index, row in enumerate(records):
+        if not isinstance(row, dict) or row.get("id") != index:
+            raise ValueError("Invalid reconstruction record identity")
+        pin = row.get("archive_sha256")
+        ordinal = row.get("member_ordinal")
+        if pin not in archive_entries or type(ordinal) is not int or ordinal < 0:
+            raise ValueError("Invalid source-member identity")
+        if (pin, ordinal) in seen_identities:
+            raise ValueError("Duplicate source-member identity")
+        seen_identities.add((pin, ordinal))
+        archive_counts[pin] += 1
+        record_by_id[index] = row
+        if "sha256" in row:
+            digest, size = row["sha256"], row.get("size")
+            if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                    or type(size) is not int or size < 0):
+                raise ValueError("Invalid payload identity")
+            payload_path = f"payloads/sha256/{digest[:2]}/{digest}"
+            if row.get("payload") != payload_path:
+                raise ValueError("Invalid payload object path")
+            if digest in stored and stored[digest] != size:
+                raise ValueError("Conflicting sizes for one payload digest")
+            stored[digest] = size
+            expected_objects.add(payload_path)
+            regular_rows += 1
+            payload_bytes += size
+        elif "payload" in row:
+            raise ValueError("Payload path without a digest")
+        if "presentation" in row:
+            host, path_hex = row.get("host"), row.get("path_hex")
+            if not isinstance(host, str) or not host or not isinstance(path_hex, str):
+                raise ValueError("Invalid presentation identity")
+            try:
+                path = bytes.fromhex(path_hex)
+            except ValueError as error:
+                raise ValueError("Invalid presentation path") from error
+            if not path.startswith(b"/") or b"\x00" in path:
+                raise ValueError("Invalid presentation path")
+            expected = f"r/{index}/{kind(path)}"
+            if row["presentation"] != expected or expected in presentation_paths:
+                raise ValueError("Invalid presentation path")
+            presentation_paths.add(expected)
+            if expected.endswith("/page.html") and "presentation_skipped" not in row:
+                page_rows += 1
+                parts = path.split(b"/")
+                site_keys.add((host, parts[1] if len(parts) > 1 else b""))
+    if archive_counts != Counter(archive_entries):
+        raise ValueError("Archive entry counts do not match records")
+
+    raw = root / "payloads"
+    if raw.is_symlink() or not raw.is_dir():
+        raise ValueError("Missing payload directory")
+    observed_objects = set()
+    for directory, dirs, files in os.walk(raw, followlinks=False):
+        for name in dirs:
+            if (Path(directory) / name).is_symlink():
+                raise ValueError("Symlink in payload directory")
+        for name in files:
+            path = Path(directory) / name
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink() or not path.is_file() or rel not in expected_objects:
+                raise ValueError("Unexpected payload object")
+            observed_objects.add(rel)
+    if observed_objects != expected_objects:
+        raise ValueError("Missing payload object")
+    for rel in sorted(expected_objects):
+        path = root / rel
+        if path.stat().st_size != stored[path.name] or digest_file(path) != path.name:
+            raise ValueError("Payload object fixity mismatch")
+
+    site = root / "site"
+    if site.is_symlink() or not site.is_dir():
+        raise ValueError("Missing presentation directory")
+    expected_site = {"index.html", "missing.html"} | presentation_paths
+    observed_site = set()
+    for directory, dirs, files in os.walk(site, followlinks=False):
+        for name in dirs:
+            if (Path(directory) / name).is_symlink():
+                raise ValueError("Symlink in presentation directory")
+        for name in files:
+            path = Path(directory) / name
+            rel = path.relative_to(site).as_posix()
+            if path.is_symlink() or not path.is_file() or rel not in expected_site:
+                raise ValueError("Unexpected presentation file")
+            observed_site.add(rel)
+    if observed_site != expected_site:
+        raise ValueError("Missing presentation file")
+
+    missing = manifest.get("missing")
+    if not isinstance(missing, list) or len(missing) > MAX_REFERENCES:
+        raise ValueError("Invalid missing-reference report")
+    for expected_id, item in enumerate(missing, 1):
+        if not isinstance(item, dict) or item.get("id") != expected_id:
+            raise ValueError("Invalid missing-reference identity")
+        source = record_by_id.get(item.get("source_id"))
+        if (source is None or item.get("source_archive_sha256") != source["archive_sha256"]
+                or item.get("reason") not in ("not-captured", "conflicting-candidates",
+                                               "unsupported-url", "malformed-url")
+                or not isinstance(item.get("role"), str) or not item["role"]
+                or not isinstance(item.get("target"), str)):
+            raise ValueError("Invalid missing-reference details")
+    affine = manifest.get("source_affine")
+    if not isinstance(affine, list) or len(affine) > MAX_REFERENCES:
+        raise ValueError("Invalid source-affine report")
+    for item in affine:
+        if (not isinstance(item, dict)
+                or item.get("source_id") not in record_by_id
+                or item.get("target_id") not in record_by_id
+                or not isinstance(item.get("role"), str) or not item["role"]
+                or not isinstance(item.get("method"), str) or not item["method"]
+                or not isinstance(item.get("target"), str)):
+            raise ValueError("Invalid source-affine details")
+
+    checks = {
+        "archive_count": len(archives), "entries": len(records),
+        "regular_files": regular_rows, "distinct_payloads": len(stored),
+        "payload_bytes": payload_bytes, "stored_payload_bytes": sum(stored.values()),
+        "deduplicated_payload_bytes": payload_bytes - sum(stored.values()),
+        "missing_references": len(missing), "source_affine_references": len(affine),
+        "html_pages": page_rows, "sites": len(site_keys),
+    }
+    for key, expected in checks.items():
+        if summary.get(key) != expected:
+            raise ValueError("Summary mismatch: " + key)
+    if "archive_sha256" in summary and len(archives) == 1 and summary["archive_sha256"] != pins[0]:
+        raise ValueError("Summary single-archive pin mismatch")
+    if "archives" in summary and summary["archives"] != archives:
+        raise ValueError("Summary archive description mismatch")
+    if "hosts" in summary:
+        if summary["hosts"] != dict(Counter(r["host"] for r in records if "host" in r)):
+            raise ValueError("Summary host counts mismatch")
+    if "charsets" in summary:
+        if summary["charsets"] != dict(Counter(r["charset"] for r in records if "charset" in r)):
+            raise ValueError("Summary charset counts mismatch")
+    if "conflicting_keys" in summary:
+        buckets = defaultdict(set)
+        for row in records:
+            if "host" in row and "path_hex" in row and "sha256" in row:
+                try:
+                    path = bytes.fromhex(row["path_hex"])
+                except ValueError as error:
+                    raise ValueError("Invalid record path") from error
+                buckets[row["host"], path].add(row["sha256"])
+        if summary["conflicting_keys"] != sum(len(v) > 1 for v in buckets.values()):
+            raise ValueError("Summary conflicting-key count mismatch")
+    return dict(result="PASS", archives=len(archives), records=len(records),
+                regular_files=regular_rows, distinct_payloads=len(stored),
+                payload_bytes=payload_bytes, payload_objects_verified=len(stored),
+                presentation_files_verified=len(presentation_paths),
+                missing_references=len(missing), source_affine_references=len(affine),
+                manifest_sha256=digest_file(manifest_path),
+                summary_sha256=digest_file(summary_path))
+
+
 class Handler(SimpleHTTPRequestHandler):
     def guess_type(self, path):
         ext = Path(path).suffix.lower()
@@ -1780,6 +1982,8 @@ def main():
     p.add_argument("output", type=Path); p.add_argument("--sha256", required=True)
     p = sub.add_parser("audit", help="aggregate case and TAR mtime evidence from existing manifest")
     p.add_argument("output", type=Path)
+    p = sub.add_parser("verify-workspace", help="read-only manifest, payload and presentation integrity check")
+    p.add_argument("output", type=Path)
     p = sub.add_parser("verify-browse", help="automated read-only HTTP report acceptance")
     p.add_argument("output", type=Path)
     p = sub.add_parser("serve")
@@ -1799,6 +2003,8 @@ def main():
         report = directory.evidence_audit()
         report["late_mtime_evidence"] = directory.late_mtime_audit()
         print(json.dumps(report, indent=2))
+    elif args.command == "verify-workspace":
+        print(json.dumps(verify_workspace(args.output.resolve()), indent=2))
     elif args.command == "verify-browse":
         print(json.dumps(verify_browse(args.output.resolve()), indent=2))
     else:
