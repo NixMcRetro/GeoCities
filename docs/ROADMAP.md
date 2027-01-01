@@ -26,10 +26,13 @@ owner approval.
 missing-reference and shared-resource recovery study from the existing test-bed
 aggregate baseline (R10/R3). The [bounded research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md)
 was amended after independent CONDITIONAL GO review; **Phase 1 synthetic
-implementation and regression testing are complete** (18 families, 108 labelled
-cases, ground-truth isolation, overflow/truncation, page metrics, resource
-guards) and await independent review before Phase 0/2 real-data processing. No
-real historical data was accessed for candidate evaluation. It defines evidence
+implementation and hardening pass are complete** (21 families, 126 labelled
+cases, explicit temporal policy, adversarial ground-truth isolation,
+content-bound fingerprint, tested reconstruction-baseline adapter,
+overflow/truncation, page metrics, host preflight, guarded I/O, atomic receipts
+and external watchdog tests) and await independent review before Phase 0/2
+real-data processing. No real historical data was accessed for candidate
+evaluation. It defines evidence
 tiers, synthetic/masked/adjudicated ground truth, resource and page-impact
 metrics, negative controls, experiment boundaries and budgets. On approval,
 inspect high-repeat/high-spread unresolved targets in private detail, build an

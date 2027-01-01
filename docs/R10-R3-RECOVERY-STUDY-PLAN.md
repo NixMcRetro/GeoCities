@@ -156,6 +156,17 @@ TAR mtime is never capture-time proof. A `confirmed-url-capture` with
 temporal recovery. Only **confirmed** classes may be called recovery; inferred
 classes are always labelled **candidate substitution** and stay reversible.
 
+Temporal assessment uses an explicit, versioned and fingerprinted
+`TemporalPolicy` rather than an implicit date heuristic. The policy bounds alias
+observation dates and destination payload capture dates independently (one UTC
+day each, matching the existing project synthetic bounded-window maximum), and
+records a rationale. Dated hyperlink, directory-entry or profile observations
+are **not** confirmed aliases without independent identity evidence; authored
+meta-refresh remains observation-only. Destination payload capture dates are
+assessed independently: missing/unknown destination dates leave the alias
+unresolved/undated, and incompatible destination dates make it ambiguous/dated-
+conflicting even when alias observation dates are compatible.
+
 ## 4. Experimental design
 
 ### 4.1 Inputs, ground-truth isolation and preservation controls
@@ -179,24 +190,34 @@ classes are always labelled **candidate substitution** and stay reversible.
   generation never mounts, opens or receives. Candidate input is produced by an
   explicit allow-list projection from the filtered occurrence set: any withheld
   occurrence is removed before URL, host/basename, payload-digest-to-URL,
-  directory, cohort, alias and provenance secondary indexes are built. There are
-  no stale references, reverse maps, tombstone locators, trace/provenance IDs,
-  counts of hidden identities, or summary fields that reveal withheld records.
-  Non-withheld capture evidence and provenance remain intact so independent
-  capture evidence is preserved. Candidate methods execute against only this
-  projected view and produce a frozen output ledger before labels are opened for
-  scoring. Scoring reads candidate outputs plus frozen labels/withheld truth
-  separately; no candidate process receives the truth path.
+  directory, cohort, alias, baseline-capture and provenance secondary indexes are
+  built. Withheld capture identity, URLs and digests are removed from duplicate
+  capture records, baseline captures, aliases (including alias evidence and
+  identity-provenance locators) and candidate payload hints. A payload hint
+  survives projection only when it carries independently established provenance
+  and does not reference withheld provenance/digests; otherwise it is detached.
+  There are no stale references, reverse maps, tombstone locators,
+  trace/provenance IDs, counts of hidden identities, or summary fields that
+  reveal withheld records. Non-withheld capture evidence and provenance remain
+  intact so independent capture evidence is preserved. Candidate methods execute
+  against only this projected view and produce a frozen output ledger before
+  labels are opened for scoring. Scoring reads candidate outputs plus frozen
+  labels/withheld truth separately; no candidate process receives the truth
+  path.
 - **Freeze candidate methods before real-target adjudication and scoring.**
-  Candidate implementation version, method list, configuration, deterministic
-  ordering/tie rules and overflow policy are hashed and recorded in the private
-  run receipt. Real-target adjudication labels are then produced and frozen with
-  their own digest before candidate evaluation is scored. If a method or rule
-  must change, a new method version/receipt is created and scoring is rerun
-  against the unchanged frozen labels; labels are never silently regenerated to
-  fit a method. Synthetic Phase 1 fixtures similarly keep construction-time
-  truth separate from the candidate view and assert that labels/withheld data
-  are absent from method inputs and aggregate outputs.
+  The fingerprinted method configuration binds implementation source content for
+  methods and relevant helpers/classes, method and schema versions, baseline
+  adapter version, temporal policy and its fingerprint, method ordering,
+  candidate retention limits and global row limit, deterministic ordering/tie
+  rules and overflow policy. Any substantive method, helper, policy, order,
+  limit or schema change alters the fingerprint and requires a recorded method
+  version and scoring receipt. Real-target adjudication labels are produced and
+  frozen with their own digest before candidate evaluation is scored; if a
+  method or rule changes after labels exist, scoring is rerun against the
+  unchanged frozen labels and labels are never regenerated to fit a method.
+  Synthetic Phase 1 fixtures keep construction-time truth separate from the
+  candidate view and assert that labels/withheld data are absent from method
+  inputs and aggregate outputs.
 
 ### 4.2 Phase 0 — baseline freeze and sampling frame
 
@@ -235,10 +256,14 @@ least 16 scenario families and at least 100 labelled target/reference cases:
 - same basename different bytes, same case-fold collision, percent-encoded
   separators/spaces, backslashes, queries, fragments, HTTP/HTTPS and bare/www;
 - unique contextual candidate versus multiple ambiguous candidates;
-- dated alias/window compatibility, conflicting dates and undated/meta-refresh
-  observation-only cases;
+- dated alias/window compatibility, conflicting dates, undated/meta-refresh
+  observation-only cases, compatible alias dates with unknown/incompatible
+  destination capture dates, and dated link/directory/profile observations
+  lacking independent identity evidence;
 - malformed/unsupported schemes (mailto, javascript, ftp), empty/zero-byte
   payloads, saved error/soft-404-like payload and quarantined/unusable frames;
+- adversarial isolation routes covering aliases, payload hints, duplicates,
+  baseline captures and secondary indexes;
 - original reference bytes, provenance and reversible decision retention.
 
 Every fixture has a construction-time ground-truth identity class and temporal
@@ -289,8 +314,13 @@ storage component requires separate scope and approval. Gate 2 is unaffected.
 Methods are evaluated independently and combined only with all original
 provenance retained. No method is permitted to select or rewrite content.
 
-- **M0 — current baseline:** existing exact/source-affine/directory-index/case
-  behaviour, unchanged. Provides control counts.
+- **M0 — current reconstruction baseline:** a tested adapter to the existing
+  `geocities_rebuild.international_pilot.reference_candidates` and
+  `choose_reference` resolver with source-affine, exact, directory-index,
+  unique-case and conflict behaviour, preserving provenance. The former empty
+  synthetic placeholder is removed; incremental recovery is never measured
+  against an artificial all-unresolved baseline. Adapter version is included in
+  the method fingerprint and aggregate metadata.
 - **M1 — exact URL availability in another authorized source:** exact URL key
   match with explicit host/path/query spelling; multiple payloads retained as
   conflict. May reach `confirmed-url-capture` (temporal unknown unless dated
@@ -460,9 +490,15 @@ integrity or disclosure-check failure.
   outside the scratch cap and write an atomic `0600` diagnostic receipt (phase,
   reason, observed/limit, cutoff marker if any, elapsed, peak RSS, category
   payload reads, scratch bytes, completed count and partial-ledger pin) with
-  nonzero exit status. On budget failure no incomplete pair is promoted to
-  confirmed or inferred recovery; receipts and partial state remain available
-  for independent review.
+  nonzero exit status; existing receipts are never overwritten. On budget failure
+  no incomplete pair is promoted to confirmed or inferred recovery; receipts and
+  partial state remain available for independent review.
+- **Phase 1 exercise:** the synthetic trial implements and tests host-capacity
+  preflight with injected/real read-only capacity providers, guarded reader and
+  guarded scratch writer, exclusive atomic failure receipts, and an external
+  process-group watchdog with actual timeout kill, sampled child-tree RSS
+  memory-limit kill and SIGINT interruption while using disposable synthetic
+  inputs only.
 
 ## 8. Deliverables and review gates
 
@@ -497,51 +533,66 @@ integrity or disclosure-check failure.
   presented as confirmed; therefore inferred candidates remain non-substituting
   research evidence until separately reviewed.
 
-## 10. Phase 1 synthetic implementation checkpoint
+## 10. Phase 1 synthetic implementation and hardening checkpoint
 
 Implementation is in `tests/recovery_study_trial.py` and
 `tests/test_recovery_study_trial.py` only; no real historical data or production
 code was accessed or changed. It provides:
 
-- 108 deterministic synthetic labelled cases across 18 scenario families
-  (construction-time ground truth 108; explicit negative controls 84);
-- projection/ground-truth isolation: withheld captures and truth fields are
-  absent from candidate views; every secondary index is rebuilt from filtered
-  visible captures; candidate methods are frozen to a recorded fingerprint and
-  receive only the projected view;
-- evidence-graded methods M0–M4 and a reflection of confirmed URL availability
-  versus dated temporal compatibility, inferred payload/contextual candidates,
-  conflicts, ambiguity and observation-only meta-refresh;
-- deterministic five-identity-per-pair retention with full overflow counts and
-  no promotion of truncated pairs to confirmed/inferred; deterministic global
-  2,000-row cutoff marker and fail-closed `TRUNCATED` result;
-- bounded `ResourceGuard` with wall-time, aggregate-memory, candidate
-  payload-read and scratch caps; separate integrity-verification read
-  accounting; deterministic diagnostic receipts on failure;
-- page-impact metrics using all originally missing references per affected page
-  as completeness denominator, sampled-target coverage separate, confirmed URL
-  availability separate from temporal compatibility, and
-  `visual_fidelity_claimed=false`.
+- 126 deterministic synthetic labelled cases across 21 scenario families
+  (construction-time ground truth 126; explicit negative controls 102),
+  including compatible alias observation dates with unknown or incompatible
+  destination capture dates and dated link/directory/profile observations
+  lacking identity evidence;
+- explicit fingerprinted `TemporalPolicy` (`explicit-bounded-temporal-v2`,
+  one-day alias-observation and destination-capture windows with rationale);
+  identity evidence required before a dated alias can confirm; destination
+  capture dates independently assessed;
+- ground-truth projection audit: withheld capture identity/URL/digest removed
+  from duplicate records, aliases (evidence and identity locators), baseline
+  captures, payload hints and all URL/basename/payload/alias secondary indexes;
+  payload hints require independently established provenance;
+- content-bound method fingerprint covering method/helper source, method and
+  schema versions, baseline adapter version, temporal policy/fingerprint,
+  method ordering, candidate retention/global limits and config;
+- M0 tested adapter to existing project baseline
+  (`geocities_rebuild.international_pilot.reference_candidates` and
+  `choose_reference`), not an artificial all-unresolved placeholder; aggregate
+  metadata identifies the adapter and marks `synthetic_placeholder=false`;
+- evidence-graded methods M1–M4, deterministic five-identity-per-pair retention
+  with full overflow counts, deterministic global marker/`TRUNCATED` fail-closed
+  cutoff, aggregate-only disclosure checks and page-watermark metrics using all
+  original missing references per page with separate sampled coverage and
+  temporal compatibility;
+- bounded `ResourceGuard` plus actual host-capacity preflight, guarded payload
+  reader and scratch writer, exclusive atomic `0600` failure receipts and an
+  external process-group watchdog exercised on disposable synthetic inputs for
+  timeout, sampled memory-limit and SIGINT interruption.
 
 Local synthetic regression command and measurements:
 
 ```text
 PYTHONPATH=tests python3 -B -m unittest -v test_recovery_study_trial
-Ran 6 tests in 0.051 s — OK
+Ran 12 tests in 1.953 s — OK
 ```
 
-`/usr/bin/time -v` on that command reported elapsed `0.16 s`, user `0.14 s`,
-system `0.02 s`, maximum RSS `25,444 KiB`, exit 0. The in-process 108-case
-aggregate run evaluated 540 method/target pairs, retained 108 candidate rows,
-matched 108/108 labelled expectations, had 0 false confirmed negative controls,
+`/usr/bin/time -v` on that command reported elapsed `2.13 s`, user `0.59 s`,
+system `0.17 s`, maximum RSS `67,376 KiB`, exit 0. The in-process 126-case
+aggregate run evaluated 630 method/target pairs, retained 126 candidate rows,
+matched 126/126 labelled expectations, had 0 false confirmed negative controls,
 0 policy violations, 0 payload bytes read and 0 scratch bytes; in-process wall
-was `0.012159 s` and peak `ru_maxrss` `21,240 KiB`.
+was `0.040644 s` and sampled peak RSS `27,244 KiB` (current-process RSS sample,
+not a bound on unrelated tests). Method fingerprint
+`89eb7a8ef83b14bb8e802139ae32e1aac2e102eeb4a3f89026a464d513815b83`; temporal
+policy fingerprint
+`d3ed7be65de9a52a86a35e3d9f7a34ce29b52751a954851044dafdf0e3b288d7`.
 
 Remaining limitations before Phase 0/2: no real-data candidate evaluation or
 independent adjudication has started; retained real workspace paths and
 integrity pins have not yet been measured for this study; resource enforcement
-is demonstrated by synthetic guard tests and an in-process trial, not by a
-separate OS watchdog/cgroup on a real-data run; horizon/ground-truth labels are
-synthetic only; no production CLI, presentation integration or UI change exists.
-These are deliberate Phase 1 limits pending independent review of this amended
-plan and implementation.
+is exercised with synthetic in-process/disposable-subprocess inputs, not yet
+against a real-data run; the external watchdog samples process-tree RSS and
+signals a new session rather than enforcing a kernel cgroup/RLIMIT boundary;
+ground-truth labels are synthetic only; no production CLI, presentation
+integration or UI change exists. These are deliberate Phase 1 limits pending
+independent review of this amended plan and implementation.

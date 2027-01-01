@@ -5,20 +5,49 @@ methods receive a projected view that excludes truth, withheld occurrences and
 their secondary indexes. The aggregate report contains counts only.
 """
 from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from hashlib import sha256
+import inspect
 import json
+import os
 import resource
+import shutil
+import signal
+import subprocess
+import sys
 import time
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
-METHOD_VERSION = "recovery-methods-v1"
+from geocities_rebuild.international_pilot import reference_candidates, choose_reference
+
+METHOD_VERSION = "recovery-methods-v2"
+SCHEMA_VERSION = "recovery-study-schema-v2"
+BASELINE_ADAPTER_VERSION = "international-pilot-baseline-adapter-v1"
+DEFAULT_MAX_CANDIDATES = 5
+DEFAULT_GLOBAL_ROW_LIMIT = 2000
 METHOD_NAMES = ("M0-baseline", "M1-exact-url", "M2-dated-alias", "M3-payload",
                 "M4-contextual")
-_METHOD_FINGERPRINT_INPUT = METHOD_VERSION + "|" + ",".join(METHOD_NAMES)
-METHOD_FINGERPRINT = sha256(_METHOD_FINGERPRINT_INPUT.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class TemporalPolicy:
+    policy_version: str = "explicit-bounded-temporal-v2"
+    alias_observation_max_days: int = 1
+    destination_capture_max_days: int = 1
+    require_identity_evidence: bool = True
+    require_destination_capture_date: bool = True
+    rationale: str = (
+        "Explicit bounded policy matching the project synthetic CrawlWindow maximum "
+        "of one day; alias observation and destination capture dates are assessed "
+        "independently and missing dates never confirm temporal compatibility."
+    )
+
+
+TEMPORAL_POLICY = TemporalPolicy()
+TEMPORAL_POLICY_FINGERPRINT = sha256(
+    json.dumps(asdict(TEMPORAL_POLICY), sort_keys=True).encode("utf-8")).hexdigest()
 
 CONFIRMED_CLASSES = ("confirmed-url-capture", "confirmed-dated-alias")
 INFERRED_CLASSES = ("inferred-payload-substitution", "inferred-contextual-substitution")
@@ -38,6 +67,7 @@ class SyntheticCapture:
     captured_at: str | None = None
     soft404: bool = False
     quarantined: bool = False
+    archive_id: str = "synthetic-baseline-archive"
 
 
 @dataclass(frozen=True)
@@ -48,6 +78,15 @@ class SyntheticAlias:
     evidence_locator: str
     observed_date: str | None = None
     page_date: str | None = None
+    identity_established: bool = False
+    identity_evidence_locator: str | None = None
+
+
+@dataclass(frozen=True)
+class SyntheticPayloadHint:
+    payload_sha256: str
+    provenance_locator: str
+    independently_established: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,7 +97,9 @@ class MissingView:
     target_url: str
     role: str
     page_date: str | None = None
-    payload_hint_sha256: str | None = None
+    payload_hint: SyntheticPayloadHint | None = None
+    source_archive_sha256: str = "synthetic-source-archive"
+    source_encoding: str = "utf-8"
 
 
 @dataclass(frozen=True)
@@ -67,6 +108,7 @@ class Truth:
     temporal_state: str
     negative_control: bool
     withheld_captures: tuple[SyntheticCapture, ...] = ()
+    withheld_aliases: tuple[SyntheticAlias, ...] = ()
     note: str = ""
 
 
@@ -78,18 +120,21 @@ class SyntheticCase:
     truth: Truth
     scenario_family: str
     expected_method: str
+    baseline_captures: tuple[SyntheticCapture, ...] = ()
 
 
 class CandidateView:
     """Candidate-visible projection; contains no truth or withheld records."""
 
-    __slots__ = ("missing", "captures", "aliases", "exact", "by_payload",
-                 "by_host_basename", "by_host_basename_fold", "aliases_by_from")
+    __slots__ = ("missing", "captures", "aliases", "baseline_captures", "exact",
+                 "by_payload", "by_host_basename", "by_host_basename_fold",
+                 "aliases_by_from")
 
-    def __init__(self, missing, captures, aliases):
+    def __init__(self, missing, captures, aliases, baseline_captures=()):
         self.missing = missing
         self.captures = tuple(sorted(captures, key=_capture_sort_key))
         self.aliases = tuple(sorted(aliases, key=_alias_sort_key))
+        self.baseline_captures = tuple(sorted(baseline_captures, key=_capture_sort_key))
         exact = defaultdict(list)
         by_payload = defaultdict(list)
         by_basename = defaultdict(list)
@@ -144,12 +189,13 @@ class Outcome:
 def _capture_sort_key(capture):
     return (capture.url, capture.payload_sha256, capture.source_locator,
             capture.payload_size, capture.captured_at or "", capture.soft404,
-            capture.quarantined)
+            capture.quarantined, capture.archive_id)
 
 
 def _alias_sort_key(alias):
     return (alias.from_url, alias.to_url, alias.evidence_kind,
-            alias.evidence_locator, alias.observed_date or "", alias.page_date or "")
+            alias.evidence_locator, alias.observed_date or "", alias.page_date or "",
+            alias.identity_established, alias.identity_evidence_locator or "")
 
 
 def _proposal_sort_key(proposal):
@@ -171,45 +217,122 @@ def _usable_capture(capture):
             and not capture.quarantined)
 
 
-def _date_diff_compatible(left, right):
-    if not left or not right:
+def _parse_iso_date(value):
+    if not value:
         return None
     try:
-        delta = date.fromisoformat(right) - date.fromisoformat(left)
-    except ValueError:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
         return None
-    return abs(delta.days) <= 1
 
 
-def _capture_temporal(page_date, captures):
-    dates = [capture.captured_at for capture in captures if capture.captured_at]
-    if not page_date or not dates:
+def _within_policy_window(left_date, right_date, max_days):
+    return abs((right_date - left_date).days) <= max_days
+
+
+def _capture_temporal(page_date, captures, policy=TEMPORAL_POLICY):
+    page = _parse_iso_date(page_date)
+    if page is None:
         return "undated-unknown"
-    compatible = [_date_diff_compatible(page_date, observed) for observed in dates]
-    if any(value is None for value in compatible):
+    dates = [_parse_iso_date(capture.captured_at) for capture in captures]
+    if not dates or any(value is None for value in dates):
         return "undated-unknown"
+    compatible = [
+        _within_policy_window(page, observed, policy.destination_capture_max_days)
+        for observed in dates
+    ]
     return "dated-compatible" if all(compatible) else "dated-conflicting"
 
 
-def project_candidate_view(missing, captures, aliases, withheld_locators=()):
-    """Build candidate view after removing withheld occurrences and rebuilding indexes."""
-    withheld = frozenset(withheld_locators)
-    visible = tuple(c for c in captures if c.source_locator not in withheld)
-    return CandidateView(missing, visible, tuple(aliases))
+def assess_alias_temporal(page_date, alias, destination_captures,
+                          policy=TEMPORAL_POLICY):
+    """Explicit, independently assessed alias observation and destination dates."""
+    page = _parse_iso_date(page_date)
+    observed = _parse_iso_date(alias.observed_date)
+    if page is None or observed is None:
+        return "undated-unknown", "alias-observation-date-unknown"
+    if not _within_policy_window(page, observed, policy.alias_observation_max_days):
+        return "dated-conflicting", "alias-observation-window-exceeded"
+    capture_dates = [_parse_iso_date(capture.captured_at)
+                     for capture in destination_captures]
+    if policy.require_destination_capture_date and (
+            not capture_dates or any(value is None for value in capture_dates)):
+        return "undated-unknown", "destination-capture-date-unknown"
+    if any(not _within_policy_window(page, value, policy.destination_capture_max_days)
+           for value in capture_dates if value is not None):
+        return "dated-conflicting", "destination-capture-date-conflict"
+    return "dated-compatible", ""
+
+
+def _valid_payload_hint(hint):
+    return (isinstance(hint, SyntheticPayloadHint)
+            and isinstance(hint.payload_sha256, str)
+            and len(hint.payload_sha256) == 64
+            and all(ch in "0123456789abcdef" for ch in hint.payload_sha256)
+            and isinstance(hint.provenance_locator, str)
+            and hint.provenance_locator.startswith("synthetic:independent:")
+            and hint.independently_established is True)
+
+
+def project_candidate_view(missing, captures, aliases, withheld_locators=(),
+                           withheld_captures=(), withheld_aliases=(),
+                           baseline_captures=()):
+    """Build candidate view after removing withheld evidence and rebuilding indexes."""
+    withheld = set(withheld_locators)
+    withheld_urls = set()
+    withheld_digests = set()
+    for capture in withheld_captures:
+        withheld.add(capture.source_locator)
+        withheld_urls.add(capture.url)
+        withheld_digests.add(capture.payload_sha256)
+    for alias in withheld_aliases:
+        withheld.add(alias.evidence_locator)
+        if alias.identity_evidence_locator:
+            withheld.add(alias.identity_evidence_locator)
+        withheld_urls.add(alias.to_url)
+
+    def capture_allowed(capture):
+        return (capture.source_locator not in withheld
+                and capture.url not in withheld_urls
+                and capture.payload_sha256 not in withheld_digests)
+
+    def alias_allowed(alias):
+        if alias.evidence_locator in withheld:
+            return False
+        if alias.identity_evidence_locator and alias.identity_evidence_locator in withheld:
+            return False
+        if alias.to_url in withheld_urls:
+            return False
+        return True
+
+    visible_captures = tuple(c for c in captures if capture_allowed(c))
+    visible_baseline = tuple(c for c in baseline_captures if capture_allowed(c))
+    visible_aliases = tuple(a for a in aliases if alias_allowed(a))
+    hint = missing.payload_hint
+    if (hint is not None
+            and (not _valid_payload_hint(hint)
+                 or hint.provenance_locator in withheld
+                 or hint.payload_sha256 in withheld_digests)):
+        missing = replace(missing, payload_hint=None)
+    return CandidateView(missing, visible_captures, visible_aliases,
+                         baseline_captures=visible_baseline)
 
 
 def isolate_candidate_view(case):
-    return project_candidate_view(case.missing, case.captures, case.aliases)
+    return project_candidate_view(
+        case.missing, case.captures, case.aliases,
+        withheld_captures=case.truth.withheld_captures,
+        withheld_aliases=case.truth.withheld_aliases,
+        baseline_captures=case.baseline_captures)
 
 
 def serialize_candidate_view(view):
     """Deterministic, JSON-safe representation used only for isolation checks."""
-    def cap(c):
-        return asdict(c)
     return {
         "missing": asdict(view.missing),
-        "captures": [cap(c) for c in view.captures],
+        "captures": [asdict(c) for c in view.captures],
         "aliases": [asdict(a) for a in view.aliases],
+        "baseline_captures": [asdict(c) for c in view.baseline_captures],
         "exact_keys": sorted(view.exact),
         "payload_keys": sorted(view.by_payload),
         "basename_keys": sorted("/".join(k) for k in view.by_host_basename),
@@ -232,8 +355,71 @@ def _merge_proposals(proposals):
     return tuple(sorted(merged, key=_proposal_sort_key))
 
 
+class ReconstructionBaselineAdapter:
+    """Adapter from existing reconstruction baseline resolver to the trial view."""
+
+    version = BASELINE_ADAPTER_VERSION
+
+    def __init__(self, view):
+        self.view = view
+        self.rows = []
+        self.index = defaultdict(list)
+        self.folded = defaultdict(list)
+        self.by_locator = {}
+        for ordinal, capture in enumerate(view.baseline_captures):
+            parsed = _parse_url(capture.url)
+            if parsed is None or parsed.scheme not in ("http", "https"):
+                continue
+            host = (parsed.hostname or "").lower()
+            path = (parsed.path or "/").encode("utf-8")
+            if parsed.query:
+                path += b"?" + parsed.query.encode("utf-8")
+            row = {
+                "id": ordinal,
+                "archive_sha256": capture.archive_id,
+                "member_ordinal": ordinal,
+                "sha256": capture.payload_sha256,
+                "size": capture.payload_size,
+                "host": host,
+                "path_hex": path.hex(),
+                "url": capture.url,
+                "source_locator": capture.source_locator,
+            }
+            self.rows.append(row)
+            self.index[(host, path)].append(row)
+            if b"?" not in path:
+                self.folded[(host, path.lower())].append(row)
+            self.by_locator[capture.source_locator] = capture
+
+    def _temporal(self, source_locators):
+        captures = [self.by_locator[locator] for locator in source_locators
+                    if locator in self.by_locator]
+        return _capture_temporal(self.view.missing.page_date, captures)
+
+    def resolve_proposals(self, view=None):
+        view = view or self.view
+        if not self.rows:
+            return ()
+        matches, method = reference_candidates(
+            view.missing.target_url, view.missing.source_encoding,
+            self.index, self.folded)
+        target, method = choose_reference(
+            matches, method, view.missing.source_archive_sha256)
+        if target is not None:
+            locator = target["source_locator"]
+            return (Proposal(
+                "confirmed-url-capture", target["url"], target["sha256"],
+                (locator,), self._temporal((locator,)), "baseline:" + method),)
+        if matches and method == "conflicting-candidates":
+            return tuple(Proposal(
+                "ambiguous", row["url"], row["sha256"], (row["source_locator"],),
+                self._temporal((row["source_locator"],)),
+                "baseline:conflicting-candidates") for row in matches)
+        return ()
+
+
 def _method_baseline(view):
-    return ()
+    return ReconstructionBaselineAdapter(view).resolve_proposals(view)
 
 
 def _method_exact(view):
@@ -269,6 +455,11 @@ def _method_alias(view):
             continue
         if alias.evidence_kind not in ("dated-link", "dated-directory", "dated-profile"):
             continue
+        if not (alias.identity_established and alias.identity_evidence_locator):
+            proposals.append(Proposal("unresolved", alias.to_url, None,
+                                      (alias.evidence_locator,), "undated-unknown",
+                                      "alias-identity-evidence-missing", True))
+            continue
         captures = view.exact.get(alias.to_url, ())
         if not captures:
             continue
@@ -281,29 +472,26 @@ def _method_alias(view):
         usable = [capture for capture in captures if _usable_capture(capture)]
         if not usable:
             continue
-        if alias.observed_date is None or alias.page_date is None:
-            proposals.append(Proposal("unresolved", alias.to_url, payloads[0],
-                                      tuple(sorted(c.source_locator for c in captures)),
-                                      "undated-unknown", "undated-alias", False))
-            continue
-        compatible = _date_diff_compatible(alias.page_date, alias.observed_date)
-        if compatible:
-            proposals.append(Proposal("confirmed-dated-alias", alias.to_url, payloads[0],
-                                      tuple(sorted(c.source_locator for c in captures)),
-                                      "dated-compatible"))
-        else:
+        temporal, reason = assess_alias_temporal(
+            view.missing.page_date or alias.page_date, alias, captures)
+        locators = tuple(sorted(c.source_locator for c in captures))
+        if temporal == "dated-compatible":
+            proposals.append(Proposal("confirmed-dated-alias", alias.to_url,
+                                      payloads[0], locators, temporal))
+        elif temporal == "dated-conflicting":
             proposals.append(Proposal("ambiguous", alias.to_url, payloads[0],
-                                      tuple(sorted(c.source_locator for c in captures)),
-                                      "dated-conflicting" if compatible is False else "undated-unknown",
-                                      "alias-date-conflict", False))
+                                      locators, temporal, reason, False))
+        else:
+            proposals.append(Proposal("unresolved", alias.to_url, payloads[0],
+                                      locators, temporal, reason, False))
     return tuple(proposals)
 
 
 def _method_payload(view):
-    hint = view.missing.payload_hint_sha256
-    if not hint:
+    hint = view.missing.payload_hint
+    if not _valid_payload_hint(hint):
         return ()
-    matches = [capture for capture in view.by_payload.get(hint, ())
+    matches = [capture for capture in view.by_payload.get(hint.payload_sha256, ())
                if capture.url != view.missing.target_url and _usable_capture(capture)]
     if not matches:
         return ()
@@ -360,6 +548,13 @@ class RecoveryBudgetError(RuntimeError):
 
 
 def _default_rss_kib():
+    try:
+        with open("/proc/self/status", encoding="utf-8") as stream:
+            for line in stream:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
     try:
         return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     except Exception:
@@ -449,6 +644,299 @@ class ResourceGuard:
         }
 
 
+def host_capacity_preflight(target_path, *, budget=None,
+                            host_memory_reserve_bytes=2 * 1024**3,
+                            host_disk_reserve_bytes=1 * 1024**3,
+                            ledger_reserve_bytes=20 * 1024**2,
+                            meminfo_path="/proc/meminfo", disk_usage=shutil.disk_usage):
+    """Read-only host reserve check before starting a bounded run."""
+    budget = budget or RunBudget()
+    mem_required = budget.max_rss_kib * 1024 + host_memory_reserve_bytes
+    disk_required = (budget.max_scratch_bytes + ledger_reserve_bytes
+                     + host_disk_reserve_bytes)
+    reasons = []
+    mem_available = None
+    try:
+        with open(meminfo_path, encoding="utf-8") as stream:
+            for line in stream:
+                if line.startswith("MemAvailable:"):
+                    mem_available = int(line.split()[1]) * 1024
+                    break
+    except (OSError, ValueError):
+        mem_available = None
+    if mem_available is None:
+        reasons.append("mem-available-unreadable")
+    elif mem_available < mem_required:
+        reasons.append("insufficient-available-memory")
+    try:
+        disk_free = disk_usage(target_path).free
+    except OSError:
+        disk_free = None
+        reasons.append("disk-usage-unreadable")
+    if disk_free is not None and disk_free < disk_required:
+        reasons.append("insufficient-free-disk")
+    return {
+        "result": "PASS" if not reasons else "FAIL",
+        "scope": "host-capacity-preflight",
+        "mem_available_bytes": mem_available,
+        "mem_required_bytes": mem_required,
+        "disk_free_bytes": disk_free,
+        "disk_required_bytes": disk_required,
+        "reasons": reasons,
+        "mainframe_untouched": True,
+    }
+
+
+class GuardedReader:
+    """Payload reader charging candidate-analysis bytes to the guard."""
+
+    def __init__(self, guard, *, phase="candidate-read"):
+        self.guard = guard
+        self.phase = phase
+
+    def read_file(self, path, *, chunk_size=1024 * 1024):
+        digest = sha256()
+        total = 0
+        with open(path, "rb") as stream:
+            while True:
+                remaining = (self.guard.budget.max_analysis_payload_bytes
+                             - self.guard.candidate_payload_bytes_read)
+                if remaining <= 0:
+                    probe = stream.read(1)
+                    if not probe:
+                        break
+                    self.guard.charge_payload_read(1, phase=self.phase)
+                data = stream.read(min(chunk_size, remaining + 1))
+                if not data:
+                    break
+                self.guard.charge_payload_read(len(data), phase=self.phase)
+                digest.update(data)
+                total += len(data)
+        return total, digest.hexdigest()
+
+
+class GuardedScratch:
+    """Private scratch writer enforcing scratch budget before creating files."""
+
+    def __init__(self, guard, root, *, phase="scratch-write"):
+        self.guard = guard
+        self.root = os.path.abspath(os.fspath(root))
+        self.phase = phase
+
+    def write(self, relative, data, *, mode=0o600):
+        if not isinstance(data, (bytes, bytearray)):
+            raise TypeError("Scratch data must be bytes")
+        candidate = os.path.abspath(os.path.join(self.root, relative))
+        if os.path.commonpath([candidate, self.root]) != self.root or candidate == self.root:
+            raise ValueError("Scratch path escapes private root")
+        if os.path.lexists(candidate):
+            raise FileExistsError(candidate)
+        parent = os.path.dirname(candidate)
+        real_parent = os.path.realpath(parent)
+        real_root = os.path.realpath(self.root)
+        if (not os.path.isdir(parent)
+                or not (real_parent == real_root
+                        or real_parent.startswith(real_root + os.sep))):
+            raise ValueError("Scratch parent is outside private root")
+        self.guard.charge_scratch(len(data), phase=self.phase)
+        fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     mode)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except Exception:
+            try:
+                os.unlink(candidate)
+            except OSError:
+                pass
+            raise
+        return candidate
+
+
+def write_failure_receipt(receipt_path, receipt):
+    """Atomically publish exclusive 0600 diagnostic receipt; preserve old receipts."""
+    path = os.path.abspath(os.fspath(receipt_path))
+    directory = os.path.dirname(path)
+    if os.path.lexists(path):
+        raise FileExistsError(path)
+    payload = json.dumps(receipt, sort_keys=True, indent=2).encode("utf-8") + b"\n"
+    temporary = os.path.join(
+        directory, f".{os.path.basename(path)}.tmp.{os.getpid()}.{time.time_ns()}")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if os.path.lexists(path):
+            raise FileExistsError(path)
+        os.replace(temporary, path)
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _process_tree_pids(root_pid):
+    seen = set()
+    stack = [root_pid]
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        task_dir = f"/proc/{pid}/task"
+        try:
+            tids = os.listdir(task_dir)
+        except OSError:
+            continue
+        for tid in tids:
+            try:
+                with open(f"{task_dir}/{tid}/children", encoding="utf-8") as stream:
+                    stack.extend(int(value) for value in stream.read().split())
+            except (OSError, ValueError):
+                continue
+    return seen
+
+
+def _process_tree_rss_bytes(root_pid):
+    total = 0
+    for pid in _process_tree_pids(root_pid):
+        try:
+            with open(f"/proc/{pid}/status", encoding="utf-8") as stream:
+                for line in stream:
+                    if line.startswith("VmRSS:"):
+                        total += int(line.split()[1]) * 1024
+                        break
+        except (OSError, ValueError):
+            continue
+    return total
+
+
+def run_with_watchdog(argv, *, timeout_seconds, max_memory_bytes, receipt_path,
+                      cwd=None, env=None, poll_interval=0.05,
+                      terminate_grace=0.5):
+    """External minimal watchdog with actual timeout/memory/signal enforcement."""
+    receipt_path = os.path.abspath(os.fspath(receipt_path))
+    if os.path.lexists(receipt_path):
+        raise FileExistsError(receipt_path)
+    if timeout_seconds <= 0 or max_memory_bytes <= 0:
+        raise ValueError("Watchdog limits must be positive")
+    start = time.monotonic()
+    process = subprocess.Popen(
+        list(argv), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True)
+    pending_signal = [None]
+    previous_handlers = {}
+    try:
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            try:
+                previous_handlers[signum] = signal.getsignal(signum)
+                signal.signal(signum, lambda number, frame: pending_signal.__setitem__(0, number))
+            except (ValueError, OSError):
+                pass
+        reason = None
+        peak_rss = 0
+        try:
+            while True:
+                if process.poll() is not None:
+                    break
+                if pending_signal[0] is not None:
+                    reason = "interrupted"
+                    break
+                elapsed = time.monotonic() - start
+                rss = _process_tree_rss_bytes(process.pid)
+                if rss > peak_rss:
+                    peak_rss = rss
+                if elapsed > timeout_seconds:
+                    reason = "timeout"
+                    break
+                if rss > max_memory_bytes:
+                    reason = "memory-limit"
+                    break
+                time.sleep(min(poll_interval,
+                               max(0.001, timeout_seconds - elapsed)))
+        finally:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                deadline = time.monotonic() + terminate_grace
+                while process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(min(0.02, terminate_grace))
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                try:
+                    process.wait(timeout=terminate_grace)
+                except subprocess.TimeoutExpired:
+                    pass
+            else:
+                process.wait()
+        elapsed = time.monotonic() - start
+        exit_code = process.returncode
+        if reason is None and exit_code != 0:
+            reason = "nonzero-exit"
+        if reason is None:
+            return {
+                "result": "PASS",
+                "reason": "",
+                "exit_code": 0,
+                "child_pid": process.pid,
+                "elapsed_seconds": round(elapsed, 6),
+                "peak_rss_bytes": peak_rss,
+                "receipt_path": None,
+            }
+        result = "INTERRUPTED" if reason == "interrupted" else (
+            "BUDGET_EXCEEDED" if reason in ("timeout", "memory-limit")
+            else "WATCHDOG_FAILURE")
+        receipt = {
+            "result": result,
+            "reason": reason,
+            "signal": pending_signal[0],
+            "child_pid": process.pid,
+            "exit_code": exit_code,
+            "elapsed_seconds": round(elapsed, 6),
+            "peak_rss_bytes": peak_rss,
+            "limits": {
+                "timeout_seconds": timeout_seconds,
+                "max_memory_bytes": max_memory_bytes,
+            },
+            "mainframe_untouched": True,
+        }
+        write_failure_receipt(receipt_path, receipt)
+        return {
+            "result": result,
+            "reason": reason,
+            "signal": pending_signal[0],
+            "exit_code": exit_code,
+            "child_pid": process.pid,
+            "elapsed_seconds": round(elapsed, 6),
+            "peak_rss_bytes": peak_rss,
+            "receipt_path": receipt_path,
+        }
+    finally:
+        for signum, handler in previous_handlers.items():
+            try:
+                signal.signal(signum, handler)
+            except (ValueError, OSError):
+                pass
+
+
 def _classify(proposals, *, overflow, dropped, conflict):
     proposal_count = len(proposals) + dropped
     retained_count = len(proposals)
@@ -481,7 +969,7 @@ def _classify(proposals, *, overflow, dropped, conflict):
 
 
 def _aggregate(outcomes, rows, guard, *, global_truncated, cutoff, max_candidates,
-               global_limit, result):
+               global_limit, result, method_fingerprint):
     by_method = {}
     for method in METHOD_NAMES:
         method_outcomes = [o for o in outcomes if o.method == method]
@@ -514,7 +1002,22 @@ def _aggregate(outcomes, rows, guard, *, global_truncated, cutoff, max_candidate
         "result": result,
         "public_scope": "aggregate-only-synthetic",
         "method_version": METHOD_VERSION,
-        "method_fingerprint": METHOD_FINGERPRINT,
+        "method_fingerprint": method_fingerprint,
+        "schema_version": SCHEMA_VERSION,
+        "temporal_policy": {
+            "version": TEMPORAL_POLICY.policy_version,
+            "fingerprint": TEMPORAL_POLICY_FINGERPRINT,
+            "alias_observation_max_days": TEMPORAL_POLICY.alias_observation_max_days,
+            "destination_capture_max_days": TEMPORAL_POLICY.destination_capture_max_days,
+            "require_identity_evidence": TEMPORAL_POLICY.require_identity_evidence,
+            "require_destination_capture_date": TEMPORAL_POLICY.require_destination_capture_date,
+        },
+        "baseline_adapter": {
+            "method": "M0-baseline",
+            "adapter_version": BASELINE_ADAPTER_VERSION,
+            "implementation": "geocities_rebuild.international_pilot.reference_candidates+choose_reference",
+            "synthetic_placeholder": False,
+        },
         "methods": list(METHOD_NAMES),
         "case_count": len({o.target_ordinal for o in outcomes}),
         "pairs_evaluated": len(outcomes),
@@ -589,9 +1092,12 @@ def score_synthetic(cases, result):
     }
 
 
-def run_synthetic_study(cases, *, budget=None, max_candidates=5, global_limit=2000,
-                        guard=None, clock=None, rss_kib=None):
+def run_synthetic_study(cases, *, budget=None, max_candidates=DEFAULT_MAX_CANDIDATES,
+                        global_limit=DEFAULT_GLOBAL_ROW_LIMIT, guard=None, clock=None,
+                        rss_kib=None, receipt_path=None):
     guard = guard or ResourceGuard(budget or RunBudget(), clock=clock, rss_kib=rss_kib)
+    method_fingerprint = study_fingerprint(max_candidates=max_candidates,
+                                           global_limit=global_limit)
     outcomes = []
     rows = []
     global_truncated = False
@@ -673,7 +1179,8 @@ def run_synthetic_study(cases, *, budget=None, max_candidates=5, global_limit=20
             result = "PASS"
         aggregate = _aggregate(outcomes, rows, guard, global_truncated=global_truncated,
                                cutoff=cutoff, max_candidates=max_candidates,
-                               global_limit=global_limit, result=result)
+                               global_limit=global_limit, result=result,
+                               method_fingerprint=method_fingerprint)
         return {
             "result": result,
             "aggregate": aggregate,
@@ -688,13 +1195,16 @@ def run_synthetic_study(cases, *, budget=None, max_candidates=5, global_limit=20
             {"outcomes": [asdict(o) for o in outcomes],
              "ledger": ledger_rows},
             sort_keys=True).encode("utf-8")).hexdigest()
+        receipt = dict(error.receipt, partial_ledger_sha256=partial_digest,
+                       total_pairs=total_pairs)
+        if receipt_path is not None:
+            receipt["receipt_path"] = write_failure_receipt(receipt_path, receipt)
         return {
             "result": "BUDGET_EXCEEDED",
             "aggregate": None,
             "outcomes": outcomes,
             "ledger": ledger_rows,
-            "budget_receipt": dict(error.receipt, partial_ledger_sha256=partial_digest,
-                                   total_pairs=total_pairs),
+            "budget_receipt": receipt,
             "global_truncated": False,
             "cutoff_marker": None,
         }
@@ -811,7 +1321,7 @@ def _missing(family, index):
 def build_synthetic_cases():
     """Return 18 families × 6 = 108 deterministic synthetic labelled cases."""
     cases = []
-    for family in range(1, 19):
+    for family in range(1, 22):
         for index in range(6):
             host, page_id, directory, target_url = _missing(family, index)
             captures = []
@@ -841,14 +1351,18 @@ def build_synthetic_cases():
                 ])
                 identity, temporal, negative = "confirmed-url-capture", "undated-unknown", False
             elif family in (5, 6):
-                payload_hint = _digest("synthetic-payload:" + f"f{family}-{index}")
+                payload_hint = SyntheticPayloadHint(
+                    _digest("synthetic-payload:" + f"f{family}-{index}"),
+                    f"synthetic:independent:hint:f{family}-{index}", True)
                 payload_host = host if family == 5 else f"cdn-f{family}-{index}.invalid"
                 capture_url = f"http://{payload_host}/shared/f{family}/{index}/asset.gif"
                 captures.append(_capture(capture_url, f"f{family}-{index}"))
                 expected_method = "M3-payload"
                 identity, temporal = "inferred-payload-substitution", "undated-unknown"
             elif family == 7:
-                payload_hint = _digest("synthetic-payload:" + f"f7-{index}")
+                payload_hint = SyntheticPayloadHint(
+                    _digest("synthetic-payload:" + f"f7-{index}"),
+                    f"synthetic:independent:hint:f7-{index}", True)
                 captures.extend([
                     _capture(f"http://{host}/shared/a/{index}.gif", f"f7-{index}"),
                     _capture(f"http://{host}/shared/b/{index}.gif", f"f7-{index}"),
@@ -942,7 +1456,8 @@ def build_synthetic_cases():
                 aliases.append(SyntheticAlias(
                     target_url, alias_url, "dated-directory",
                     f"synthetic:alias:f17-{index}", observed_date=page_date,
-                    page_date=page_date))
+                    page_date=page_date, identity_established=True,
+                    identity_evidence_locator=f"synthetic:identity:f17-{index}"))
                 expected_method = "M2-dated-alias"
                 identity, temporal, negative = "confirmed-dated-alias", "dated-compatible", False
             elif family == 18:
@@ -952,9 +1467,44 @@ def build_synthetic_cases():
                 aliases.append(SyntheticAlias(
                     target_url, alias_url, "dated-link",
                     f"synthetic:alias:f18-{index}", observed_date="2003-07-01",
-                    page_date=page_date))
+                    page_date=page_date, identity_established=True,
+                    identity_evidence_locator=f"synthetic:identity:f18-{index}"))
                 expected_method = "M2-dated-alias"
                 identity, temporal = "ambiguous", "dated-conflicting"
+            elif family == 19:
+                alias_url = f"http://{host}/alias/f19/{index}/landing.html"
+                page_date = "2001-08-01"
+                captures.append(_capture(alias_url, f"f19-{index}", captured_at=None))
+                aliases.append(SyntheticAlias(
+                    target_url, alias_url, "dated-link",
+                    f"synthetic:alias:f19-{index}", observed_date=page_date,
+                    page_date=page_date, identity_established=True,
+                    identity_evidence_locator=f"synthetic:identity:f19-{index}"))
+                expected_method = "M2-dated-alias"
+                identity, temporal = "unresolved", "undated-unknown"
+            elif family == 20:
+                alias_url = f"http://{host}/alias/f20/{index}/landing.html"
+                page_date = "2001-09-01"
+                captures.append(_capture(alias_url, f"f20-{index}", captured_at="2003-09-01"))
+                aliases.append(SyntheticAlias(
+                    target_url, alias_url, "dated-profile",
+                    f"synthetic:alias:f20-{index}", observed_date=page_date,
+                    page_date=page_date, identity_established=True,
+                    identity_evidence_locator=f"synthetic:identity:f20-{index}"))
+                expected_method = "M2-dated-alias"
+                identity, temporal = "ambiguous", "dated-conflicting"
+            elif family == 21:
+                alias_url = f"http://{host}/alias/f21/{index}/landing.html"
+                page_date = "2001-10-01"
+                captures.append(_capture(alias_url, f"f21-{index}", captured_at=page_date))
+                aliases.append(SyntheticAlias(
+                    target_url, alias_url,
+                    ("dated-link", "dated-directory", "dated-profile")[index % 3],
+                    f"synthetic:alias:f21-{index}", observed_date=page_date,
+                    page_date=page_date, identity_established=False,
+                    identity_evidence_locator=None))
+                expected_method = "M2-dated-alias"
+                identity, temporal = "unresolved", "undated-unknown"
 
             missing = MissingView(
                 case_id=f"S{family:02d}-{index}",
@@ -963,18 +1513,68 @@ def build_synthetic_cases():
                 target_url=target_url,
                 role="src" if index % 2 else "href",
                 page_date=page_date,
-                payload_hint_sha256=payload_hint,
+                payload_hint=payload_hint,
             )
             withheld = (_capture(f"http://{host}/withheld/f{family:02d}/{index}/truth.gif",
                                  f"withheld-f{family}-{index}",
                                  locator=f"synthetic:withheld:{family}-{index}:secret"),
                         ) if family == 1 and index == 0 else ()
+            withheld_aliases = (SyntheticAlias(
+                target_url, f"http://{host}/withheld-alias/{index}/secret.html",
+                "dated-link", f"synthetic:withheld-alias:{index}:secret",
+                observed_date="2001-01-01", page_date="2001-01-01",
+                identity_established=True,
+                identity_evidence_locator=f"synthetic:withheld-identity:{index}:secret",
+            ),) if family == 1 and index == 0 else ()
             cases.append(SyntheticCase(
                 missing=missing,
                 captures=tuple(captures),
                 aliases=tuple(aliases),
-                truth=Truth(identity, temporal, negative, withheld_captures=withheld),
+                truth=Truth(identity, temporal, negative, withheld_captures=withheld,
+                            withheld_aliases=withheld_aliases),
                 scenario_family=f"family-{family:02d}",
                 expected_method=expected_method,
             ))
     return tuple(cases)
+
+
+FINGERPRINTED_HELPERS = (
+    "TemporalPolicy", "SyntheticAlias", "MissingView", "SyntheticPayloadHint",
+    "ReconstructionBaselineAdapter", "_capture_temporal", "assess_alias_temporal",
+    "_valid_payload_hint", "project_candidate_view", "_merge_proposals", "_classify",
+)
+
+
+def study_fingerprint(*, temporal_policy=TEMPORAL_POLICY, method_order=METHOD_NAMES,
+                      max_candidates=DEFAULT_MAX_CANDIDATES,
+                      global_limit=DEFAULT_GLOBAL_ROW_LIMIT,
+                      schema_version=SCHEMA_VERSION, method_version=METHOD_VERSION,
+                      baseline_adapter_version=BASELINE_ADAPTER_VERSION,
+                      methods=None, method_sources=None, helper_sources=None):
+    methods = methods or _METHOD_FUNCS
+    if method_sources is None:
+        method_sources = {name: inspect.getsource(func)
+                          for name, func in methods.items()}
+    if helper_sources is None:
+        helper_sources = {name: inspect.getsource(globals()[name])
+                          for name in FINGERPRINTED_HELPERS}
+    material = {
+        "method_version": method_version,
+        "schema_version": schema_version,
+        "baseline_adapter_version": baseline_adapter_version,
+        "temporal_policy": asdict(temporal_policy),
+        "temporal_policy_fingerprint": sha256(
+            json.dumps(asdict(temporal_policy), sort_keys=True).encode("utf-8")).hexdigest(),
+        "method_order": list(method_order),
+        "candidate_limits": {
+            "per_method_target_rows": max_candidates,
+            "global_rows": global_limit,
+        },
+        "method_sources": dict(sorted(method_sources.items())),
+        "helper_sources": dict(sorted(helper_sources.items())),
+    }
+    encoded = json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+METHOD_FINGERPRINT = study_fingerprint()
