@@ -32,6 +32,17 @@ secret or database content was read.
   existing service-password/service-state mechanism under XDG config/state. The
   state/config JSON files contain secret material and must never be read,
   printed, deleted or committed.
+- **Runtime metadata lifecycle (v2.7.0, verified from live observation):**
+  `xdg-config/opencode/service.json` is persistent service credential/config
+  metadata (present across server shutdown). `xdg-state/opencode/service.json`
+  is runtime metadata containing server id/url/pid/version state: it is
+  created while `serve --service` runs and removed by a clean shutdown; the
+  observed failed activation had no `xdg-state/opencode/service.json` after
+  graceful shutdown. `xdg-data/opencode/opencode.db` is persistent session
+  database metadata. Therefore runtime state `service.json` may be absent
+  before startup, while config `service.json` and `opencode.db` remain required
+  and all metadata that is present must pass path/type/owner/device/permission
+  checks.
 - Using native `opencode service start|stop|restart` while systemd supervises
   the same server would create competing supervisors. Systemd must be the sole
   supervisor and must invoke `serve --service` directly; native service
@@ -56,7 +67,7 @@ Installed root-owned files after owner approval:
   1 historical dangling-symlink fix), installed 0755 root:root. Reviewed
   SHA-256 values:
   - `geocities_rebuild/geo49/preflight.py`:
-    `fe1332c77ab2d57ae1001dd748b443fa52cdf20c45e7e1b7713ffa868bd837a8`
+    `183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f`
   - `geocities_rebuild/geo49/mounts.py`:
     `0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87`
 - `/etc/geocities/research-mounts.tsv` and
@@ -95,9 +106,14 @@ See `deploy/geo51/geocities-opencode.service` for the exact file. Key behavior:
      mount), each required app/XDG/TMP/db path is on the Samsung mount with safe
      permissions, OpenCode binary is real/executable, and no competing
      `opencode serve --service` process or listener on port 49374 exists.
+     Persistent config `service.json` and `opencode.db` are required; runtime
+     state `service.json` may be absent before startup and, when present, is
+     validated for path/type/owner/device/permissions.
   2. Existing `geo49_preflight.py` direct mode: verifies approved storage
      identity, actual mount info/UUID device/mount options, access matrix,
-     runtime metadata and read-only research sources; emits only aggregate JSON.
+     runtime metadata (optional runtime state `service.json`; persistent config
+     and database remain required) and read-only research sources; emits only
+     aggregate JSON.
 - Crash recovery: `Restart=on-failure`, `RestartSec=5`,
   `StartLimitIntervalSec=300`, `StartLimitBurst=5`, `TimeoutStartSec=120`,
   `TimeoutStopSec=60`, `KillMode=mixed`, `KillSignal=SIGTERM`, journal logging
@@ -126,8 +142,8 @@ The reviewed staged-file SHA-256 pins are:
 
 ```text
 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092  geocities-opencode.service
-2fe0e9b421edb1876e29e6888afe85413ac10a60a900ae8f76d78503fe8036da  geo51_service_guard.py
-fe1332c77ab2d57ae1001dd748b443fa52cdf20c45e7e1b7713ffa868bd837a8  geo49_preflight.py
+5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7  geo51_service_guard.py
+183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f  geo49_preflight.py
 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87  geo49_mounts.py
 ```
 
@@ -168,8 +184,8 @@ chmod -R go-w "$stage"
 chmod 0700 "$stage"
 cat > "$stage/SHA256SUMS" <<'EOF'
 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092  geocities-opencode.service
-2fe0e9b421edb1876e29e6888afe85413ac10a60a900ae8f76d78503fe8036da  geo51_service_guard.py
-fe1332c77ab2d57ae1001dd748b443fa52cdf20c45e7e1b7713ffa868bd837a8  geo49_preflight.py
+5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7  geo51_service_guard.py
+183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f  geo49_preflight.py
 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87  geo49_mounts.py
 EOF
 chown root:root "$stage/SHA256SUMS"
@@ -278,9 +294,9 @@ check_hash() {
 }
 check_hash 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092 \
   /etc/systemd/system/geocities-opencode.service
-check_hash 2fe0e9b421edb1876e29e6888afe85413ac10a60a900ae8f76d78503fe8036da \
+check_hash 5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7 \
   /usr/local/libexec/geocities/geo51_service_guard.py
-check_hash fe1332c77ab2d57ae1001dd748b443fa52cdf20c45e7e1b7713ffa868bd837a8 \
+check_hash 183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f \
   /usr/local/libexec/geocities/geo49_preflight.py
 check_hash 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87 \
   /usr/local/libexec/geocities/geo49_mounts.py
@@ -383,8 +399,8 @@ check_hash() {
   test "$actual" = "$expected" || { echo "Hash mismatch: $path" >&2; exit 1; }
 }
 check_hash 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092 /etc/systemd/system/geocities-opencode.service
-check_hash 2fe0e9b421edb1876e29e6888afe85413ac10a60a900ae8f76d78503fe8036da /usr/local/libexec/geocities/geo51_service_guard.py
-check_hash fe1332c77ab2d57ae1001dd748b443fa52cdf20c45e7e1b7713ffa868bd837a8 /usr/local/libexec/geocities/geo49_preflight.py
+check_hash 5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7 /usr/local/libexec/geocities/geo51_service_guard.py
+check_hash 183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f /usr/local/libexec/geocities/geo49_preflight.py
 check_hash 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87 /usr/local/libexec/geocities/geo49_mounts.py
 test "$(findmnt -T /srv/geocities -no TARGET)" = "/srv/geocities"
 test "$(findmnt -T /srv/geocities -no FSTYPE)" = "ext4"
@@ -622,7 +638,188 @@ echo "GEO51_MANUAL_RESTORED"
 GEO51_RESTORE_MANUAL
 ```
 
-## 5. Review limitations and safety notes
+## 5. Runtime-state metadata correction and minimal repair/activation block
+
+The first Block 4 attempt failed because both the guard and the GEO49 preflight
+required `xdg-state/opencode/service.json` before startup. OpenCode v2.7.0
+creates that file while the service is running and removes it on clean
+shutdown; the file was observed absent after graceful shutdown and present
+again while a manual server was running (with pid/url matching the live
+process). Config `service.json` and `opencode.db` remained present and are
+still required. Both checks are corrected to allow absent runtime state
+metadata and validate it fully (real path, regular non-symlink type, Samsung
+device, geocities ownership, no group/other permissions) when present.
+
+Updated reviewed file pins:
+
+```text
+82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092  geocities-opencode.service
+5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7  geo51_service_guard.py
+183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f  geo49_preflight.py
+0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87  geo49_mounts.py
+```
+
+The following minimal owner-executable block stages, hash-verifies and installs
+the corrected guard/preflight and reviewed unit, validates the installed
+`-I -P -B` layout, stops the verified legacy manual server if present, enables
+and starts the unit, and validates the service. It is disruptive during the
+switchover and requires explicit owner approval. It installs a bounded failure
+fallback that attempts to restart the legacy manual server if systemd startup
+validation fails, prioritising GeoCities availability. It never reads or
+prints credentials, never modifies service state/database/attachments, and
+does not touch Tailscale, encryption, fstab/crypttab, original storage,
+Mainframe or Gate 2.
+
+```sh
+sudo bash -euo pipefail -s <<'GEO51_REPAIR_ACTIVATE'
+set -euo pipefail
+repo=/srv/geocities/work/GeoCities
+stage=/root/geo51-repair-staging
+pattern='^/home/geocities/\.opencode/bin/opencode serve --service --hostname 127\.0\.0\.1 --port 49374$'
+test ! -L "$repo"
+test -d "$repo"
+test "$(findmnt -T /srv/geocities -no TARGET)" = "/srv/geocities"
+test "$(findmnt -T /srv/geocities -no FSTYPE)" = "ext4"
+install -d -o root -g root -m 0700 "$stage"
+test ! -L "$stage"
+install -o root -g root -m 0644 "$repo/deploy/geo51/geocities-opencode.service" "$stage/geocities-opencode.service"
+install -o root -g root -m 0755 "$repo/deploy/geo51/geo51_service_guard.py" "$stage/geo51_service_guard.py"
+install -o root -g root -m 0755 "$repo/geocities_rebuild/geo49/preflight.py" "$stage/geo49_preflight.py"
+install -o root -g root -m 0755 "$repo/geocities_rebuild/geo49/mounts.py" "$stage/geo49_mounts.py"
+chown -R root:root "$stage"
+chmod -R go-w "$stage"
+chmod 0700 "$stage"
+cat > "$stage/SHA256SUMS" <<'EOF'
+82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092  geocities-opencode.service
+5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7  geo51_service_guard.py
+183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f  geo49_preflight.py
+0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87  geo49_mounts.py
+EOF
+chown root:root "$stage/SHA256SUMS"
+chmod 0600 "$stage/SHA256SUMS"
+(cd "$stage" && sha256sum -c --strict SHA256SUMS)
+/usr/bin/python3 -I -P -B -c 'compile(open("/root/geo51-repair-staging/geo51_service_guard.py", encoding="utf-8").read(), "geo51_service_guard.py", "exec")'
+/usr/bin/python3 -I -P -B -c 'compile(open("/root/geo51-repair-staging/geo49_preflight.py", encoding="utf-8").read(), "geo49_preflight.py", "exec")'
+test -d /usr/local/libexec/geocities
+test -d /etc/geocities
+test ! -L /usr/local/libexec/geocities
+test ! -L /etc/geocities
+test "$(stat -c '%U:%G:%a' /usr/local/libexec/geocities)" = "root:root:755"
+test "$(stat -c '%U:%G:%a' /etc/geocities)" = "root:geocities:750"
+for private in /etc/geocities/research-mounts.tsv /etc/geocities/storage-identity.json; do
+  test -f "$private"
+  test ! -L "$private"
+  test "$(stat -c '%U:%G:%a' "$private")" = "root:geocities:640"
+done
+install -o root -g root -m 0755 "$stage/geo49_preflight.py" /usr/local/libexec/geocities/geo49_preflight.py
+install -o root -g root -m 0755 "$stage/geo49_mounts.py" /usr/local/libexec/geocities/geo49_mounts.py
+install -o root -g root -m 0755 "$stage/geo51_service_guard.py" /usr/local/libexec/geocities/geo51_service_guard.py
+install -o root -g root -m 0644 "$stage/geocities-opencode.service" /etc/systemd/system/geocities-opencode.service
+check_hash() {
+  expected=$1
+  path=$2
+  actual=$(sha256sum "$path" | awk '{print $1}')
+  test "$actual" = "$expected" || { echo "Hash mismatch: $path" >&2; exit 1; }
+}
+check_hash 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092 /etc/systemd/system/geocities-opencode.service
+check_hash 5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7 /usr/local/libexec/geocities/geo51_service_guard.py
+check_hash 183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f /usr/local/libexec/geocities/geo49_preflight.py
+check_hash 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87 /usr/local/libexec/geocities/geo49_mounts.py
+preflight_json=$(sudo -u geocities env   HOME=/home/geocities   XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config   XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data   XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state   XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache   TMPDIR=/srv/geocities/work/tmp   OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db   /usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo49_preflight.py   --inventory /etc/geocities/research-mounts.tsv   --expected-count 32   --storage-identity /etc/geocities/storage-identity.json   --research-mode direct   --direct-source-root /srv/geocities/sources/research   --workdir /srv/geocities/work/GeoCities   --config-dir /srv/geocities/work/opencode/xdg-config/opencode   --data-dir /srv/geocities/work/opencode/xdg-data/opencode   --state-dir /srv/geocities/work/opencode/xdg-state/opencode   --home /home/geocities   --opencode-bin /home/geocities/.opencode/bin/opencode --json)
+printf '%s' "$preflight_json" | /usr/bin/python3 -I -P -B -c   'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS" and d["research_mode"]=="direct" and d["research_entries"]==32 and d["research_mounts"]==32 and d["research_dangling_symlinks_permitted"]==2 and d["srv_mount"]=="verified" and d["storage_identity"]=="verified" and d["access_matrix"]=="verified" and d["runtime_metadata"]=="verified"'
+if ! verify_out=$(systemd-analyze verify --man=no     /etc/systemd/system/geocities-opencode.service /run/systemd/generator/srv-geocities.mount 2>&1); then
+  printf '%s
+' "$verify_out" >&2
+  exit 1
+fi
+if printf '%s
+' "$verify_out" | grep -q 'geocities-opencode.service'; then
+  printf '%s
+' "$verify_out" >&2
+  exit 1
+fi
+systemctl daemon-reload
+systemctl --no-pager reset-failed geocities-opencode.service 2>/dev/null || true
+systemctl enable geocities-opencode.service
+if [ ! -L /etc/systemd/system/srv-geocities.mount.wants/geocities-opencode.service ]; then
+  systemctl add-wants srv-geocities.mount geocities-opencode.service
+fi
+test -L /etc/systemd/system/srv-geocities.mount.wants/geocities-opencode.service
+fallback() {
+  rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ]; then
+    echo "GEO51_REPAIR_ACTIVATION_FAILED; attempting manual availability fallback" >&2
+    systemctl stop geocities-opencode.service 2>/dev/null || true
+    if [ -z "$(pgrep -u geocities -f "$pattern" || true)" ]        && [ -z "$(ss -H -ltn '( sport = :49374 )')" ]; then
+      sudo -u geocities env         HOME=/home/geocities         XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config         XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data         XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state         XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache         TMPDIR=/srv/geocities/work/tmp         OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db         bash -c 'cd /srv/geocities/work/GeoCities; nohup /home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374 >> /srv/geocities/work/opencode/service.log 2>&1 & echo $! > /srv/geocities/work/opencode/service.pid'
+      for _ in $(seq 1 30); do
+        if [ -n "$(ss -H -ltn '( sport = :49374 )')" ]; then break; fi
+        sleep 1
+      done
+      if [ -n "$(ss -H -ltn '( sport = :49374 )')" ]; then
+        echo "GEO51_MANUAL_FALLBACK_RESTORED" >&2
+      else
+        echo "GEO51_MANUAL_FALLBACK_FAILED" >&2
+      fi
+    fi
+  fi
+  exit "$rc"
+}
+trap fallback EXIT
+mapfile -t legacy_pids < <(pgrep -u geocities -f "$pattern" || true)
+if [ "${#legacy_pids[@]}" -gt 1 ]; then
+  echo "Unexpected multiple legacy OpenCode processes" >&2
+  exit 1
+fi
+if [ "${#legacy_pids[@]}" -eq 1 ]; then
+  legacy_pid="${legacy_pids[0]}"
+  test "$(ps -ww -p "$legacy_pid" -o user= | tr -d ' ')" = "geocities"
+  test "$(ps -ww -p "$legacy_pid" -o args=)" = "/home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374"
+  sudo -u geocities kill -TERM "$legacy_pid"
+  deadline=$((SECONDS + 60))
+  while [ -n "$(pgrep -u geocities -f "$pattern" || true)" ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "Legacy OpenCode process did not stop within 60s" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+fi
+test -z "$(pgrep -u geocities -f "$pattern" || true)"
+test -z "$(ss -H -ltn '( sport = :49374 )')"
+systemctl start geocities-opencode.service
+deadline=$((SECONDS + 30))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  active=$(systemctl --no-pager is-active geocities-opencode.service || true)
+  listeners=$(ss -H -ltn '( sport = :49374 )')
+  if [ "$active" = "active" ] && [ -n "$listeners" ]; then break; fi
+  sleep 1
+done
+test "$(systemctl --no-pager is-active srv-geocities.mount)" = "active"
+test "$(systemctl --no-pager is-active geocities-opencode.service)" = "active"
+main_pid=$(systemctl show -p MainPID --value geocities-opencode.service)
+test "$main_pid" -gt 1
+test "$(ps -ww -p "$main_pid" -o user= | tr -d ' ')" = "geocities"
+test "$(ps -ww -p "$main_pid" -o group= | tr -d ' ')" = "geocities"
+test "$(ps -ww -p "$main_pid" -o args=)" = "/home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374"
+grep -q '/system.slice/geocities-opencode.service$' "/proc/$main_pid/cgroup"
+listeners=$(ss -H -ltn '( sport = :49374 )')
+test "$(printf '%s
+' "$listeners" | sed '/^$/d' | wc -l)" -eq 1
+printf '%s
+' "$listeners" | grep -q '127\.0\.0\.1:49374'
+mapfile -t service_pids < <(pgrep -u geocities -f "$pattern" || true)
+test "${#service_pids[@]}" -eq 1
+test "${service_pids[0]}" = "$main_pid"
+journalctl -u geocities-opencode.service -b --no-pager | grep -F 'GEO51_SERVICE_GUARD_PASS' >/dev/null
+journalctl -u geocities-opencode.service -b --no-pager | grep -F '"srv_mount": "verified"' >/dev/null
+trap - EXIT
+echo "GEO51_REPAIRED_AND_ACTIVATED"
+GEO51_REPAIR_ACTIVATE
+```
+
+## 6. Review limitations and safety notes
 
 - This is a proposed deployment; systemd activation, delayed-unlock behavior
   and controlled reboot have not been executed or claimed as verified.

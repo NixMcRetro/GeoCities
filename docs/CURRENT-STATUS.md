@@ -16,9 +16,14 @@ Independent owner terminal and OpenCode Desktop verification completed successfu
 
 **OpenCode persistent-service follow-up:** proposal and owner runbook
 [GEO51 persistent OpenCode service](GEO51-PERSISTENT-OPENCODE-SERVICE.md) prepared
-for independent review before activation. No host unit was installed, no service
-was stopped and no reboot was performed; current manually launched service and
-Tailscale routing remain untouched. Gate 2 remains HOLD; Mainframe untouched.
+and iterated with owner/independent review. Block 4 startup initially failed
+because the guard/preflight required ephemeral OpenCode `xdg-state` runtime
+`service.json` before startup; OpenCode v2.7.0 creates that file while running
+and removes it on clean shutdown. Guard and GEO49 preflight now allow absent
+runtime state metadata while still validating path/type/owner/device/permission
+when present; pinned hashes and a minimal owner-executable repair/activation
+block are recorded in the runbook. No reboot or Tailscale/encryption/Mainframe
+change was performed by the agent. Gate 2 remains HOLD; Mainframe untouched.
 
 ---
 ## GEO51 Gate 1 Block 6a — ACL correction and historical dangling symlinks (1 January 2027)

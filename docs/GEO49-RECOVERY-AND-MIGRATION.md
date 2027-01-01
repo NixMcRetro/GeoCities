@@ -100,8 +100,11 @@ package; the aggregate storage inventory recorded below.
   `rw,nosuid,nodev,noexec`, three-area access matrix (`sources` read/traverse
   no-write; `work` read/write/traverse; `preservation` denied), home/workdir,
   OpenCode binary, config/state directories, and metadata-only checks for
-  `service.json` files and `opencode.db` (ownership + `0600`-style no group/other
-  bits). It never reads secrets or database content and writes nothing.
+  persistent config `service.json` and `opencode.db`, plus runtime state
+  `service.json` when present (absent after honest clean shutdown is allowed;
+  ownership/type/path/device and `0600`-style no group/other bits validated
+  whenever present). It never reads secrets or database content and writes
+  nothing.
 - `geocities_rebuild/geo49/install.py` and versioned release package
   `deploy/geo49/release/geo49-1.1.0/`:
   - validates release manifest/root control/expected manifest digest, inventory,
@@ -424,7 +427,7 @@ second server on port 49374 or against the same database.
 | --- | --- |
 | `/srv/geocities` absent/not ext4/options mismatch | Do not start OpenCode; inspect `systemctl status systemd-cryptsetup@…`, `srv-geocities.mount`, `journalctl -b`; owner unlocks at console; preserve `nofail`/isolation; do not create a writable fallback directory |
 | Research mount unit failed / count != 32 | Run `geo49_mounts.py verify`; inspect journal; source missing/conflict/readonly mismatch; fix inventory/source as approved; manager rolled back newly mounted entries on failure; never broaden mounts |
-| OpenCode preflight failed | Run preflight as geocities for reason; verify `/srv/geocities` access matrix, metadata ownership/modes, `service.json`/`opencode.db` presence without printing contents; never chmod/chown home broadly; restore from approved backup if metadata damaged |
+| OpenCode preflight failed | Run preflight as geocities for reason; verify `/srv/geocities` access matrix, metadata ownership/modes, persistent config `service.json`/`opencode.db` presence and runtime state `service.json` validation when present without printing contents; never chmod/chown home broadly; restore from approved backup if metadata damaged |
 | Port 49374 already in use | Inspect `ss -ltnp` / `systemctl status`; do not kill unknown/active process; owner resolves duplicate manual agent instance before starting unit |
 | Authentication fails after service restart | Stop managed unit; do not delete service config/db; restore previous paths/unit via rollback; owner may configure fixed secret in root-only env file outside repo after approval; test on client |
 | Mount stop busy / unexpected mount | Manager refuses rather than force/lazy unmount; inspect processes; owner graceful stop order OpenCode then mounts; retry approved stop |

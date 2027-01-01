@@ -367,6 +367,80 @@ class Geo49HardeningSecurityTests(unittest.TestCase):
             os.chmod(direct_root, 0o700)
             os.chmod(direct_root / "Beta", 0o700)
 
+    def test_runtime_metadata_optional_state_and_unsafe_existing_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            kwargs = self._preflight_fixture(base)
+            config_service = Path(kwargs["config_dir"]) / "service.json"
+            state_service = Path(kwargs["state_dir"]) / "service.json"
+            database = Path(kwargs["data_dir"]) / "opencode.db"
+
+            # Clean shutdown: OpenCode v2.7.0 removes runtime state service.json;
+            # persistent config service.json and session database remain required.
+            state_service.unlink()
+            self.assertEqual(preflight.run_preflight(**kwargs)["result"], "PASS")
+
+            config_service.unlink()
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(**kwargs)
+            config_service.write_text("{}", encoding="utf-8")
+            os.chmod(config_service, 0o600)
+
+            database.unlink()
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(**kwargs)
+            database.write_text("{}", encoding="utf-8")
+            os.chmod(database, 0o600)
+
+            # Present runtime state metadata still receives full validation.
+            state_service.write_text("{}", encoding="utf-8")
+            os.chmod(state_service, 0o600)
+            self.assertEqual(preflight.run_preflight(**kwargs)["result"], "PASS")
+
+            os.chmod(state_service, 0o644)
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(**kwargs)
+            state_service.unlink()
+
+            target = base / "outside-state.json"
+            target.write_text("{}", encoding="utf-8")
+            os.chmod(target, 0o600)
+            state_service.symlink_to(target)
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(**kwargs)
+            state_service.unlink()
+
+            state_service.mkdir()
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(**kwargs)
+            state_service.rmdir()
+
+            # An existing metadata file on a different device is rejected.
+            state_service.write_text("{}", encoding="utf-8")
+            os.chmod(state_service, 0o600)
+            with self.assertRaises(preflight.PreflightError):
+                preflight._check_private_file(
+                    str(state_service), "OpenCode service state metadata",
+                    kwargs["owner_uid"], expected_device=os.stat(state_service).st_dev + 1)
+
+            # Runtime metadata directory on a different device is rejected.
+            real_stat = os.stat
+            workdir = kwargs["workdir"]
+            def mismatched_stat(path, *args, **call_kwargs):
+                if os.fspath(path) == workdir:
+                    original = real_stat(path, *args, **call_kwargs)
+                    class Mismatch:
+                        st_dev = original.st_dev + 1
+                    return Mismatch()
+                return real_stat(path, *args, **call_kwargs)
+            with mock.patch.object(preflight.os, "stat", side_effect=mismatched_stat):
+                with self.assertRaises(preflight.PreflightError):
+                    preflight.check_runtime_metadata(
+                        kwargs["home"], kwargs["workdir"], kwargs["opencode_bin"],
+                        kwargs["config_dir"], kwargs["data_dir"], kwargs["state_dir"],
+                        owner_uid=kwargs["owner_uid"], access=kwargs["access"])
+            self.assertEqual(preflight.run_preflight(**kwargs)["result"], "PASS")
+
     def test_direct_dangling_symlink_policy_permits_verified_internal_and_rejects_unsafe(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -273,11 +273,18 @@ def check_access_matrix(srv_root, access=os.access):
         raise PreflightError("preservation access matrix mismatch (must be denied)")
 
 
-def _check_private_file(path, label, owner_uid=None):
+def _check_private_file(path, label, owner_uid=None, *, required=True,
+                        expected_device=None):
     if owner_uid is None:
         owner_uid = os.geteuid()
+    if os.path.realpath(path) != os.path.abspath(path):
+        raise PreflightError(f"{label} path must not contain symlinks")
     try:
         info = os.lstat(path)
+    except FileNotFoundError as error:
+        if not required:
+            return False
+        raise PreflightError(f"Missing {label}") from error
     except OSError as error:
         raise PreflightError(f"Missing {label}") from error
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
@@ -286,6 +293,9 @@ def _check_private_file(path, label, owner_uid=None):
         raise PreflightError(f"{label} ownership mismatch")
     if info.st_mode & 0o077:
         raise PreflightError(f"{label} permissions are too broad")
+    if expected_device is not None and info.st_dev != expected_device:
+        raise PreflightError(f"{label} is not on the working filesystem")
+    return True
 
 
 def check_runtime_metadata(home, workdir, opencode_bin, config_dir, data_dir,
@@ -302,18 +312,29 @@ def check_runtime_metadata(home, workdir, opencode_bin, config_dir, data_dir,
         raise PreflightError("OpenCode binary must be a regular non-symlink file")
     if not access(opencode_bin, os.X_OK):
         raise PreflightError("OpenCode binary is not executable")
+    runtime_device = os.stat(workdir).st_dev
     for path, label in ((config_dir, "OpenCode config directory"),
                         (data_dir, "OpenCode data directory"),
                         (state_dir, "OpenCode state directory")):
         info = _real_directory(path, label, owner_uid)
+        if os.path.realpath(path) != os.path.abspath(path):
+            raise PreflightError(f"{label} path must not contain symlinks")
         if info.st_mode & 0o022:
             raise PreflightError(f"{label} is group/world writable")
+        if info.st_dev != runtime_device:
+            raise PreflightError(f"{label} is not on the working filesystem")
     _check_private_file(os.path.join(config_dir, "service.json"),
-                        "OpenCode service config metadata", owner_uid)
+                        "OpenCode service config metadata", owner_uid,
+                        expected_device=runtime_device)
+    # State service.json is runtime metadata: OpenCode v2.7.0 creates it while
+    # the server runs and removes it on clean shutdown. It is optional before
+    # startup but validated for path/type/owner/device/permissions when present.
     _check_private_file(os.path.join(state_dir, "service.json"),
-                        "OpenCode service state metadata", owner_uid)
+                        "OpenCode service state metadata", owner_uid,
+                        required=False, expected_device=runtime_device)
     _check_private_file(os.path.join(data_dir, "opencode.db"),
-                        "OpenCode session database metadata", owner_uid)
+                        "OpenCode session database metadata", owner_uid,
+                        expected_device=runtime_device)
 
 
 def run_preflight(*, inventory, expected_count, source_root, target_root,

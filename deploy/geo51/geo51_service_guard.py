@@ -34,8 +34,12 @@ REQUIRED_DIRS = (
 )
 REQUIRED_FILES = (
     "/srv/geocities/work/opencode/xdg-config/opencode/service.json",
-    "/srv/geocities/work/opencode/xdg-state/opencode/service.json",
     "/srv/geocities/work/opencode/xdg-data/opencode/opencode.db",
+)
+# Runtime state metadata is created when the server starts and removed on clean
+# shutdown; it is optional before startup but validated when present.
+OPTIONAL_RUNTIME_FILES = (
+    "/srv/geocities/work/opencode/xdg-state/opencode/service.json",
 )
 
 
@@ -91,6 +95,28 @@ def _check_mount():
     return info.st_dev
 
 
+def _validate_runtime_file(path, srv_device, required):
+    if not _real_path(path):
+        raise GuardError("application file has a symlink ancestor")
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError as error:
+        if required:
+            raise GuardError("required application file is missing") from error
+        return False
+    except OSError as error:
+        raise GuardError("application file metadata unavailable") from error
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise GuardError("application file is not a regular file")
+    if info.st_dev != srv_device:
+        raise GuardError("application file is not on the Samsung mount")
+    if info.st_uid != os.geteuid():
+        raise GuardError("application file ownership mismatch")
+    if info.st_mode & 0o077:
+        raise GuardError("application file permissions are too broad")
+    return True
+
+
 def _check_paths(srv_device):
     if not _real_path(OPENCODE_BIN):
         raise GuardError("OpenCode binary path has a symlink ancestor")
@@ -116,18 +142,9 @@ def _check_paths(srv_device):
         if info.st_mode & 0o022:
             raise GuardError("application directory is group/world writable")
     for path in REQUIRED_FILES:
-        if not _real_path(path):
-            raise GuardError("required application file has a symlink ancestor")
-        try:
-            info = os.lstat(path)
-        except OSError as error:
-            raise GuardError("required application file is missing") from error
-        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-            raise GuardError("required application file is not a regular file")
-        if info.st_dev != srv_device:
-            raise GuardError("application file is not on the Samsung mount")
-        if info.st_mode & 0o022:
-            raise GuardError("application file is group/world writable")
+        _validate_runtime_file(path, srv_device, required=True)
+    for path in OPTIONAL_RUNTIME_FILES:
+        _validate_runtime_file(path, srv_device, required=False)
 
 
 def _check_environment():

@@ -442,9 +442,20 @@ class Geo49RecoveryTests(unittest.TestCase):
             args = install_args(Path("/"), inventory, sources, target_root, dry_run=False)
             if os.geteuid() == 0:
                 self.skipTest("non-root refusal test requires unprivileged account")
+            target = Path("/etc/geocities/research-mounts.tsv")
+            before = None
+            try:
+                st = target.stat()
+                before = (st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns)
+            except FileNotFoundError:
+                pass
             with self.assertRaises(geo_install.InstallError):
                 geo_install.install(args)
-            self.assertFalse(Path("/etc/geocities/research-mounts.tsv").exists())
+            if before is None:
+                self.assertFalse(target.exists())
+            else:
+                st = target.stat()
+                self.assertEqual((st.st_ino, st.st_size, st.st_mode, st.st_mtime_ns), before)
 
 
 if __name__ == "__main__":

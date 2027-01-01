@@ -180,3 +180,20 @@ SHA-256 `5a034c35666c0cf78871ba3141eefa62053f90ebae935e70edada60f7659c15d`;
 no new release candidate was created. **Gate 2 remains HOLD** pending verified
 independent off-N100 backups and separate owner approval; originals and rollback
 materials remain untouched.
+
+
+## GEO51 runtime-state metadata correction (1 January 2027)
+
+OpenCode v2.7.0 creates `xdg-state/opencode/service.json` as runtime state while
+the server runs and removes it on clean shutdown; persistent
+`xdg-config/opencode/service.json` and `xdg-data/opencode/opencode.db` remain
+required. The GEO51 service guard and corrected GEO49 preflight now permit the
+runtime state file to be absent before startup while validating path, regular
+file type, ownership, Samsung device and private permissions whenever present.
+Regression coverage includes clean-shutdown absence, required persistent
+metadata absence, unsafe mode/symlink/directory state metadata and mismatched
+device checks. Local synthetic tests: **29 tests passed** across
+`test_geo51_service_guard`, `test_geo49_recovery`, `test_geo49_migration`,
+`test_geo49_hardening_security`, `test_geo49_hardening_migration` and
+`test_geo49_hardening_continuation` (no live service stopped or modified while
+testing).
