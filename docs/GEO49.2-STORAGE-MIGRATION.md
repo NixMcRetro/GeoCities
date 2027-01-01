@@ -23,6 +23,15 @@ inside the OpenCode session being stopped**. `<OFF_N100_BACKUP>` below means an
 owner-attached encrypted destination on another device/off-host; a second
 filesystem on the N100 does not qualify.
 
+**Unprivileged preparation already performed by the agent:** `/srv/geocities/work`
+directories (`opencode/xdg-*`, `tmp/opencode`, `geo49`) were created owned by
+`geocities`; a repository copy (excluding `.geocities-private`) was staged at
+`/srv/geocities/work/GeoCities` and matched repository HEAD/clean status at copy
+time. The owner command in step 2 re-syncs the latest committed repository
+documentation idempotently. Root-only source/preservation copies, quiescent
+OpenCode-state copy after stopping OpenCode, path cutover and service restart
+remain owner-executed below.
+
 ## 0. Checks and staging (Gate 1 approval; non-destructive)
 
 ```sh
