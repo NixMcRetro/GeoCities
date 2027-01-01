@@ -1,3 +1,15 @@
+## GEO50 owner continuation checkpoint — 1 January 2027
+
+**GEO49 is prepared, not deployed.** The owner restored the prior 32/32 read-only research mounts and native GeoCities OpenCode manually after host reboot; existing private OpenCode Desktop connectivity is owner-reported operational. DeepSeek subsequently developed the [GEO49 recovery and migration package](GEO49-RECOVERY-AND-MIGRATION.md), including proposed managed units, staged migration tools and synthetic tests. Privileged installation, service cutover, autonomous reboot recovery, interrupted-job continuation and live data relocation remain **untested and unapproved**.
+
+**Owner's explicit end state:** consolidate GeoCities historical sources, workspace and validated OpenCode state onto the dedicated encrypted Samsung filesystem at `/srv/geocities`; temporary checksum-verified copying is only a migration step, not an acceptable permanently duplicated system-SSD footprint. After verified off-N100 preservation backups, successful service/data cutover and a reviewed exact cleanup inventory, seek distinct owner approval before removing superseded working/original copies. Same-host Samsung copies alone do not meet the independent-backup gate. The four restricted supplements and recovery materials remain a priority.
+
+**Reboot acceptance must include safe continuation, not merely process startup.** Prefer maintained upstream checkpoint/resume support; restore sessions and queued work when safe, never blindly repeat irreversible, externally billed or destructive operations. Intentionally held Mainframe components must remain disabled. Coordinate host-level requirements with Mainframe without crossing account/VM or privilege boundaries.
+
+The **private permanent Google Drive tracker** contains the detailed GEO50 continuation and sensitive inventories; keep those outside this public repository. Start by reading this status, [AGENTS.md](../AGENTS.md), the controlling GEO49 plan and current agent work before changing any shared files. Do not interrupt the live OpenCode agent or activate privileged deployment without an owner-approved, independently reviewed maintenance plan.
+
+---
+
 ## GEO49 persistent recovery, preservation and migration package — 1 January 2027
 
 Unprivileged implementation package prepared in `geocities_rebuild/geo49/`,
