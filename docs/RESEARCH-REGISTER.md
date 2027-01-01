@@ -40,7 +40,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
 | R14 | Which upstream replay/indexing components are worth bounded comparative trials? | Metadata/licence review completed for pywb, ReplayWeb.page/wabac.js, warcio, OutbackCDX, oldweb-today, Internet Archive warc, ArchiveBox; no adoption decision; bounded synthetic comparison open if WARC/CDX archives are introduced |
-| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49 package prepared and synthetically tested using systemd/bindfs/rsync/OpenCode upstream docs; read-only inventory and private mount/cleanup maps recorded; privileged install/activation/reboot validation, live bindfs apply, OpenCode auth/state relocation validation, independent off-N100 backups and cleanup approval remain open |
+| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49.1 release candidate `geo49-1.1.0` prepared: root-staged manifest-verified package/imports, transactional unit-state rollback, owned-vs-manual mount separation, approved storage UUID/device identity fail-closed, recursive direct-source protection, ACL/xattr/hardlink/nanosecond manifests, isolated OpenCode v2.7.0 continuation research/harness; 25 synthetic tests/local read-only preflight pass; privileged install/cutover/rollback/reboot, live bindfs apply/stop, actual v2.7.0 interruption run, auth persistence, migration/backup and cleanup approval remain open |
 
 ## 2. Sources and bibliography reviewed or identified
 
@@ -178,6 +178,19 @@ already invested. Historical scripts are evidence, not executable instructions.
   malformed-url 14 (483/53,090/16 occurrences respectively for the first three).
   These are candidate sharing/recovery leads and do not prove identity or
   recoverability.
+- **GEO49.1 deployment hardening (1 Jan 2027):** release candidate
+  `geo49-1.1.0` built with MANIFEST + pinned digest; root-controlled staged
+  execution and isolated imports (`-I -P -B`), transactional unit state
+  capture/restore and rollback prevalidation, manual-vs-owned research mounts,
+  approved filesystem UUID/device identity verification, `BindsTo=srv-geocities.mount`,
+  recursive direct-source permission/symlink protection, metadata manifests
+  including xattrs/POSIX ACL xattrs/hardlinks/nanosecond mtimes, unconditional
+  `/srv/geocities` backup rejection, and isolated OpenCode harness all
+  synthetically tested (25 GEO49 tests total). Live preflight (temporary identity)
+  PASS: 32 mounts, storage identity, access matrix, runtime metadata. Installed
+  OpenCode version v2.7.0; upstream durable session/inbox/claim recovery is
+  at-least-once and not exactly-once. Privileged deployment/live qualification
+  pending owner approval.
 - **GEO49 persistent recovery/migration package (1 Jan 2027):** private 32-entry
   research-mount inventory validated against live `/proc/self/mountinfo` (0
   failures; exact observed bindfs args); root-owned mount manager and unprivileged

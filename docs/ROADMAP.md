@@ -11,12 +11,19 @@ faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
 **GEO49 infrastructure workstream (active, unprivileged preparation only):** see
-[GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md). Implementation and
-synthetic tests are prepared for persistent research-mount and OpenCode systemd
-recovery, non-destructive staged migration tooling and independent-backup prechecks.
-Privileged installation/service activation/migration/cleanup remain gated on
-explicit owner approval and separate post-deployment reboot validation. Preserve
-existing evidence and originals; the Samsung SSD is not an off-N100 backup.
+[GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md), the
+[GEO49.1 security review](GEO49-SECURITY-REVIEW.md),
+[owner runbook](GEO49-OWNER-RUNBOOK.md),
+[synthetic test results](GEO49-TEST-RESULTS.md) and
+[production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md). Release
+candidate `geo49-1.1.0` adds root-staged manifest-verified execution,
+transactional install/rollback with preserved unit states, owned-vs-manual mount
+separation, storage UUID/device identity verification, recursive direct-source
+protection, ACL/xattr/hardlink/precise-time migration verification, isolated
+interruption harness and independent recovery. Privileged installation/service
+activation/cutover/rollback/reboot/migration/backup/cleanup remain gated on
+explicit owner approval and live acceptance evidence. Preserve existing evidence
+and originals; the Samsung SSD is not an off-N100 backup.
 
 1. **Preservation independence:** the initial private preservation package has been
    copied off the N100 to MacBook Air and verified by the owner (PASS; hash recorded

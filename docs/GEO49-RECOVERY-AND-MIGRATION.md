@@ -11,6 +11,47 @@ no deletion or live migration, no reading/disclosure of authentication secrets,
 no private historical content in public repositories or hosted models. Mainframe
 infrastructure is not modified. Stop at the privileged deployment gate.
 
+## 0. GEO49.1 hardening revision (1 January 2027)
+
+Production deployment remains on HOLD. GEO49.1 supersedes the original
+agent-checkout root install instructions and hardens the package:
+
+- **Versioned root-staged release candidate:** `deploy/geo49/release/geo49-1.1.0/`
+  built by `deploy/geo49/build_release.py`, with `MANIFEST.sha256` and pinned
+  `deploy/geo49/release/geo49-1.1.0.sha256`. It contains all imported modules,
+  templates, qualification tool and documentation. Production install requires a
+  root-controlled release package, exact expected manifest SHA-256 and passes
+  `-I -P -B` isolated Python imports.
+- **Transactional install/rollback:** staged unit verification before live writes;
+  version-2 backups validate all materials before modifying live state; captures
+  and restores pre-existing unit active/enable states; verifies required
+  stop/disable/start/enable transitions; leaves pre-existing active services
+  running; independent recovery does not depend on OpenCode.
+- **Owned versus manual mounts:** root-only `.geo49-owned-mounts.json` distinguishes
+  mounts created by GEO49; stop/rollback leaves manual mounts untouched; partial
+  rollback failures retain owned state.
+- **Storage identity fail-closed:** installed
+  `/etc/geocities/storage-identity.json` records approved source/fstype/UUID and
+  options; preflight verifies UUID device major/minor and workspace `st_dev`, not
+  merely ext4/options; unit binds to `srv-geocities.mount`.
+- **Mount/migration safety:** ancestor/target symlink rejection, root ownership and
+  mode checks, nested/stacked mount refusal, directory-replacement detection,
+  recursive direct-source permission/symlink validation, xattr/POSIX ACL/hardlink/
+  precise-nanosecond metadata manifests and restore, and unconditional rejection
+  of backup destinations inside `/srv/geocities`.
+- **OpenCode:** installed version established as v2.7.0; upstream durable session/
+  recovery semantics reviewed; no custom replay orchestration; isolated
+  interruption harness provided and synthetically exercised; live binary
+  qualification and authentication persistence validation remain pending.
+
+Detailed records: [GEO49.1 security review](GEO49-SECURITY-REVIEW.md),
+[owner runbook](GEO49-OWNER-RUNBOOK.md),
+[synthetic test results](GEO49-TEST-RESULTS.md) and
+[production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md). The earlier
+direct `deploy/geo49/install.py` checkout invocation below is **not permitted**
+for production root use; use the staged release package commands in the owner
+runbook.
+
 ## 1. Upstream research and design basis
 
 Reviewed 1st January 2027; no packages installed and no live configuration
@@ -61,19 +102,21 @@ package; the aggregate storage inventory recorded below.
   OpenCode binary, config/state directories, and metadata-only checks for
   `service.json` files and `opencode.db` (ownership + `0600`-style no group/other
   bits). It never reads secrets or database content and writes nothing.
-- `geocities_rebuild/geo49/install.py` → owner-run single command via
-  `deploy/geo49/install.py`:
-  - validates inventory and real source directories, renders the two unit
-    templates, stages five root-owned files with atomic writes and modes,
-    backs up any replaced file under `/var/lib/geocities/geo49/backups/<id>/`,
-    records `/var/lib/geocities/geo49/install-state.json`, refuses production
-    without root, does not start OpenCode, and supports `--dry-run` and
-    `--rollback <id>`;
-  - production path runs `systemctl daemon-reload`, `systemd-analyze verify` on the
-    two installed units, `systemctl enable` for both units (skip with `--no-enable`),
-    and optionally `--start-mounts` (adopts exact existing mounts idempotently;
-    never starts OpenCode);
-  - `--root-prefix` staging exists for synthetic tests only and skips systemd.
+- `geocities_rebuild/geo49/install.py` and versioned release package
+  `deploy/geo49/release/geo49-1.1.0/`:
+  - validates release manifest/root control/expected manifest digest, inventory,
+    live approved storage identity, real source directories and renders/stages
+    unit syntax verification before live writes; installs root-owned utilities
+    (mounts, preflight, install, migration), inventory, storage identity and units
+    (eight managed files), backs up replaced files and pre-existing unit states
+    under `/var/lib/geocities/geo49/backups/<id>/`, records state/manifest, refuses
+    production without root, never starts OpenCode, supports `--dry-run` and
+    validated `--rollback <id>`;
+  - production path runs `systemctl daemon-reload`, requires/verifies enablement
+    and restored states, preserves pre-existing active services and optionally
+    `--start-mounts`; `--root-prefix` staging is synthetic-test only.
+  - See [owner runbook](GEO49-OWNER-RUNBOOK.md) for approved staged commands; the
+    older direct checkout invocation must not be used as root.
 - `deploy/geo49/systemd/geocities-research-mounts.service.in`:
   `Type=oneshot`, `RemainAfterExit=yes`, `RequiresMountsFor=<source-root>`,
   `After=local-fs.target`, `Before=geocities-opencode.service`, explicit
@@ -109,24 +152,16 @@ Prerequisites: owner/root approval; current live manual OpenCode remains running
 and untouched during install; `/srv/geocities` and 32 research mounts remain
 intact; no Mainframe changes.
 
-```sh
-cd /home/geocities/GeoCities
-
-# 1. Review-only dry run (root required for source-root visibility):
-sudo /usr/bin/python3 deploy/geo49/install.py \
-  --inventory /home/geocities/GeoCities/.geocities-private/geo49/research-mounts.tsv \
-  --dry-run --json
-
-# 2. Install files, verify unit syntax, enable both units; does NOT start OpenCode:
-sudo /usr/bin/python3 deploy/geo49/install.py \
-  --inventory /home/geocities/GeoCities/.geocities-private/geo49/research-mounts.tsv \
-  --json
-```
-
-Expected result: JSON `"result": "PASS"`, `production: true`, `changed` listing
-five installed files (or `[]` on repeat), a `backup_id`, no OpenCode process
-started or interrupted. Optional safe adoption of existing mounts during the
-approved window (does not restart OpenCode; existing exact mounts are skipped):
+The approved commands are in [GEO49.1 owner runbook](GEO49-OWNER-RUNBOOK.md):
+copy the release package to root-owned `/root/geo49-staging/`, verify its manifest
+against the published digest, and invoke the staged release `install.py` with
+`-I -P -B`, `--package-root`, `--expected-manifest-sha256`, root-owned staged
+inventory and approved `--storage-uuid`. Root execution directly from the
+agent-writable checkout is prohibited. Expected dry-run: `"result": "DRY_RUN"`,
+`"package_kind": "release"`; install: JSON `"result": "PASS"`, `production: true`,
+a `backup_id`, eight managed files, no OpenCode process started or interrupted.
+Optional safe adoption of existing mounts during the approved window (does not
+restart OpenCode; existing exact mounts are skipped and left manual):
 
 ```sh
 sudo systemctl start geocities-research-mounts.service
@@ -150,27 +185,32 @@ journalctl -u geocities-opencode.service -n 100 --no-pager
 
 Validate existing sessions/config and private Tailscale HTTPS client auth. The
 unit does not read or modify `~/.config/opencode/service.json`,
-`~/.local/state/opencode/service.json` or `opencode.db`. Password persistence
-under `--service` is an **unverified assumption** for systemd restarts until this
-approved validation; do not delete service state. If a fixed password is needed,
-the owner may supply a root-only environment file/drop-in later without
-committing its contents to Git; this package does not create or read one.
+`~/.local/state/opencode/service.json` or `opencode.db`. Installed OpenCode is
+v2.7.0; upstream documents that managed service mode persists its generated
+password in `~/.config/opencode/service.json` (standalone serve without fixed
+`OPENCODE_PASSWORD` regenerates a password each start), and the unit preserves
+the exact existing `serve --service` command and home/config/state paths. Live
+password/session persistence across systemd restart is still pending approved
+validation; do not delete service state. If needed, the owner may supply a
+root-only `EnvironmentFile` (`/etc/geocities/opencode.env`, optional in unit)
+without committing secrets; this package does not create or read it.
 
 ### 2.3 Stage A rollback
 
 ```sh
-sudo /usr/bin/python3 deploy/geo49/install.py --rollback <BACKUP_ID>
+sudo /usr/bin/python3 -I -P -B \
+  /usr/local/libexec/geocities/geo49_install.py --rollback <BACKUP_ID> --json
 ```
 
-This stops/disables the two managed units, restores replaced files from
-`/var/lib/geocities/geo49/backups/<id>/`, removes newly installed files, restores
-or removes install state, and runs `systemctl daemon-reload`. Stopping the mount
-unit runs the manager's strict stop (unmounts only matching inventory mounts;
-busy/unexpected mounts cause refusal rather than lazy/forced unmount). Manual
-fallback: inspect the backup `manifest.json`, copy recorded `files/...` back with
-original mode, remove newly installed files, `systemctl disable geocities-opencode.service geocities-research-mounts.service`,
-`systemctl daemon-reload`. Restarting manual OpenCode after rollback is an owner
-action using the preserved command.
+This validates all rollback materials before any live action, leaves pre-existing
+active services running, stops newly active units and disables where required
+with verified success, restores replaced files/pre-existing unit states from the
+version-2 backup manifest and reloads systemd. The owner runbook contains the
+independent manual recovery procedure using only a root shell and no OpenCode
+availability. Stopping the mount unit runs the strict manager stop, which
+unmounts only GEO49-owned matching mounts and leaves manual mounts established
+outside GEO49 mounted; busy/unexpected mounts cause refusal rather than
+lazy/forced unmount.
 
 ## 3. Stage B — preservation and migration plan
 
@@ -234,16 +274,22 @@ owner/root, not through the bindfs view (to avoid losing original uid/gid/mode).
   verifies the 32 canonical read-only research directories directly:
 
   ```sh
-  sudo /usr/bin/python3 deploy/geo49/install.py \
-    --inventory .geocities-private/geo49/research-mounts.tsv \
-    --research-mode direct --direct-source-root /srv/geocities/sources/research
+  # Use root-owned staged release/installed utility and approved storage UUID:
+  sudo /usr/bin/python3 -I -P -B \
+    /usr/local/libexec/geocities/geo49_install.py \
+    --package-root /root/geo49-staging/geo49-1.1.0 \
+    --expected-manifest-sha256 "<approved digest>" \
+    --inventory /etc/geocities/research-mounts.tsv \
+    --storage-uuid "<owner-approved-uuid>" \
+    --research-mode direct --direct-source-root /srv/geocities/sources/research --json
   # then, only if direct preflight/service validation passes:
   sudo systemctl disable --now geocities-research-mounts.service
   ```
 
-  This direct mode is synthetically tested but not live-tested; rollback restores
-  the previous mount-mode unit and existing mounts remain available until the
-  approved cutover disables them.
+  Direct mode recursively validates descendant permissions/symlinks and is
+  synthetically tested but not live-tested; rollback restores the prior mount
+  unit and existing mounts remain available until the approved cutover disables
+  them.
 - **Repository:** relocate to `work/GeoCities`; keep Git history; exclude
   `.geocities-private` (to preservation). Update the installed unit's
   `--workdir` using `install.py` in an approved window and validate from new
@@ -277,31 +323,39 @@ Use only on an approved maintenance window with owner/root; no `--delete`; no
 source mutation. Example for one research tree (repeat or script after review;
 do not paste private names into public issues):
 
-```sh
-# Metadata-only inventory first (read-only)
-/usr/bin/python3 deploy/geo49/migrate.py inventory /home/n100/<name> --json
+Use the installed root-owned migration utility (or staged release `migrate.py`),
+not agent-writable checkout code as root:
 
-# Dry-run copy command (default without --apply is read-only dry-run)
-/usr/bin/python3 deploy/geo49/migrate.py copy /home/n100/<name> \
+```sh
+MIG=/usr/local/libexec/geocities/geo49_migration.py
+
+# Metadata-only inventory first (read-only)
+sudo /usr/bin/python3 -I -P -B "$MIG" inventory /home/n100/<name> --json
+
+# Dry-run copy command (default without --apply is read-only dry-run; CLI requires mounted /srv/geocities)
+sudo /usr/bin/python3 -I -P -B "$MIG" copy /home/n100/<name> \
   /srv/geocities/sources/research/.staging-<name>
 
 # Actual non-destructive copy into a fresh staging path, verify, record manifest
-sudo /usr/bin/python3 deploy/geo49/migrate.py copy /home/n100/<name> \
+sudo /usr/bin/python3 -I -P -B "$MIG" copy /home/n100/<name> \
   /srv/geocities/sources/research/.staging-<name> --apply --resume \
   --check-metadata --manifest-out /srv/geocities/preservation/manifests/<name>.json
 
 # Independent re-verification (read-only) before cutover
-/usr/bin/python3 deploy/geo49/migrate.py verify /home/n100/<name> \
+sudo /usr/bin/python3 -I -P -B "$MIG" verify /home/n100/<name> \
   /srv/geocities/sources/research/.staging-<name> --check-metadata --json
 ```
 
-Only after `--apply` returns `PASS` (source unchanged during copy, destination
-manifest identical) rename staging to final on the same filesystem, apply the
-approved read-only `geocities` access policy, validate access matrix and update
-consumers; keep originals. For independent backup:
+Manifests include SHA-256 content, mode/uid/gid, exact mtime_ns, xattrs/POSIX ACL
+xattrs, symlink targets and hard-link groups; copy restores precise nanoseconds
+after rsync and refuses `--delete`. Only after `--apply` returns `PASS` (source
+unchanged during copy, destination manifest identical) rename staging to final on
+same filesystem, apply approved read-only `geocities` access policy, validate
+access matrix and update consumers; keep originals. For independent backup
+(destination inside `/srv/geocities` is always rejected regardless of source):
 
 ```sh
-sudo /usr/bin/python3 deploy/geo49/migrate.py backup \
+sudo /usr/bin/python3 -I -P -B "$MIG" backup \
   /srv/geocities/sources/research/Geo21-Archives.../<file-or-tree> \
   <independent-destination> --apply --independent-off-n100-confirmed \
   --manifest-out /srv/geocities/preservation/manifests/backup.json
@@ -322,17 +376,21 @@ externally billed or destructive action is pending; prefer maintained upstream
 OpenCode checkpoint/resume support where available. The systemd unit preserves the
 process, home/config/state paths and session database location, but **process
 startup alone is not reboot acceptance**: validate restored sessions and queued
-work, and never blindly replay interrupted operations. Intentionally held
-Mainframe components must remain disabled; coordinate host-level requirements
-without crossing account/VM/privilege boundaries. This continuation behaviour is
-untested for the proposed unit until the approved deployment/reboot validation.
+work, and never blindly replay interrupted operations. Upstream OpenCode v2.7.0
+review confirms durable inbox/session claims and automatic startup recovery of
+claimed sessions with stale tool projections failed before model work, but it is
+**at-least-once** and does not guarantee exactly-once provider/tool effects;
+there is no custom replay orchestration here. Intentionally held Mainframe
+components must remain disabled; coordinate host-level requirements without
+crossing account/VM/privilege boundaries. Live continuation behaviour remains
+untested until approved deployment/reboot validation and isolated qualification.
 
 After reboot, owner at console: unlock Ubuntu LUKS as required; verify Samsung
 auto-unlock/mount and services without weakening isolation.
 
 ```sh
-# 1. Encrypted workspace mount and options
-findmnt -no TARGET,SOURCE,FSTYPE,OPTIONS /srv/geocities
+# 1. Encrypted workspace mount, identity and options (do not print UUID publicly)
+findmnt -no TARGET,SOURCE,FSTYPE,UUID,OPTIONS /srv/geocities
 systemctl status srv-geocities.mount --no-pager
 
 # 2. Research mounts and native service state
@@ -340,13 +398,14 @@ systemctl status geocities-research-mounts.service --no-pager
 systemctl status geocities-opencode.service --no-pager
 systemctl is-active geocities-research-mounts.service geocities-opencode.service
 
-# 3. Count and verify the explicit mounts (root or geocities-readable inventory)
-sudo /usr/bin/python3 /usr/local/libexec/geocities/geo49_mounts.py verify \
+# 3. Count and verify explicit mounts/storage identity/runtime metadata
+sudo /usr/bin/python3 -I -P -B \
+  /usr/local/libexec/geocities/geo49_mounts.py verify \
   --inventory /etc/geocities/research-mounts.tsv --json
-sudo -u geocities /usr/bin/python3 \
+sudo -u geocities /usr/bin/python3 -I -P -B \
   /usr/local/libexec/geocities/geo49_preflight.py \
-  --inventory /etc/geocities/research-mounts.tsv
-# Expected: GEO49_PREFLIGHT_PASS; research mount count 32, read-only flags
+  --inventory /etc/geocities/research-mounts.tsv --json
+# Expected: result PASS, storage_identity verified, 32 research mounts, read-only flags
 findmnt -rn -o TARGET,FSTYPE,OPTIONS | grep '^/run/geocities-research/' | wc -l
 
 # 4. Logs and port/auth validation
@@ -392,25 +451,26 @@ Demonstrated on N100 (unprivileged, read-only/synthetic only):
 
 - Private inventory: 32 entries parsed/verified against live mountinfo with 0
   failures; observed bindfs command matches `BINDFS_OPTIONS` exactly.
-- Live read-only preflight as unprivileged `geocities` returned JSON
+- Live read-only preflight as unprivileged `geocities` with a temporary identity
+  derived from the actual approved mount (UUID not printed) returned JSON
   `"result": "PASS"` (`research_mode: mounts`, `research_entries: 32`,
-  `research_mounts: 32`, `srv_mount: verified`, `access_matrix: verified`,
-  `runtime_metadata: verified`) without reading secrets/database content or
-  changing state.
-- `tests/test_geo49_recovery.py`: 7 tests pass (inventory validation, exact argv,
-  idempotent apply/verify/conflict/stop with synthetic mountinfo/runner, failure
-  rollback, preflight mounts/direct success/fail-closed cases, installer staging/
-  backup/idempotence/rollback, direct-mode rendering; production non-root
-  refusal).
-- `tests/test_geo49_migration.py`: 4 tests pass (manifest/tamper detection,
-  symlink/inventory metadata, rsync dry-run/refusal/actual copy/SHA-256 verify/
-  fake failure, backup independence/device precheck). Total 11 GEO49 synthetic
-  tests pass. Actual local synthetic rsync 3.5.2 copy with
-  `--checksum --fsync --acls --xattrs --hard-links` passed.
-- Rendered unit files: `systemd-analyze verify --man=no` reported no diagnostics
-  for the two GEO49 units (exit 0; unrelated host diagnostics ignored).
-- Ubuntu 26.04 full compatibility CI run `53092159038` completed **success** for
-  all six jobs (non-scale fixture tests plus all five scale shards) at `4210cec`.
+  `research_mounts: 32`, `srv_mount: verified`, `storage_identity: verified`,
+  `access_matrix: verified`, `runtime_metadata: verified`) without reading
+  secrets/database content or changing state.
+- GEO49.1 suite: **25 synthetic tests pass** (existing 11 retained plus 14 new
+  hardening tests: 8 security/transactional, 4 migration metadata/path safety, 2
+  isolated interruption harness). See
+  [GEO49.1 synthetic test results](GEO49-TEST-RESULTS.md) and
+  [security review](GEO49-SECURITY-REVIEW.md). Actual local synthetic rsync 3.5.2
+  copy with `--checksum --fsync --acls --xattrs --hard-links` and ACL/user-xattr/
+  hardlink/nanosecond fixtures passed.
+- Release package build/check passed (`deploy/geo49/build_release.py --check`).
+- Rendered unit files for both modes: `systemd-analyze verify --man=no` exit 0
+  with no GEO49 diagnostics when `SYSTEMD_UNIT_PATH` includes the generated mount
+  unit path; verified mount and direct variants.
+- Historical GEO49 CI check: Ubuntu 26.04 full compatibility run `53092159038`
+  completed success for all six jobs at `4210cec`; GEO49.1 release commit CI status
+  is recorded in `docs/CURRENT-STATUS.md` after push.
 - Metadata inventory on live reads: research mounts 350,109 entries / 229,816
   files / 26,992,259,290 bytes; `/home/geocities` areas as table above; `/srv`
   sources/work empty, preservation denied as designed. No files changed.

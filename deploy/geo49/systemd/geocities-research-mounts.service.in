@@ -7,9 +7,9 @@ Before=geocities-opencode.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=@PYTHON@ @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
-ExecStop=@PYTHON@ @LIBEXEC@/geo49_mounts.py stop --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --umount @UMOUNT@
-ExecReload=@PYTHON@ @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
+ExecStart=@PYTHON@ -I -P -B @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --state-file @TARGET_ROOT@/.geo49-owned-mounts.json --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
+ExecStop=@PYTHON@ -I -P -B @LIBEXEC@/geo49_mounts.py stop --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --state-file @TARGET_ROOT@/.geo49-owned-mounts.json --mountinfo /proc/self/mountinfo --umount @UMOUNT@
+ExecReload=@PYTHON@ -I -P -B @LIBEXEC@/geo49_mounts.py apply --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --state-file @TARGET_ROOT@/.geo49-owned-mounts.json --mountinfo /proc/self/mountinfo --bindfs @BINDFS@ --umount @UMOUNT@
 TimeoutStartSec=120
 TimeoutStopSec=60
 SyslogIdentifier=geocities-research-mounts

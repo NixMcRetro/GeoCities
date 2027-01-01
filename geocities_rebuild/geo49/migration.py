@@ -1,12 +1,15 @@
 """GEO49 non-destructive storage inventory, copy-planning and verification.
 
 Copy operations are delegated to the maintained upstream rsync utility; this
-module adds deterministic SHA-256 manifests, read-only verification, refusal to
-copy to same filesystem for independent backups, and staged-copy orchestration.
-It never deletes source files and never enables rsync --delete.
+module adds deterministic content+metadata manifests (including ACLs/xattrs as
+Linux extended attributes, hard-link groups and precise timestamps), read-only
+verification, refusal to copy to same filesystem for independent backups, and
+staged-copy orchestration. It never deletes source files and never enables
+rsync --delete.
 """
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -25,6 +28,7 @@ RSYNC_BASE = [
     "--hard-links", "--acls", "--xattrs", "--numeric-ids", "--one-file-system",
     "--checksum", "--protect-args", "--itemize-changes", "--fsync",
 ]
+FORBIDDEN_BACKUP_ROOT = Path("/srv/geocities")
 
 
 def _hash_file(path):
@@ -35,8 +39,33 @@ def _hash_file(path):
     return digest.hexdigest()
 
 
+def _read_xattrs(path, mode):
+    follow = False
+    try:
+        names = os.listxattr(path, follow_symlinks=follow)
+    except OSError as error:
+        if error.errno in (errno.EOPNOTSUPP, errno.ENOTSUP, errno.EPERM, getattr(errno, "ENODATA", 0)):
+            return []
+        raise MigrationError("Cannot list extended attributes") from error
+    values = []
+    for name in sorted(names):
+        try:
+            value = os.getxattr(path, name, follow_symlinks=follow)
+        except OSError as error:
+            if error.errno in (errno.EOPNOTSUPP, errno.ENOTSUP, errno.EPERM, getattr(errno, "ENODATA", 0)):
+                continue
+            raise MigrationError("Cannot read extended attribute") from error
+        values.append([name, value.hex()])
+    return values
+
+
 def manifest_tree(root):
-    """Build a deterministic content+metadata manifest without following links."""
+    """Build a deterministic content+metadata manifest without following links.
+
+    Linux POSIX ACLs are represented by their system.posix_acl_* extended
+    attributes. Hard-link groups are represented deterministically by path
+    order; mtime_ns is recorded precisely.
+    """
     root_path = Path(root)
     try:
         root_info = os.lstat(root_path)
@@ -45,45 +74,59 @@ def manifest_tree(root):
     if stat.S_ISLNK(root_info.st_mode) or not stat.S_ISDIR(root_info.st_mode):
         raise MigrationError("Manifest root must be a real directory")
     entries = []
-    stack = [(root_path, b"")]
+    link_candidates = []
+    stack = [(os.fsencode(str(root_path)), b"")]
     while stack:
-        current, relative = stack.pop()
+        current_bytes, relative = stack.pop()
         try:
-            with os.scandir(current) as iterator:
-                children = sorted(list(iterator), key=lambda entry: os.fsencode(entry.name))
+            with os.scandir(current_bytes) as iterator:
+                children = sorted(list(iterator), key=lambda entry: entry.name)
         except OSError as error:
             raise MigrationError("Cannot list directory in manifest") from error
         for child in children:
-            child_relative = posixpath_join(relative, os.fsencode(child.name))
-            child_path = Path(child.path)
+            child_bytes = os.path.join(current_bytes, child.name)
+            child_relative = child_relative_path(relative, child.name)
             try:
-                info = os.lstat(child_path)
+                info = os.lstat(child_bytes)
             except OSError as error:
                 raise MigrationError("Cannot stat entry in manifest") from error
             mode = stat.S_IMODE(info.st_mode)
             record = dict(path_hex=child_relative.hex(), mode=mode,
-                          uid=info.st_uid, gid=info.st_gid, mtime_ns=info.st_mtime_ns)
+                          uid=info.st_uid, gid=info.st_gid, mtime_ns=info.st_mtime_ns,
+                          xattrs=_read_xattrs(child_bytes, info.st_mode),
+                          link_group=None)
             if stat.S_ISLNK(info.st_mode):
-                target = os.readlink(child_path)
+                target = os.readlink(child_bytes)
                 record.update(kind="symlink", size=None, sha256=None,
                               target_hex=os.fsencode(target).hex())
             elif stat.S_ISDIR(info.st_mode):
                 record.update(kind="directory", size=None, sha256=None)
-                stack.append((child_path, child_relative))
+                stack.append((child_bytes, child_relative))
             elif stat.S_ISREG(info.st_mode):
                 try:
-                    digest = _hash_file(child_path)
+                    digest = _hash_file(child_bytes)
                 except OSError as error:
                     raise MigrationError("Cannot hash file in manifest") from error
                 record.update(kind="file", size=info.st_size, sha256=digest)
+                if info.st_nlink > 1:
+                    link_candidates.append((record, info.st_dev, info.st_ino))
             else:
                 record.update(kind="special", size=None, sha256=None)
             entries.append(record)
+    groups = {}
+    for record, dev, ino in link_candidates:
+        groups.setdefault((dev, ino), []).append(record)
+    ordered_groups = sorted((group for group in groups.values() if len(group) > 1),
+                            key=lambda group: min(item["path_hex"] for item in group))
+    for group_id, group in enumerate(ordered_groups, 1):
+        for record in group:
+            record["link_group"] = group_id
     entries.sort(key=lambda entry: entry["path_hex"])
     return dict(version=1, entries=entries)
 
 
-def posixpath_join(prefix, name_bytes):
+def child_relative_path(prefix, name):
+    name_bytes = os.fsencode(name)
     if not prefix:
         return name_bytes
     return prefix + b"/" + name_bytes
@@ -144,11 +187,9 @@ def compare_manifests(source, destination, *, check_metadata=False, limit=20):
         fields = ("kind", "size", "sha256", "target_hex")
         if any(left.get(field) != right.get(field) for field in fields):
             mismatches.append(path_hex)
-        elif check_metadata and (
-                any(left.get(field) != right.get(field)
-                    for field in ("mode", "uid", "gid")) or
-                left.get("mtime_ns", 0) // 1_000_000_000 !=
-                right.get("mtime_ns", 0) // 1_000_000_000):
+        elif check_metadata and any(
+                left.get(field) != right.get(field)
+                for field in ("mode", "uid", "gid", "mtime_ns", "xattrs", "link_group")):
             metadata_mismatches.append(path_hex)
     passed = not (missing or extra or mismatches or metadata_mismatches)
     return dict(result="PASS" if passed else "FAIL",
@@ -183,9 +224,9 @@ def _validate_distinct_paths(source, destination):
         raise MigrationError("Source directory missing") from error
     if not source_real.is_dir():
         raise MigrationError("Source must be a directory")
-    destination_real = destination_path.resolve(strict=False)
     if destination_path.is_symlink():
         raise MigrationError("Destination must not be a symlink")
+    destination_real = destination_path.resolve(strict=False)
     if destination_real == source_real or source_real in destination_real.parents \
             or destination_real in source_real.parents:
         raise MigrationError("Source and destination must not overlap")
@@ -204,9 +245,66 @@ def rsync_argv(source, destination, *, apply=False, preserve_ownership=True):
     return argv
 
 
+def _restore_xattrs(source_root, destination_root, manifest):
+    destination_bytes = os.fsencode(str(destination_root))
+    for entry in manifest["entries"]:
+        if not entry.get("xattrs"):
+            continue
+        relative = bytes.fromhex(entry["path_hex"])
+        destination_path = os.path.join(destination_bytes, relative)
+        for name, value_hex in entry["xattrs"]:
+            value = bytes.fromhex(value_hex)
+            try:
+                current = os.getxattr(destination_path, name, follow_symlinks=False)
+            except OSError:
+                current = None
+            if current == value:
+                continue
+            try:
+                os.setxattr(destination_path, name, value, follow_symlinks=False)
+            except OSError as error:
+                raise MigrationError("Cannot restore extended attribute/ACL") from error
+
+
+def _restore_precise_times(source_root, destination_root, manifest):
+    source_bytes = os.fsencode(str(source_root))
+    destination_bytes = os.fsencode(str(destination_root))
+    non_dirs = [entry for entry in manifest["entries"] if entry["kind"] != "directory"]
+    dirs = sorted((entry for entry in manifest["entries"] if entry["kind"] == "directory"),
+                  key=lambda entry: (bytes.fromhex(entry["path_hex"]).count(b"/"),
+                                     entry["path_hex"]),
+                  reverse=True)
+    for entry in non_dirs + dirs:
+        relative = bytes.fromhex(entry["path_hex"])
+        source_path = os.path.join(source_bytes, relative)
+        destination_path = os.path.join(destination_bytes, relative)
+        try:
+            source_info = os.lstat(source_path)
+            os.utime(destination_path, ns=(source_info.st_atime_ns, entry["mtime_ns"]),
+                     follow_symlinks=False)
+        except OSError as error:
+            raise MigrationError("Cannot restore precise timestamps") from error
+
+
 def copy_tree(source, destination, *, apply=False, resume=False,
-              runner=subprocess.run, check_metadata=False, manifest_path=None):
+              runner=subprocess.run, check_metadata=False, manifest_path=None,
+              require_mounted_root=None, mountinfo_path="/proc/self/mountinfo"):
     source_real, destination_path = _validate_distinct_paths(source, destination)
+    if require_mounted_root is not None:
+        mounted_root = Path(require_mounted_root)
+        destination_real = destination_path.resolve(strict=False)
+        if destination_real != mounted_root.resolve() and mounted_root.resolve() not in destination_real.parents:
+            raise MigrationError("Destination is outside the required mounted root")
+        try:
+            mountpoints = set()
+            for line in Path(mountinfo_path).read_text(encoding="utf-8", errors="surrogateescape").splitlines():
+                fields = line.split(" ")
+                if len(fields) > 4:
+                    mountpoints.add(fields[4].replace("\\040", " "))
+            if str(mounted_root) not in mountpoints:
+                raise MigrationError("Required mounted destination root is not mounted")
+        except OSError as error:
+            raise MigrationError("Cannot inspect destination mount readiness") from error
     if destination_path.exists():
         if not destination_path.is_dir():
             raise MigrationError("Destination exists and is not a directory")
@@ -230,6 +328,8 @@ def copy_tree(source, destination, *, apply=False, resume=False,
         raise MigrationError("rsync could not be executed") from error
     if completed.returncode != 0:
         raise MigrationError("rsync copy failed: " + completed.stderr.strip()[:300])
+    _restore_xattrs(source_real, destination_path, source_before)
+    _restore_precise_times(source_real, destination_path, source_before)
     source_after = manifest_tree(source_real)
     if compare_manifests(source_before, source_after, check_metadata=True)["result"] != "PASS":
         raise MigrationError("Source changed during copy")
@@ -254,11 +354,9 @@ def backup_precheck(source, destination, *, independent_confirmed, stat_func=os.
     if not independent_confirmed:
         raise MigrationError("Independent off-N100 backup location not confirmed")
     source_real, destination_path = _validate_distinct_paths(source, destination)
-    source_text = str(source_real)
-    destination_text = str(destination_path.resolve(strict=False))
-    if source_text == "/srv/geocities" or source_text.startswith("/srv/geocities/"):
-        if destination_text == "/srv/geocities" or destination_text.startswith("/srv/geocities/"):
-            raise MigrationError("Backup destination must not be inside /srv/geocities")
+    destination_real = destination_path.resolve(strict=False)
+    if destination_real == FORBIDDEN_BACKUP_ROOT or FORBIDDEN_BACKUP_ROOT in destination_real.parents:
+        raise MigrationError("Backup destination must never be inside /srv/geocities")
     try:
         source_device = stat_func(source_real).st_dev
         target_probe = destination_path if destination_path.exists() else destination_path.parent
@@ -329,6 +427,8 @@ def build_parser():
     cp.add_argument("--resume", action="store_true")
     cp.add_argument("--check-metadata", action="store_true")
     cp.add_argument("--manifest-out")
+    cp.add_argument("--allow-outside-srv", action="store_true",
+                    help="explicitly permit a non-/srv/geocities copy destination")
     cp.add_argument("--json", action="store_true")
     bk = sub.add_parser("backup")
     bk.add_argument("source")
@@ -355,9 +455,11 @@ def main(argv=None):
             result = verify_trees(args.source, args.destination,
                                   check_metadata=args.check_metadata)
         elif args.command == "copy":
+            require_root = None if args.allow_outside_srv else "/srv/geocities"
             result = copy_tree(args.source, args.destination, apply=args.apply,
                                resume=args.resume, check_metadata=args.check_metadata,
-                               manifest_path=args.manifest_out)
+                               manifest_path=args.manifest_out,
+                               require_mounted_root=require_root)
         else:
             source, destination = backup_precheck(
                 args.source, args.destination,

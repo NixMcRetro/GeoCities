@@ -1,0 +1,112 @@
+# GEO49.1 synthetic test results and qualification status
+
+1st January 2027. This report separates **demonstrated local/synthetic results**
+from **assumptions, pending live validation and privileged gates**. The release
+package contains this report; CI run results for the release commit are recorded
+in the repository `docs/CURRENT-STATUS.md` and linked GitHub Actions run.
+
+## 1. Retained GEO49 tests (11)
+
+Existing tests were retained and continue to pass:
+
+- `tests/test_geo49_recovery.py` (7 tests): inventory validation, exact bindfs
+  argv, idempotent apply/verify/conflict/stop, rollback on mount failure,
+  preflight mounts/direct success/failure, installer staging/idempotence/rollback,
+  direct-mode rendering, production non-root refusal.
+- `tests/test_geo49_migration.py` (4 tests): manifest/tamper detection,
+  symlink/inventory metadata, rsync dry-run/refusal/copy/SHA-256 verification/
+  fake failure, backup independence/device precheck.
+
+## 2. New GEO49.1 hardening regression tests (14)
+
+### Security/transactional (`tests/test_geo49_hardening_security.py`, 8 tests)
+
+- Manual mount vs GEO49-owned mount separation: manual exact mount is skipped,
+  owned state records only newly created mounts, stop unmounts owned only and
+  reports manual left mounted.
+- Nested target/source mounts, symlink ancestor, existing target ownership/group
+  write, and partial rollback failure (owned state retained for retry) fail closed.
+- Directory replacement during mount (target replaced by symlink) detected via
+  fd link/inode identity check and rejected.
+- Storage identity negative matrix: missing mount/underlying fallback, wrong
+  UUID device major/minor, wrong root device, wrong source, wrong options all fail.
+- Recursive direct-source protection: nested readable hierarchy/internal symlink
+  passes; writable descendant, escaping symlink or broken symlink fails.
+- Transactional install with fake stateful systemd: pre-existing active/enabled
+  OpenCode remains active and is not stopped by install/rollback; pre-existing
+  disablement/active states restored; new GEO49 mount unit enablement reverted.
+- Failure injection: unit syntax verify failure aborts before any live file
+  change; backup corruption aborts rollback before any systemctl/file change;
+  installation enable failure triggers rollback restoring previous files/states;
+  rollback stop failure and disable failure abort before file restoration.
+- Release package: manifest covers exact file set and rejects tamper/symlink;
+  agent-writable package root rejected; malicious cwd/PYTHONPATH modules not
+  imported by release entry even without `-I` (with `-I` also tested); rollback
+  succeeds via installed root-owned script without repo checkout.
+
+### Migration safety (`tests/test_geo49_hardening_migration.py`, 4 tests)
+
+- Synthetic fixture covers user xattr, POSIX ACL `system.posix_acl_access` xattr,
+  hard-link pair, nanosecond timestamp, actual rsync 3.5.2 copy/verify with
+  `--checksum --hard-links --acls --xattrs --numeric-ids --fsync`, precise time
+  restoration, inode/hardlink preservation, xattr tamper detection and broken
+  hardlink detection.
+- Metadata mutation matrix detects mode/uid/gid/mtime_ns/xattrs/link_group changes.
+- Backup destination under `/srv/geocities` rejected regardless of source,
+  including symlink route; missing independence confirmation rejected.
+- Copy root check requires destination under a mounted required root; missing
+  mount/outside-root refused; migration CLI default refuses non-`/srv` destination.
+
+### OpenCode interruption harness (`tests/test_geo49_hardening_continuation.py`, 2 tests)
+
+- Synthetic fake OpenCode server exercises the isolated qualification harness:
+  fresh temp paths/env, synthetic password, empty session creation, graceful
+  SIGTERM restart, session persistence, SIGKILL restart, session persistence, no
+  model/tool operations; rejects live `/home/geocities` or escaped env paths.
+- Isolation guard rejects work roots under live paths and env variables escaping
+  work root.
+
+## 3. Demonstrated commands/results (pre-commit local run)
+
+```text
+PYTHONPATH=tests python3 -m unittest \
+  test_geo49_recovery test_geo49_migration \
+  test_geo49_hardening_security test_geo49_hardening_migration \
+  test_geo49_hardening_continuation
+Ran 25 tests in ~2.8 s — OK
+```
+
+- `python3 deploy/geo49/build_release.py --check`: PASS, manifest covers release
+  package (check run after final documentation build).
+- Rendered unit files for both `mounts` and `direct` modes:
+  `systemd-analyze verify --man=no` with
+  `SYSTEMD_UNIT_PATH=<temp-dir>:/run/systemd/generator:/etc/systemd/system:/usr/lib/systemd/system`
+  exit 0 with no GEO49 diagnostics.
+- Live read-only preflight as unprivileged `geocities` using a temporary
+  identity file read from the actual mounted filesystem (UUID not printed) and
+  the 32-entry owner-private inventory:
+  `"result": "PASS"`, `research_mode: mounts`, `research_entries: 32`,
+  `research_mounts: 32`, `srv_mount: verified`, `storage_identity: verified`,
+  `access_matrix: verified`, `runtime_metadata: verified`. No secret/database
+  content read and no live state changed.
+- Installed OpenCode version reported by read-only `--version`: **v2.7.0**;
+  `debug paths` produced data/cache/config/state/tmp/bin/log/repos/db paths
+  without starting a server.
+
+## 4. Pending / not demonstrated (do not report as PASS)
+
+- Privileged installation, unit activation/enablement/cutover and rollback against
+  real systemd on the N100.
+- Live bindfs apply/stop/nested/unmount failure and reboot persistence validation.
+- Live wrong-storage/mount-loss/systemd BindsTo propagation test.
+- Actual OpenCode v2.7.0 binary execution of the isolated interruption harness;
+  only fake-server orchestration is locally demonstrated.
+- Password persistence on systemd-managed `serve --service` restart and
+  authenticated private Tailscale Desktop validation.
+- Full 25 GiB migration, post-migration direct-source cutover/cleanup, and
+  migration throughput/ACL/xattr behavior on real historical trees.
+- Independent off-N100 backup media custody/verification and LUKS recovery copy.
+- Mainframe dependency recovery; intentionally separate and not modified.
+
+The release commit's full Ubuntu 26.04 compatibility CI status (all shards) is
+recorded in `CURRENT-STATUS.md`; a failed/pending run is not acceptance.

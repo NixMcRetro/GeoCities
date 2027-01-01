@@ -39,6 +39,9 @@ def install_args(root_prefix, inventory, source_root, target_root, *, dry_run=Fa
         data_dir="/home/geocities/.local/share/opencode",
         state_dir="/home/geocities/.local/state/opencode",
         user="geocities", group="geocities", port=49374,
+        storage_uuid="00000000-0000-4000-8000-000000000001",
+        storage_source="/dev/mapper/geocities-data",
+        storage_fstype="ext4", storage_options="rw,nosuid,nodev,noexec",
         bindfs="/usr/bin/bindfs", umount="/usr/bin/umount",
         root_prefix=str(root_prefix), dry_run=dry_run, enable=True,
         start_mounts=False, rollback=None, json=True)
@@ -230,14 +233,23 @@ class Geo49RecoveryTests(unittest.TestCase):
         mountinfo.write_text(
             "".join(mount_line(entry["target"], entry["source"], options="ro,nosuid,nodev,noexec")
                     for entry in entries) +
-            mount_line(str(srv), "encrypted-source", fstype="ext4",
+            mount_line(str(srv), "/dev/mapper/geocities-data", fstype="ext4",
                        options="rw,nosuid,nodev,noexec,relatime",
                        super_options="rw,relatime"))
+        identity = base / "storage-identity.json"
+        identity.write_text(json.dumps(dict(
+            version=1, mountpoint=str(srv), source="/dev/mapper/geocities-data",
+            fstype="ext4", uuid="00000000-0000-4000-8000-000000000001",
+            options=["rw", "nosuid", "nodev", "noexec"]), indent=2) + "\n")
+        os.chmod(identity, 0o644)
         return dict(inventory=inventory, expected_count=2, source_root=str(sources),
                     target_root=str(target_root), mountinfo_path=mountinfo,
                     srv_root=str(srv), home=str(home), workdir=str(workdir),
                     opencode_bin=str(binary), config_dir=str(config),
-                    data_dir=str(data), state_dir=str(state))
+                    data_dir=str(data), state_dir=str(state),
+                    storage_identity=str(identity),
+                    uuid_device_numbers=lambda _uuid: (0, 1),
+                    srv_device_numbers=lambda _path: (0, 1))
 
     def test_preflight_success_and_fail_closed_cases(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -298,9 +310,10 @@ class Geo49RecoveryTests(unittest.TestCase):
             direct_root = base / "direct-sources"; direct_root.mkdir()
             for name in ("Alpha", "Beta"):
                 (direct_root / name).mkdir(mode=0o500)
+            os.chmod(direct_root, 0o500)
             srv_only = base / "srv-only-mountinfo"
             srv_only.write_text(
-                mount_line(str(base / "srv"), "encrypted-source", fstype="ext4",
+                mount_line(str(base / "srv"), "/dev/mapper/geocities-data", fstype="ext4",
                            options="rw,nosuid,nodev,noexec,relatime",
                            super_options="rw,relatime"))
             direct = preflight.run_preflight(
@@ -322,22 +335,22 @@ class Geo49RecoveryTests(unittest.TestCase):
             with self.assertRaises(preflight.PreflightError):
                 preflight.run_preflight(**dict(injected, effective_uid=0,
                                                owner_uid=real_uid))
-            if real_uid != 0:
-                out, err = io.StringIO(), io.StringIO()
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    rc = preflight.main([
-                        "--inventory", str(kwargs["inventory"]), "--expected-count", "2",
-                        "--source-root", kwargs["source_root"],
-                        "--target-root", kwargs["target_root"],
-                        "--mountinfo", str(kwargs["mountinfo_path"]),
-                        "--srv-root", kwargs["srv_root"], "--home", kwargs["home"],
-                        "--workdir", kwargs["workdir"],
-                        "--opencode-bin", kwargs["opencode_bin"],
-                        "--config-dir", kwargs["config_dir"],
-                        "--data-dir", kwargs["data_dir"],
-                        "--state-dir", kwargs["state_dir"], "--json"])
-                self.assertEqual(rc, 0)
-                self.assertIn('"result": "PASS"', out.getvalue())
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = preflight.main([
+                    "--inventory", str(kwargs["inventory"]), "--expected-count", "2",
+                    "--source-root", kwargs["source_root"],
+                    "--target-root", kwargs["target_root"],
+                    "--mountinfo", str(kwargs["mountinfo_path"]),
+                    "--srv-root", kwargs["srv_root"], "--home", kwargs["home"],
+                    "--workdir", kwargs["workdir"],
+                    "--opencode-bin", kwargs["opencode_bin"],
+                    "--config-dir", kwargs["config_dir"],
+                    "--data-dir", kwargs["data_dir"],
+                    "--state-dir", kwargs["state_dir"],
+                    "--storage-identity", kwargs["storage_identity"], "--json"])
+            self.assertEqual(rc, 1)
+            self.assertIn("GEO49_PREFLIGHT_FAIL", err.getvalue())
 
     def test_installer_staging_idempotency_and_rollback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -386,11 +399,11 @@ class Geo49RecoveryTests(unittest.TestCase):
             again = geo_install.install(args)
             self.assertEqual(again["result"], "PASS")
             self.assertEqual(again["changed"], [])
-            self.assertEqual(len(again["unchanged"]), 5)
+            self.assertEqual(len(again["unchanged"]), 8)
             rolled = geo_install.rollback(args, first_backup)
             self.assertEqual(rolled["result"], "PASS")
             self.assertEqual(rolled["restored"], 1)
-            self.assertEqual(rolled["removed"], 4)
+            self.assertEqual(rolled["removed"], 7)
             self.assertEqual(old_path.read_text(), "old utility\n")
             self.assertEqual(os.stat(old_path).st_mode & 0o777, 0o640)
             self.assertFalse((root / "etc/systemd/system/geocities-opencode.service").exists())

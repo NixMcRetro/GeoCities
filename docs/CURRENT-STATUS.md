@@ -1,3 +1,65 @@
+## GEO49.1 deployment hardening and recovery qualification — 1 January 2027
+
+**Production deployment remains on HOLD; no privileged installation, service
+activation, live mount change, migration, backup copy, deletion, secret access or
+Mainframe modification was performed.** Actual ancestry was reconciled:
+`ddef173` (GEO50 handover) is an ancestor of local and remote `main` at `f488e1f`
+(and of this work); there is no divergence. Prior full compatibility run
+`53092159038` passed all six jobs at `4210cec`.
+
+GEO49.1 release candidate `deploy/geo49/release/geo49-1.1.0/` (built by
+`deploy/geo49/build_release.py`, with `MANIFEST.sha256` and pinned
+`deploy/geo49/release/geo49-1.1.0.sha256`) hardens every requested area:
+
+- Root-controlled staged release package containing all imported modules,
+  templates, qualification tool and documents; production installer rejects
+  agent-writable roots, verifies exact manifest and expected manifest SHA-256,
+  syntax-checks staged units before live writes, and invokes Python with
+  `-I -P -B`; installed utilities are root-owned and independent of checkout.
+- Transactional install/rollback captures/restores pre-existing unit
+  active/enablement states, leaves pre-existing active OpenCode uninterrupted,
+  validates complete rollback manifest/backups before live changes, checks
+  required stop/disable verification, and retains owned-mount state separately
+  from manually established mounts. Independent root-shell recovery does not
+  depend on OpenCode.
+- Storage identity file `/etc/geocities/storage-identity.json` pins approved
+  source/fstype/UUID/options; preflight verifies `/dev/disk/by-uuid` device
+  major/minor and workspace `st_dev`, not merely ext4/options; unit binds to
+  `srv-geocities.mount` and service fails closed on missing/wrong storage,
+  nested/stacked mounts, symlink ancestors, unsafe ownership and access mismatch.
+- Migration manifests/verification cover SHA-256, xattrs/POSIX ACL xattrs, hard
+  links, exact nanosecond timestamps and metadata; copy restores precise times,
+  uses maintained rsync without `--delete`, enforces mounted `/srv/geocities` for
+  CLI copy, and rejects backup destinations inside `/srv/geocities` regardless of
+  source. Direct-source preflight recursively checks descendant read-only access
+  and safe internal symlink behaviour.
+- Installed OpenCode exact version verified read-only as **v2.7.0**; official
+  v2.7.0 docs/release/session-contract reviewed (durable sessions/inbox,
+  write-ahead claims, startup recovery is at-least-once and not exactly-once for
+  provider/tool effects). Isolated interruption harness and synthetic fake-server
+  test prepared; actual v2.7.0 binary qualification remains pending owner approval.
+  Managed service preserves exact `serve --service ... --port 49374` command,
+  home/config/state paths and optional root-only env file; no secrets read.
+
+Demonstrated: **25 GEO49 synthetic tests pass** (existing 11 retained + 14 new
+security/transactional/migration/continuation hardening tests), release
+manifest/check passes, rendered units verify for mount and direct modes, and live
+read-only unprivileged preflight with a temporary identity from the actual
+approved mount returned `"result": "PASS"` with 32 mounts, storage identity,
+access matrix and runtime metadata verified. Detailed evidence and disposition:
+[GEO49 security review](GEO49-SECURITY-REVIEW.md),
+[owner runbook](GEO49-OWNER-RUNBOOK.md),
+[synthetic test results](GEO49-TEST-RESULTS.md) and
+[production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md).
+
+Pending owner approval/live evidence: privileged install/cutover/rollback/reboot,
+live bindfs apply/stop, wrong-storage/mount-loss propagation, actual v2.7.0
+isolated interruption run, authentication persistence validation, real 25 GiB
+migration, independent off-N100 backups, owner/root preservation inventory and
+separate cleanup approval. Mainframe intentionally untouched/held.
+
+---
+
 ## GEO50 owner continuation checkpoint — 1 January 2027
 
 **GEO49 is prepared, not deployed.** The owner restored the prior 32/32 read-only research mounts and native GeoCities OpenCode manually after host reboot; existing private OpenCode Desktop connectivity is owner-reported operational. DeepSeek subsequently developed the [GEO49 recovery and migration package](GEO49-RECOVERY-AND-MIGRATION.md), including proposed managed units, staged migration tools and synthetic tests. Privileged installation, service cutover, autonomous reboot recovery, interrupted-job continuation and live data relocation remain **untested and unapproved**.
