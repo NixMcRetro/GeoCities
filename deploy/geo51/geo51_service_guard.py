@@ -141,7 +141,9 @@ def _check_port():
     for path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(path, encoding="utf-8") as stream:
-                next(stream, None)
+                header = next(stream, None)
+                if header is None:
+                    raise GuardError("listener inspection unavailable")
                 for line in stream:
                     fields = line.split()
                     if len(fields) < 4 or fields[3] != "0A":
@@ -149,22 +151,38 @@ def _check_port():
                     local = fields[1]
                     if ":" in local and local.rsplit(":", 1)[1].upper() == hex_port:
                         raise GuardError("OpenCode port is already in use")
-        except OSError:
-            continue
+        except OSError as error:
+            raise GuardError("listener inspection unavailable") from error
 
 
 def _check_competing_server():
-    for name in os.listdir("/proc"):
+    try:
+        proc_entries = os.listdir("/proc")
+    except OSError as error:
+        raise GuardError("process inspection unavailable") from error
+    expected_binary = os.path.realpath(OPENCODE_BIN)
+    own_uid = os.geteuid()
+    for name in proc_entries:
         if not name.isdigit() or int(name) == os.getpid():
             continue
         try:
+            if os.stat(f"/proc/{name}").st_uid != own_uid:
+                continue
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise GuardError("process inspection unavailable") from error
+        try:
+            executable = os.path.realpath(os.readlink(f"/proc/{name}/exe"))
             with open(f"/proc/{name}/cmdline", "rb") as stream:
                 raw = stream.read()
-        except OSError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
+        except OSError as error:
+            raise GuardError("process inspection unavailable") from error
         args = [part.decode("utf-8", "surrogateescape")
                 for part in raw.split(b"\x00") if part]
-        if (args and os.path.basename(args[0]) == "opencode"
+        if (executable == expected_binary and args
                 and "serve" in args and "--service" in args):
             raise GuardError("another OpenCode service process is already running")
 
