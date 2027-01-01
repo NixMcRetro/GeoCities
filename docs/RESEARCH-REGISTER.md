@@ -124,10 +124,13 @@ already invested. Historical scripts are evidence, not executable instructions.
 - **Preservation milestone:** owner verified off-N100 copy of the initial private
   preservation package on MacBook Air: `GeoCities-preservation-2027-01-01.tar.xz`,
   SHA-256 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`,
-  tagged GREEN. The local N100 package was later updated with recovery metadata
-  (SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38`);
-  the off-N100 copy establishes preservation of the core audit package, not backup
-  of the original archives or permission to erase the N100.
+  tagged GREEN. The local N100 package was later refreshed with recovery metadata,
+  a Git bundle through `afab136`, aggregate reference-audit evidence and updated
+  validation records (25,922,040 bytes, 558 checksums verified, SHA-256
+  `eb79ca7f1dc4ab3680a3a1531f5f2e2820b6a27c093230cdea9f9ccde5f2e9f4`); the
+  off-N100 copy establishes preservation of the core audit package, not backup of
+  the original archives or permission to erase the N100, and the refreshed package
+  is not yet separately off-N100.
 - **Source recoverability:** four main-collection files are present in the public
   patched torrent; four supplement archives (17,523,763,033 bytes) are absent from
   it, access-restricted on Archive.org and not verified as publicly recoverable.

@@ -120,9 +120,12 @@ in the private package.
 **Preservation package copy PASS:** the owner copied the initial package to MacBook
 Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba` (GREEN). Do not
-rerun this completed audit. A local N100 update adding recovery metadata has
-SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38` and is
-not yet separately off-N100.
+rerun this completed audit. The local N100 package was refreshed on 1 January 2027
+with recovery metadata, a Git bundle through commit `afab136`, the aggregate
+reference-audit evidence and updated validation records (25,922,040 bytes, 558
+checksums verified; SHA-256
+`eb79ca7f1dc4ab3680a3a1531f5f2e2820b6a27c093230cdea9f9ccde5f2e9f4`); this updated
+local package is not yet separately off-N100.
 
 **The N100 is not yet declared safe to erase.** Before erasure: obtain inventory or
 confirmation for the inaccessible `/home/n100` entries (its link count suggests

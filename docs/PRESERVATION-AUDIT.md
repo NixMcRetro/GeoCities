@@ -13,9 +13,11 @@ package off the N100 to MacBook Air and verified its SHA-256
 GREEN): **preservation package copy PASS**. Four supplement source archives are
 not established as publicly recoverable, original archives still lack a confirmed
 off-N100 backup, and part of `/home/n100` remains unreadable to the `geocities`
-account. A local package update containing recovery metadata
-(SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38`)
-was made on the N100 after that copy and is not yet separately off-N100.
+account. The local N100 package was refreshed after that copy with recovery
+metadata, a Git bundle through commit `afab136`, aggregate reference-audit evidence
+and updated validation records (SHA-256
+`eb79ca7f1dc4ab3680a3a1531f5f2e2820b6a27c093230cdea9f9ccde5f2e9f4`); it is not yet
+separately off-N100.
 
 **Source-recoverability update (1st January 2027).** Archive.org marks the GeoCities
 items `access-restricted-item: true` and their original files private; direct
@@ -252,16 +254,17 @@ These items are not reopened by this audit.
 ## 6. Private preservation package
 
 A private archive was created at the local ignored path
-`.geocities-private/preservation-2027-01-01.tar.xz` (about 29.6 MB; updated
-1st January 2027 to add recovery metadata; exact size and SHA-256 are in the
-sidecar file), with a sidecar SHA-256 file. **Off-N100 copy milestone (1st January
-2027):** the owner copied the initial package to MacBook Air as
-`GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
+`.geocities-private/preservation-2027-01-01.tar.xz` (25,922,040 bytes; refreshed
+1st January 2027 with recovery metadata, Git bundle through `afab136`, aggregate
+reference-audit evidence and updated validation records; exact SHA-256 in the
+sidecar file), verified by extracting and checking all 558 entries. **Off-N100 copy
+milestone (1st January 2027):** the owner copied the initial package to MacBook Air
+as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`
-(tagged GREEN); this is recorded as PASS and the audit is not repeated. The local
-N100 update with recovery metadata has SHA-256
-`3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38` and is not
-yet part of that off-N100 copy.
+(tagged GREEN); this is recorded as PASS and the audit is not repeated. The refreshed
+local N100 package has SHA-256
+`eb79ca7f1dc4ab3680a3a1531f5f2e2820b6a27c093230cdea9f9ccde5f2e9f4` and is not yet
+part of that off-N100 copy.
 
 The initial off-N100 package contains:
 
@@ -272,14 +275,14 @@ The initial off-N100 package contains:
 - the Geo37 probe database;
 - the Geo24 base manifest, all derived summaries, checksum pins, the historical
   catalogue builder and the Geo26C completion report;
-- a verified all-refs Git bundle of the public repository (through commit `b6298cf`);
+- a verified all-refs Git bundle of the public repository (through commit `afab136`);
 - Archive.org source provenance and checksums (originals not duplicated);
 - `MANIFEST.tsv`, `CHECKSUMS.sha256` and validation records.
 
-The subsequent local N100 update adds the source-recoverability audit, the patched
-GeoCities torrent metadata and its SHA-256, and updated validation notes.
-Extraction of the updated local package verified all 557 checksum entries with zero
-failures. The package deliberately excludes the 18.13 GB originals, the 535 MB
+The subsequent local N100 refresh adds the source-recoverability audit, the patched
+GeoCities torrent metadata and its SHA-256, aggregate reference-audit output, the
+Git bundle through `afab136` and updated validation notes. Extraction of the
+refreshed local package verified all 558 checksum entries with zero failures. The package deliberately excludes the 18.13 GB originals, the 535 MB
 Geo26C catalogue (experimentally reproducible), the 259 MB reconstructed
 sites/payloads and the 216 MB Geo40E databases (reproducible outputs); exact rebuild
 instructions and pins are retained.
@@ -299,6 +302,7 @@ instructions and pins are retained.
 | Browser acceptance | `verify-browse` passed on retained Geo22-Objects: 13,126 records, 52,913 missing references, 1.83 s, 132,236 KiB peak RSS |
 | Code CI after `verify-workspace` push | Ubuntu 26.04 reconstruction-fast and catalogue-fast runs both completed success at exact commit `b6298cf`; reconstruction-fast also passed for temporal-fixture commit `e6f38e2` (run 53075657086) |
 | Original-reference retention and addressing fixtures | Commit `4afde63`: `missing`/`source_affine` retain `ref`, missing detail displays it, catalogue regeneration stays consistent; 17 pilot tests pass in ~26.5 s; 36/37 catalogue-query tests pass locally (one pre-existing non-root permission test); reconstruction-fast run 53077043563 and catalogue-fast run 53077042384 both completed success |
+| Reproducible aggregate reference audit | Commit `fd87fc4`: `reference-audit` emits aggregate-only census with synthetic fixture proving no private host/path output; 18 local pilot tests passed in 26.338 s; Geo24-JCN run 108.42 s, 926,488 KiB peak RSS, 1,057,027 parsed reference occurrences; reconstruction-fast run 53077892721 and catalogue-fast run 53077892686 both completed success; docs commit `afab136` skips CI |
 | Git tree identity | Geo36 sources, Geo38/Geo39B code snapshots and native `source` match stated Git commits file-for-file |
 
 Theoretical but not experimentally revalidated here: Geo22-Combined/Affinity/Objects
@@ -400,8 +404,9 @@ Priority before declaring the N100 disposable:
 
 1. Initial private-package off-N100 copy is **PASS** (owner-verified on MacBook Air,
    SHA-256 `a932a839...`); do not repeat the completed audit. Optionally copy the
-   local recovery-metadata update (SHA-256 `3d4dda6a...`) or retain its small
-   recovery additions separately; confirm the off-N100 copy remains intact.
+   refreshed local package (25.9 MB, SHA-256 `eb79ca7f...`) or retain its small
+   recovery/reference-audit additions separately; confirm the off-N100 copy remains
+   intact.
 2. Obtain owner/root inventory or explicit confirmation for the unlisted entries
    under `/home/n100`, the external SSD and the private Drive handover; determine
    whether any further unique research artifacts exist; run the targeted read-only

@@ -362,6 +362,12 @@ Local verification results:
   tests passed with only the pre-existing non-root chmod-0400 tamper error; Ubuntu
   26.04 reconstruction-fast (run 53077043563) and catalogue-fast (run 53077042384)
   both completed success at `4afde63`.
+- Commit `fd87fc4` adds the read-only aggregate `reference-audit` command and
+  aggregate-only fixture. Local 18 pilot tests passed in 26.338 s; Geo24-JCN audit
+  completed in 108.42 s at 926,488 KiB peak RSS and is archived as aggregate evidence
+  in the private package. Ubuntu 26.04 reconstruction-fast (run 53077892721) and
+  catalogue-fast (run 53077892686) both completed success at `fd87fc4`; docs commit
+  `afab136` updates the recorded results.
 
 ## 6. Upstream projects and existing solutions review
 
