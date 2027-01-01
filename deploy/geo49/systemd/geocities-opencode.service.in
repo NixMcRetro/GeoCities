@@ -1,10 +1,9 @@
 [Unit]
 Description=GeoCities native OpenCode service (GEO49)
 Documentation=https://github.com/NixMcRetro/GeoCities/blob/main/docs/GEO49-RECOVERY-AND-MIGRATION.md
-Requires=geocities-research-mounts.service
-BindsTo=geocities-research-mounts.service
+@RESEARCH_UNIT_REQUIRES@
 RequiresMountsFor=@SRV_ROOT@
-After=network.target geocities-research-mounts.service
+After=@RESEARCH_UNIT_AFTER@
 [Service]
 Type=simple
 User=@USER@
@@ -14,7 +13,7 @@ Environment=HOME=@HOME@
 Environment=USER=@USER@
 Environment=LOGNAME=@USER@
 Environment=PATH=/home/geocities/.opencode/bin:/home/geocities/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStartPre=@PYTHON@ @LIBEXEC@/geo49_preflight.py --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --mountinfo /proc/self/mountinfo --srv-root @SRV_ROOT@ --home @HOME@ --workdir @WORKDIR@ --opencode-bin @OPENCODE_BIN@ --config-dir @CONFIG_DIR@ --data-dir @DATA_DIR@ --state-dir @STATE_DIR@
+ExecStartPre=@PYTHON@ @LIBEXEC@/geo49_preflight.py --inventory @INVENTORY@ --expected-count @EXPECTED_COUNT@ --source-root @SOURCE_ROOT@ --target-root @TARGET_ROOT@ --research-mode @RESEARCH_MODE@ --direct-source-root @DIRECT_SOURCE_ROOT@ --mountinfo /proc/self/mountinfo --srv-root @SRV_ROOT@ --home @HOME@ --workdir @WORKDIR@ --opencode-bin @OPENCODE_BIN@ --config-dir @CONFIG_DIR@ --data-dir @DATA_DIR@ --state-dir @STATE_DIR@
 ExecStart=@OPENCODE_BIN@ serve --service --hostname 127.0.0.1 --port @PORT@
 Restart=on-failure
 RestartSec=5

@@ -45,6 +45,13 @@ def _sha256_file(path):
 
 
 def _template_mapping(args, inventory_path):
+    if args.research_mode == "mounts":
+        research_requires = ("Requires=geocities-research-mounts.service\n"
+                             "BindsTo=geocities-research-mounts.service")
+        research_after = "network.target geocities-research-mounts.service"
+    else:
+        research_requires = "# Research sources are verified directly under canonical /srv/geocities/sources/research."
+        research_after = "network.target"
     return {
         "@PYTHON@": PYTHON,
         "@LIBEXEC@": LIBEXEC_DIR,
@@ -52,6 +59,10 @@ def _template_mapping(args, inventory_path):
         "@EXPECTED_COUNT@": str(args.expected_count),
         "@SOURCE_ROOT@": args.source_root,
         "@TARGET_ROOT@": args.target_root,
+        "@RESEARCH_MODE@": args.research_mode,
+        "@DIRECT_SOURCE_ROOT@": args.direct_source_root,
+        "@RESEARCH_UNIT_REQUIRES@": research_requires,
+        "@RESEARCH_UNIT_AFTER@": research_after,
         "@SRV_ROOT@": args.srv_root,
         "@WORKDIR@": args.workdir,
         "@HOME@": args.home,
@@ -265,12 +276,16 @@ def install(args, *, repo_root=None):
                           0o600, 0, 0)
         if production:
             _run(["systemctl", "daemon-reload"], check=True)
-            _run(["systemd-analyze", "verify",
-                  _root_path(root, f"{SYSTEMD_DIR}/{UNIT_MOUNTS}").as_posix(),
-                  _root_path(root, f"{SYSTEMD_DIR}/{UNIT_OPENCODE}").as_posix()], check=True)
+            units_to_verify = [_root_path(root, f"{SYSTEMD_DIR}/{UNIT_OPENCODE}").as_posix()]
+            if args.research_mode == "mounts":
+                units_to_verify.insert(0, _root_path(root, f"{SYSTEMD_DIR}/{UNIT_MOUNTS}").as_posix())
+            _run(["systemd-analyze", "verify", *units_to_verify], check=True)
             if args.enable:
-                _run(["systemctl", "enable", UNIT_MOUNTS, UNIT_OPENCODE], check=True)
-            if args.start_mounts:
+                units_to_enable = [UNIT_OPENCODE]
+                if args.research_mode == "mounts":
+                    units_to_enable.insert(0, UNIT_MOUNTS)
+                _run(["systemctl", "enable", *units_to_enable], check=True)
+            if args.start_mounts and args.research_mode == "mounts":
                 _run(["systemctl", "start", UNIT_MOUNTS], check=True)
         summary.update(result="PASS", backup_id=backup_id, changed=changed,
                        unchanged=unchanged, production=production)
@@ -336,6 +351,8 @@ def build_parser():
     parser.add_argument("--expected-count", type=int, default=mounts.DEFAULT_EXPECTED_COUNT)
     parser.add_argument("--source-root", default=mounts.DEFAULT_SOURCE_ROOT)
     parser.add_argument("--target-root", default=mounts.DEFAULT_TARGET_ROOT)
+    parser.add_argument("--research-mode", choices=("mounts", "direct"), default="mounts")
+    parser.add_argument("--direct-source-root", default="/srv/geocities/sources/research")
     parser.add_argument("--srv-root", default="/srv/geocities")
     parser.add_argument("--home", default="/home/geocities")
     parser.add_argument("--workdir", default="/home/geocities/GeoCities")

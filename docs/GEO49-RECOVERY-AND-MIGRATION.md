@@ -53,7 +53,9 @@ package; the aggregate storage inventory recorded below.
     refuses unexpected/stacked mounts; reports absent entries idempotently.
 - `geocities_rebuild/geo49/preflight.py` → installed root-owned as
   `/usr/local/libexec/geocities/geo49_preflight.py` (0755): runs as unprivileged
-  `geocities`; verifies inventory + 32 mounts, `/srv/geocities` ext4 mount with
+  `geocities`; verifies inventory + 32 mounts (or, in explicit post-migration
+  `--research-mode direct`, the 32 canonical read-only directories under
+  `/srv/geocities/sources/research`), `/srv/geocities` ext4 mount with
   `rw,nosuid,nodev,noexec`, three-area access matrix (`sources` read/traverse
   no-write; `work` read/write/traverse; `preservation` denied), home/workdir,
   OpenCode binary, config/state directories, and metadata-only checks for
@@ -227,6 +229,21 @@ owner/root, not through the bindfs view (to avoid losing original uid/gid/mode).
   existing exact read-only bindfs presentation. Preserve originals until
   independent off-N100 backups are verified; do not remove `/home/n100` copies
   solely because a copy exists on the same-host Samsung.
+  After canonical direct sources validate, the installer supports an explicit
+  direct-source mode that removes the OpenCode unit's mount-unit dependency and
+  verifies the 32 canonical read-only research directories directly:
+
+  ```sh
+  sudo /usr/bin/python3 deploy/geo49/install.py \
+    --inventory .geocities-private/geo49/research-mounts.tsv \
+    --research-mode direct --direct-source-root /srv/geocities/sources/research
+  # then, only if direct preflight/service validation passes:
+  sudo systemctl disable --now geocities-research-mounts.service
+  ```
+
+  This direct mode is synthetically tested but not live-tested; rollback restores
+  the previous mount-mode unit and existing mounts remain available until the
+  approved cutover disables them.
 - **Repository:** relocate to `work/GeoCities`; keep Git history; exclude
   `.geocities-private` (to preservation). Update the installed unit's
   `--workdir` using `install.py` in an approved window and validate from new
@@ -366,14 +383,16 @@ Demonstrated on N100 (unprivileged, read-only/synthetic only):
   `GEO49_PREFLIGHT_PASS` (`research_mounts: 32`, `srv_mount: verified`,
   `access_matrix: verified`, `runtime_metadata: verified`) without reading
   secrets/database content or changing state.
-- `tests/test_geo49_recovery.py`: 6 tests pass (inventory validation, exact argv,
+- `tests/test_geo49_recovery.py`: 7 tests pass (inventory validation, exact argv,
   idempotent apply/verify/conflict/stop with synthetic mountinfo/runner, failure
-  rollback, preflight success/fail-closed cases, installer staging/backup/
-  idempotence/rollback; production non-root refusal).
+  rollback, preflight mounts/direct success/fail-closed cases, installer staging/
+  backup/idempotence/rollback, direct-mode rendering; production non-root
+  refusal).
 - `tests/test_geo49_migration.py`: 4 tests pass (manifest/tamper detection,
   symlink/inventory metadata, rsync dry-run/refusal/actual copy/SHA-256 verify/
-  fake failure, backup independence/device precheck). Actual local synthetic
-  rsync 3.5.2 copy with `--checksum --fsync --acls --xattrs --hard-links` passed.
+  fake failure, backup independence/device precheck). Total 11 GEO49 synthetic
+  tests pass. Actual local synthetic rsync 3.5.2 copy with
+  `--checksum --fsync --acls --xattrs --hard-links` passed.
 - Rendered unit files: `systemd-analyze verify --man=no` reported no diagnostics
   for the two GEO49 units (exit 0; unrelated host diagnostics ignored).
 - Metadata inventory on live reads: research mounts 350,109 entries / 229,816

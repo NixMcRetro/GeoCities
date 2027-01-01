@@ -55,6 +55,27 @@ def check_srv_mount(srv_root, mountinfo_path):
         raise PreflightError("Encrypted workspace mount options do not match verified profile")
 
 
+def check_direct_sources(direct_root, entries, access=os.access):
+    root = Path(direct_root)
+    try:
+        info = os.lstat(root)
+    except OSError as error:
+        raise PreflightError("Missing direct research source root") from error
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise PreflightError("Direct research source root must be a real directory")
+    for entry in entries:
+        path = root / entry["name"]
+        try:
+            child = os.lstat(path)
+        except OSError as error:
+            raise PreflightError("Missing direct research source entry") from error
+        if stat.S_ISLNK(child.st_mode) or not stat.S_ISDIR(child.st_mode):
+            raise PreflightError("Direct research source entry must be a real directory")
+        if not (access(path, os.R_OK | os.X_OK) and not access(path, os.W_OK)):
+            raise PreflightError("Direct research source access matrix mismatch")
+    return len(entries)
+
+
 def check_access_matrix(srv_root, access=os.access):
     root = Path(srv_root)
     for name in ("sources", "work", "preservation"):
@@ -119,14 +140,21 @@ def check_runtime_metadata(home, workdir, opencode_bin, config_dir, data_dir,
 
 def run_preflight(*, inventory, expected_count, source_root, target_root,
                   mountinfo_path, srv_root, home, workdir, opencode_bin,
-                  config_dir, data_dir, state_dir, effective_uid=None,
-                  current_user=None, owner_uid=None, access=os.access):
+                  config_dir, data_dir, state_dir, research_mode="mounts",
+                  direct_source_root="/srv/geocities/sources/research",
+                  effective_uid=None, current_user=None, owner_uid=None,
+                  access=os.access):
     entries = mounts.load_inventory(inventory, expected_count=expected_count,
                                     source_root=source_root,
                                     target_root=target_root)
-    failures = mounts.verify_entries(entries, mountinfo_path)
-    if failures:
-        raise PreflightError("Research mounts failed verification")
+    if research_mode == "mounts":
+        failures = mounts.verify_entries(entries, mountinfo_path)
+        if failures:
+            raise PreflightError("Research mounts failed verification")
+    elif research_mode == "direct":
+        check_direct_sources(direct_source_root, entries, access=access)
+    else:
+        raise PreflightError("Unknown research mode")
     check_srv_mount(srv_root, mountinfo_path)
     if effective_uid is None:
         effective_uid = os.geteuid()
@@ -144,7 +172,8 @@ def run_preflight(*, inventory, expected_count, source_root, target_root,
     check_access_matrix(srv_root, access=access)
     check_runtime_metadata(home, workdir, opencode_bin, config_dir, data_dir,
                            state_dir, owner_uid=owner_uid, access=access)
-    return dict(result="PASS", research_mounts=len(entries),
+    return dict(result="PASS", research_mode=research_mode,
+                research_entries=len(entries), research_mounts=len(entries),
                 srv_mount="verified", access_matrix="verified",
                 runtime_metadata="verified")
 
@@ -155,6 +184,8 @@ def build_parser():
     parser.add_argument("--expected-count", type=int, default=mounts.DEFAULT_EXPECTED_COUNT)
     parser.add_argument("--source-root", default=mounts.DEFAULT_SOURCE_ROOT)
     parser.add_argument("--target-root", default=mounts.DEFAULT_TARGET_ROOT)
+    parser.add_argument("--research-mode", choices=("mounts", "direct"), default="mounts")
+    parser.add_argument("--direct-source-root", default="/srv/geocities/sources/research")
     parser.add_argument("--mountinfo", default=mounts.DEFAULT_MOUNTINFO)
     parser.add_argument("--srv-root", default="/srv/geocities")
     parser.add_argument("--home", default="/home/geocities")
@@ -176,7 +207,8 @@ def main(argv=None):
             mountinfo_path=args.mountinfo, srv_root=args.srv_root,
             home=args.home, workdir=args.workdir, opencode_bin=args.opencode_bin,
             config_dir=args.config_dir, data_dir=args.data_dir,
-            state_dir=args.state_dir)
+            state_dir=args.state_dir, research_mode=args.research_mode,
+            direct_source_root=args.direct_source_root)
     except (PreflightError, mounts.Geo49Error) as error:
         print("GEO49_PREFLIGHT_FAIL " + str(error), file=sys.stderr)
         return 1

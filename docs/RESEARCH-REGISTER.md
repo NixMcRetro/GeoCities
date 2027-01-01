@@ -277,7 +277,7 @@ inventory/migration-plan maps.
 | Meta-refresh evidence extraction/classification | `redirect-audit` fixture covers quoted/unquoted/non-standard syntax, base resolution, ambiguous/unique-case/exact/unresolved targets, private evidence sidecar and no-follow guarantees; Geo24 run 55.06 s, 926,008 KiB peak RSS, 192 records; 19 pilot tests pass in ~26.7 s |
 | Missing-reference population profile | `missing-audit` manifest-only fixture covers repeated targets, cross-site/archive spread, platform categories/prefixes and aggregate-only output; Geo24 run 9.50 s, 1,104,764 KiB peak RSS, 264,729 unique targets; 20 pilot tests pass in 26.555 s |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
-| GEO49 recovery/migration synthetic tests | 10 tests pass (mounts/preflight/installer staging+rollback; migration manifests/rsync copy/backup precheck); 32-entry private inventory verified against live mountinfo; rendered units pass systemd-analyze verify; read-only inventory recorded; no live changes |
+| GEO49 recovery/migration synthetic tests | 11 tests pass (mounts/preflight incl. direct-source mode/installer staging+rollback; migration manifests/rsync copy/backup precheck); 32-entry private inventory verified against live mountinfo; live read-only preflight PASS; rendered units pass systemd-analyze verify; read-only inventory recorded; no live changes |
 
 ## 8. Decisions and rationale
 

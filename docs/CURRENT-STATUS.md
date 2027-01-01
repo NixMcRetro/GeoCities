@@ -35,12 +35,12 @@ Implemented and synthetically tested:
   `inventory-2027-01-01.json` and `migration-plan.json` record exact owner-review
   details and cleanup inventory. No files were changed outside the working tree
   and private ignored directory.
-- 10 new GEO49 synthetic tests pass (`test_geo49_recovery.py`,
-  `test_geo49_migration.py`); rendered units pass `systemd-analyze verify` without
-  GEO49 diagnostics. A live read-only preflight as unprivileged `geocities`
-  returned `GEO49_PREFLIGHT_PASS` (32 mounts, `/srv/geocities` mount verified,
-  access matrix verified, runtime metadata verified) without reading secrets or
-  changing state.
+- 11 new GEO49 synthetic tests pass (`test_geo49_recovery.py`,
+  `test_geo49_migration.py`) including direct-source post-migration preflight/unit
+  mode; rendered units pass `systemd-analyze verify` without GEO49 diagnostics. A
+  live read-only preflight as unprivileged `geocities` returned JSON `"result":
+  "PASS"` (32 mounts, `/srv/geocities` mount verified, access matrix verified,
+  runtime metadata verified) without reading secrets or changing state.
 
 Untested/blocking: privileged install/activation and reboot validation of the new
 units; live bindfs apply/stop (only parser/verification of existing mounts and

@@ -30,7 +30,9 @@ def write_inventory(path, entries, marker=mounts.INVENTORY_MARKER):
 def install_args(root_prefix, inventory, source_root, target_root, *, dry_run=False):
     return types.SimpleNamespace(
         inventory=str(inventory), expected_count=2, source_root=str(source_root),
-        target_root=str(target_root), srv_root="/srv/geocities",
+        target_root=str(target_root), research_mode="mounts",
+        direct_source_root="/srv/geocities/sources/research",
+        srv_root="/srv/geocities",
         home="/home/geocities", workdir="/home/geocities/GeoCities",
         opencode_bin="/home/geocities/.opencode/bin/opencode",
         config_dir="/home/geocities/.config/opencode",
@@ -292,6 +294,30 @@ class Geo49RecoveryTests(unittest.TestCase):
                                           kwargs["source_root"] + "/Alpha"))
             with self.assertRaises(preflight.PreflightError):
                 preflight.run_preflight(**dict(injected, mountinfo_path=stacked))
+            # Direct-source mode validates canonical directories instead of mounts.
+            direct_root = base / "direct-sources"; direct_root.mkdir()
+            for name in ("Alpha", "Beta"):
+                (direct_root / name).mkdir(mode=0o500)
+            srv_only = base / "srv-only-mountinfo"
+            srv_only.write_text(
+                mount_line(str(base / "srv"), "encrypted-source", fstype="ext4",
+                           options="rw,nosuid,nodev,noexec,relatime",
+                           super_options="rw,relatime"))
+            direct = preflight.run_preflight(
+                **dict(injected, mountinfo_path=srv_only, research_mode="direct",
+                       direct_source_root=str(direct_root)))
+            self.assertEqual(direct["research_mode"], "direct")
+            self.assertEqual(direct["research_entries"], 2)
+            os.chmod(direct_root / "Beta", 0o700)
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(
+                    **dict(injected, mountinfo_path=srv_only, research_mode="direct",
+                           direct_source_root=str(direct_root)))
+            os.chmod(direct_root / "Beta", 0o500)
+            with self.assertRaises(preflight.PreflightError):
+                preflight.run_preflight(
+                    **dict(injected, mountinfo_path=srv_only, research_mode="direct",
+                           direct_source_root=str(base / "missing-direct")))
             # Root must be rejected as service preflight account.
             with self.assertRaises(preflight.PreflightError):
                 preflight.run_preflight(**dict(injected, effective_uid=0,
@@ -370,6 +396,25 @@ class Geo49RecoveryTests(unittest.TestCase):
             self.assertFalse((root / "etc/systemd/system/geocities-opencode.service").exists())
             self.assertFalse((root / "etc/geocities/research-mounts.tsv").exists())
             self.assertFalse((root / "var/lib/geocities/geo49/install-state.json").exists())
+
+    def test_installer_direct_mode_renders_direct_preflight_without_mount_dependency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            (sources / "Alpha").mkdir(); (sources / "Beta").mkdir()
+            target_root = base / "target"
+            inventory = write_inventory(base / "inventory.tsv", [
+                ("Alpha", str(sources / "Alpha"), str(target_root / "Alpha")),
+                ("Beta", str(sources / "Beta"), str(target_root / "Beta")),
+            ])
+            args = install_args(base / "stage", inventory, sources, target_root, dry_run=True)
+            args.research_mode = "direct"
+            plan, _ = geo_install.build_install_plan(args)
+            unit = plan["/etc/systemd/system/geocities-opencode.service"]["bytes"].decode()
+            self.assertNotIn("Requires=geocities-research-mounts.service", unit)
+            self.assertNotIn("BindsTo=geocities-research-mounts.service", unit)
+            self.assertIn("--research-mode direct --direct-source-root /srv/geocities/sources/research", unit)
+            self.assertIn("After=network.target", unit)
 
     def test_production_install_requires_root_before_writing(self):
         with tempfile.TemporaryDirectory() as tmp:
