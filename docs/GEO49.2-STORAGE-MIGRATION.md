@@ -163,8 +163,6 @@ while IFS=$'\t' read -r name src target; do
   rmdir "$stage"
 done < <(awk -F '\t' '!/^#/ && NF==3 {print $1 "\t" $2 "\t" $3}' "$INV")
 
-chown -R n100:n100 /srv/geocities/preservation/geocities-private/source-manifests
-chmod -R go-rwx /srv/geocities/preservation/geocities-private/source-manifests
 echo "GEO49_GATE1_SOURCES_OK"
 GEO49_GATE1_BLOCK2
 ```
@@ -207,7 +205,7 @@ set -euo pipefail
 MIG=/root/geo49-staging/geo49-1.1.0/migrate.py
 SRC=/home/geocities/GeoCities/.geocities-private
 DEST=/srv/geocities/preservation/geocities-private
-install -d -o n100 -g n100 -m 0700 "$DEST" "$DEST/source-manifests"
+install -d -o n100 -g n100 -m 0700 "$DEST"
 rsync -aHAX --numeric-ids --checksum --fsync "$SRC/" "$DEST/"
 chown -R n100:n100 "$DEST"
 chmod -R go-rwx "$DEST"
