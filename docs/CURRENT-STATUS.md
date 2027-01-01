@@ -1,3 +1,22 @@
+## Immediate storage migration priority — 1 January 2027
+
+Owner priority change: **stop expanding infrastructure/recovery engineering; move
+the existing GeoCities environment from the Ubuntu system SSD to `/srv/geocities`
+and resume development.** Single practical runbook:
+[GEO49.2 immediate storage migration](GEO49.2-STORAGE-MIGRATION.md). It covers
+32 historical research sources, repository/working files, OpenCode config/session
+DB/attachments/persistent data, temporary working directories and owner-only
+preservation materials; uses verified staged copies and controlled cutover with
+GEO49.1 migration tools where useful. Original system-SSD copies are retained
+temporarily for rollback and removed only after Gate 2 owner approval plus
+minimum independent off-N100 backups (four restricted supplements, preservation/
+LUKS recovery materials, OpenCode session state). Mainframe remains untouched.
+Automatic reboot recovery, interrupted-work orchestration, further hardening and
+new release candidates are deferred until after migration. No privileged or
+destructive command was executed by the agent.
+
+---
+
 ## GEO49.1 deployment hardening and recovery qualification — 1 January 2027
 
 **Production deployment remains on HOLD; no privileged installation, service

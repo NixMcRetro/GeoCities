@@ -27,6 +27,7 @@ publication have passed bounded synthetic tests; native-scale integration and
 Apache deployment remain separately gated.
 
 - [Current technical handover](docs/HANDOVER.md)
+- [GEO49.2 immediate storage migration procedure](docs/GEO49.2-STORAGE-MIGRATION.md)
 - [GEO49 recovery/migration plan](docs/GEO49-RECOVERY-AND-MIGRATION.md),
   [GEO49.1 security review](docs/GEO49-SECURITY-REVIEW.md),
   [owner runbook](docs/GEO49-OWNER-RUNBOOK.md),

@@ -10,7 +10,16 @@ development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
-**GEO49 infrastructure workstream (active, unprivileged preparation only):** see
+**Immediate priority — storage migration (1 Jan 2027):** follow the single
+owner-operated [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
+to move existing sources, repository, OpenCode config/sessions/attachments and
+preservation materials to `/srv/geocities`, validate, and resume GeoCities
+development. Do not add infrastructure/recovery scope or new release candidates
+until migration is complete; automatic reboot recovery and interrupted-work
+orchestration are deferred. Mainframe untouched; privileged/destructive commands
+only with owner approval.
+
+**GEO49 infrastructure workstream (unprivileged preparation only):** see
 [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md), the
 [GEO49.1 security review](GEO49-SECURITY-REVIEW.md),
 [owner runbook](GEO49-OWNER-RUNBOOK.md),
