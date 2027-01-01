@@ -24,21 +24,23 @@ reconstruction research.
 
 **Priority now:** historically accurate GeoCities reconstruction and R10/R3
 Phase 2 preparation. The M0 occurrence-context target-union rule and staged A/B/C execution
-implementation are test-only modules prepared for independent review with 14
-synthetic regression tests (26 combined with frozen Phase 1 tests), preserving
-the frozen Phase 0 sample, Phase 1 methods/fingerprints, temporal policy, blinded
-adjudication and resource limits. Review corrections are implemented: opaque
-shuffled blinded IDs with scorer-private mapping; mandatory same-buffer
-sample/registration/baseline/config digest authentication before candidate
-generation; negative controls from independently frozen target labels
-distinguishing confirmed absence of evidence from ambiguity; and staged
-candidate/adjudication/scoring with mandatory external digests, candidate process
-receiving no truth/adjudication labels, two deterministic PASS candidate runs,
-frozen adjudication labels, private mapping/key custody, adjudication time
-excluded from compute limits, and rejection of truncated/failed/incomplete
-evidence. The combined pipeline remains only as a synthetic test harness.
-**No Phase 2 execution against the real sample is authorised until independent
-review and separate approval.** See
+implementation are test-only modules with 14 synthetic regression tests (26
+combined with frozen Phase 1 tests), preserving the frozen Phase 0 sample,
+Phase 1 methods/fingerprints, temporal policy, blinded adjudication and resource
+limits. **Target-truth preparation is now complete:** frozen inputs authenticated
+(200 targets, 8 strata, 6,127 occurrences; all pins/config verified); 200 private
+evidence packets and 6,127 provenance records built without M0–M4; deterministic
+100-record masked-holdout truth prepared; and target labels frozen privately
+after a separate isolated evidence-only reviewer session (automated review, not
+human adjudication; owner/human confirmation remains required). Aggregate labels:
+0 exact/dated/payload, 4 contextual-only, 34 ambiguous/conflicting, 137
+no-evidence, 25 unknown; 109 entries retain unresolved notes. Exact private
+Stage A watchdog instructions/config and a read-only no-method preflight are
+ready; candidate compute includes artifact serialization; incomplete artifacts
+without a final PASS receipt are rejected. **No Phase 2 real-sample M0–M4
+execution, candidate generation, scoring or substitution has occurred; Stage A
+remains on hold pending owner/human confirmation and explicit approval.** See
+[R10/R3 Phase 2 truth preparation](R10-R3-PHASE2-TRUTH-PREP.md),
 [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and
 [Phase 2 proposal](R10-R3-PHASE2-PROPOSAL.md). The dated entries below are
 historical handover records, not current gates.

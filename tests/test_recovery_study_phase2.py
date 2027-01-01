@@ -1154,6 +1154,13 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
                 stage_receipt_path=stage_receipt_path,
             )
             self.assertEqual(stage["result"], "PASS")
+            self.assertIn("final_process_compute_seconds", stage)
+            self.assertGreaterEqual(
+                stage["final_process_compute_seconds"],
+                stage["compute_seconds"])
+            self.assertTrue(
+                json.loads(stage_receipt_path.read_text(encoding="utf-8"))[
+                    "artifact_serialization_included"])
             for path in (outcomes_path, ledger_path, stage_receipt_path):
                 self.assertTrue(path.is_file())
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -1314,6 +1321,36 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
             exhausted["aggregate_output_path"] = None
             with self.assertRaises(ValueError):
                 phase2.run_scoring_stage(**exhausted)
+            # Stage A rejects failure during artifact serialization with no
+            # accepted final receipt (partial artifacts cannot be promoted).
+            artifact_root = root / "artifact-budget-failure"
+            artifact_root.mkdir()
+            artifact_stage = artifact_root / "stage-receipt.json"
+            artifact_outcomes = artifact_root / "outcomes.json"
+            artifact_ledger = artifact_root / "ledger.json"
+            artifact_receipt = artifact_root / "failure.json"
+            artifact_failed = phase2.run_candidate_stage(
+                registration_path=files["registration"],
+                sample_path=files["sample"],
+                manifest_path=files["manifest"],
+                summary_path=files["summary"],
+                baseline_dir=files["baseline_dir"],
+                expected_sample_sha256=files["sample_sha256"],
+                expected_registration_sha256=files["registration_sha256"],
+                expected_target_labels_sha256=truth["sha256"],
+                candidate_outcomes_path=artifact_outcomes,
+                candidate_ledger_path=artifact_ledger,
+                stage_receipt_path=artifact_stage,
+                receipt_path=artifact_receipt,
+                guard=FailingPhaseGuard("candidate-artifact-freeze"))
+            self.assertEqual(artifact_failed["result"], "BUDGET_EXCEEDED")
+            self.assertEqual(
+                artifact_failed["budget_receipt"]["phase"],
+                "candidate-artifact-freeze")
+            self.assertFalse(artifact_stage.exists())
+            self.assertFalse(artifact_outcomes.exists())
+            self.assertFalse(artifact_ledger.exists())
+            self.assertTrue(artifact_receipt.is_file())
             # Scoring-stage budget failure writes a private receipt and stops.
             budget_receipt = root / "scoring-budget.json"
             fail_guard = FailingPhaseGuard("scoring")

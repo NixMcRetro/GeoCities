@@ -142,6 +142,10 @@ artifacts and cannot be promoted. On success it freezes:
 - candidate-stage receipt containing deterministic run flag, target-truth
   digest, frozen input pins, configuration, candidate outcomes/ledger digests,
   M0 context counts and candidate-stage computational time/RSS/payload/scratch.
+  Candidate compute accounting includes outcome/ledger serialization
+  (`artifact_serialization_included=true`); the final receipt is written last
+  and guarded. Incomplete artifacts without a valid final PASS receipt cannot be
+  accepted, and Stage C rejects any non-PASS/truncated stage receipt.
 
 **A2 blinded packet freeze:** `freeze_blinded_packet(...)` authenticates the
 candidate-stage receipt/outcomes/ledger against externally supplied digests and
@@ -230,12 +234,12 @@ S7 target, S7 ambiguous target, S8 no-evidence target and S8 unknown target.
 
 ```text
 PYTHONPATH=tests python3 -B -m unittest -v test_recovery_study_phase2
-Ran 14 tests in 1.106 s — OK
-elapsed=1.34 s, user=1.11 s, sys=0.09 s, maxrss_kib=41,900, exit=0
+Ran 14 tests in 1.145 s — OK
+elapsed=1.38 s, user=1.12 s, sys=0.09 s, maxrss_kib=42,072, exit=0
 
 PYTHONPATH=tests python3 -B -m unittest test_recovery_study_phase2 test_recovery_study_trial
-Ran 26 tests in 3.055 s — OK
-elapsed=3.29 s, user=1.57 s, sys=0.22 s, maxrss_kib=67,476, exit=0
+Ran 26 tests in 3.066 s — OK
+elapsed=3.30 s, user=1.58 s, sys=0.21 s, maxrss_kib=67,376, exit=0
 ```
 
 Covered: frozen config/plan/budgets; authenticated file read/parse same-buffer

@@ -43,15 +43,17 @@ sample frozen in a private registration/sample manifest outside Git; see the
 reproducibility verification passed with zero discrepancies
 ([verification receipt](R10-R3-PHASE0-VERIFICATION.md)). The concrete first
 [Phase 2 execution proposal](R10-R3-PHASE2-PROPOSAL.md) is prepared and the
-test-only [Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) now provides
-the resolved M0 occurrence-context target-union rule, real-input adapter,
-mandatory frozen-input authentication with same-buffer hashing/parsing, opaque
-shuffled blinded adjudication packet with scorer-private mapping, independent-
-truth negative-control scoring, end-to-end guarded phases and minimal staged
-A/B/C execution (candidate, adjudication, scoring) with 14 synthetic regression
-tests (26 combined with frozen Phase 1 tests). **Phase 2 candidate generation,
-adjudication and scoring against the real sample have not started** and require
-independent review and separate explicit owner approval. It defines
+test-only [Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) provides the
+resolved M0 union rule, mandatory frozen-input authentication, blinded packet/
+mapping, independent-truth negative controls and staged A/B/C execution with 14
+synthetic tests (26 combined with frozen Phase 1 tests). **Phase 2 target-truth
+preparation is complete** ([results](R10-R3-PHASE2-TRUTH-PREP.md)): inputs
+authenticated, 200 private evidence packets/6,127 provenance records and 100
+masked-holdout truth records prepared without M0–M4, and target labels frozen
+privately after a separate isolated evidence-only review (automated, not human;
+owner/human confirmation remains required). **No M0–M4 execution against the real
+sample has started; Stage A remains on hold pending that confirmation and
+separate explicit approval.** It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and
 page-impact metrics, negative controls, experiment boundaries and budgets. On
 approval, inspect high-repeat/high-spread unresolved targets in private detail,

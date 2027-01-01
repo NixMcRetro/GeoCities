@@ -1868,7 +1868,6 @@ def run_candidate_stage(*, registration_path, sample_path, manifest_path,
         if (first["outcomes"] != second["outcomes"]
                 or first["ledger"] != second["ledger"]):
             raise ValueError("Preregistered deterministic candidate runs differ")
-        cost = guard.cost()
         outcomes_info = write_private_artifact(
             candidate_outcomes_path,
             {"schema": "geo51-r10-r3-phase2-outcomes-v1",
@@ -1879,6 +1878,8 @@ def run_candidate_stage(*, registration_path, sample_path, manifest_path,
             {"schema": "geo51-r10-r3-phase2-ledger-v1",
              "ledger": first["ledger"]},
             guard=guard, phase="candidate-artifact-freeze")
+        # Candidate compute accounting includes outcome/ledger serialization.
+        cost = guard.cost()
         receipt_document = {
             "schema": "geo51-r10-r3-phase2-candidate-stage-v1",
             "result": "PASS",
@@ -1897,10 +1898,16 @@ def run_candidate_stage(*, registration_path, sample_path, manifest_path,
             "peak_rss_kib": cost["peak_rss_kib"],
             "payload_bytes_read": cost["candidate_payload_bytes_read"],
             "scratch_bytes": cost["scratch_bytes"],
+            "artifact_serialization_included": True,
         }
         receipt_info = write_private_artifact(
             stage_receipt_path, receipt_document, guard=guard,
             phase="candidate-artifact-freeze")
+        # Final receipt serialization is guarded too; the receipt stores the
+        # pre-receipt serialization-inclusive cost and caller observes final cost.
+        final_cost = guard.cost()
+        if final_cost["wall_seconds"] < receipt_document["compute_seconds"]:
+            raise ValueError("Candidate compute accounting moved backwards")
         return {
             "result": "PASS",
             "target_labels_sha256": expected_target_labels_sha256,
@@ -1908,6 +1915,7 @@ def run_candidate_stage(*, registration_path, sample_path, manifest_path,
             "candidate_ledger_sha256": ledger_info["sha256"],
             "stage_receipt_sha256": receipt_info["sha256"],
             "compute_seconds": cost["wall_seconds"],
+            "final_process_compute_seconds": final_cost["wall_seconds"],
         }
     except trial.RecoveryBudgetError as error:
         receipt = dict(error.receipt)
