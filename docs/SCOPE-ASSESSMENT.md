@@ -384,9 +384,9 @@ Local verification results:
   reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/190 targets.
   Ubuntu 26.04 reconstruction-fast (run 53079250619) and catalogue-fast (run
   53079250526) both completed success at `eeae4c0`. The refreshed private package
-  carries bundle through `4210cec`, audit aggregates, private redirect evidence,
+  carries bundle through `abfa5f2`, audit aggregates, private redirect evidence,
   missing-audit output and GEO49 private recovery/migration artifacts
-  (26,004,484 bytes, 565 checksums verified).
+  (26,064,184 bytes, 566 checksums verified).
 - Commit `66d2f0a` adds manifest-only `missing-audit`, finding 264,729 unique
   missing target strings across 604,346 occurrences: 71,779 repeated targets cover
   411,396 occurrences; 30,290 targets span multiple candidate source sites
@@ -401,9 +401,9 @@ Local verification results:
   [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md). Local 11
   synthetic tests pass; live read-only preflight PASS; full Ubuntu 26.04
   compatibility run `53092159038` completed success all six jobs at `4210cec`.
-  The refreshed private package carries bundle through `4210cec`, audit
+  The refreshed private package carries bundle through `abfa5f2`, audit
   aggregates, private redirect evidence, missing-audit output and GEO49 private
-  artifacts (26,004,484 bytes, 565 checksums verified). Privileged deployment,
+  artifacts (26,064,184 bytes, 566 checksums verified). Privileged deployment,
   live bindfs apply, migration and independent off-N100 backups remain untested/
   pending owner approval.
 

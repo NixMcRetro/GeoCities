@@ -51,6 +51,12 @@ access matrix and runtime metadata verified. Detailed evidence and disposition:
 [owner runbook](GEO49-OWNER-RUNBOOK.md),
 [synthetic test results](GEO49-TEST-RESULTS.md) and
 [production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md).
+Ubuntu 26.04 full compatibility CI run `53095509784` completed **success** for
+all six jobs at `abfa5f2`. The private preservation package was refreshed with
+the new bundle and GEO49.1 private artifacts (26,064,184 bytes, 566 checksums
+verified, SHA-256
+`5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`; not yet
+separately copied off-N100).
 
 Pending owner approval/live evidence: privileged install/cutover/rollback/reboot,
 live bindfs apply/stop, wrong-storage/mount-loss propagation, actual v2.7.0
@@ -305,11 +311,11 @@ in the private package.
 Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba` (GREEN). Do not
 rerun this completed audit. The local N100 package was refreshed on 1 January 2027
-with recovery metadata, a Git bundle through commit `4210cec`, aggregate reference,
+with recovery metadata, a Git bundle through commit `abfa5f2`, aggregate reference,
 redirect and missing-audit evidence, the private meta-refresh observation sidecar,
 GEO49 private recovery/migration artifacts and updated validation records
-(26,004,484 bytes, 565 checksums verified; SHA-256
-`1c7f6613bb6e1124e3b7ed973cf074adf168d563de82057ca7ab439399e17740`); this
+(26,064,184 bytes, 566 checksums verified; SHA-256
+`5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`); this
 updated local package is not yet separately off-N100.
 
 **The N100 is not yet declared safe to erase.** Before erasure: obtain inventory or

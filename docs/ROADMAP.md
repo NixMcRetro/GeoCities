@@ -28,8 +28,8 @@ and originals; the Samsung SSD is not an off-N100 backup.
 1. **Preservation independence:** the initial private preservation package has been
    copied off the N100 to MacBook Air and verified by the owner (PASS; hash recorded
    in the preservation audit). Do not rerun that audit; optionally copy the local
-   N100 package refresh (26.0 MB, SHA-256 `1c7f6613...`, carrying recovery
-   metadata, Git bundle through `4210cec`, audit aggregates, private redirect
+   N100 package refresh (26.1 MB, SHA-256 `55146753...`, carrying recovery
+   metadata, Git bundle through `abfa5f2`, audit aggregates, private redirect
    observations and GEO49 private recovery/migration artifacts). Remaining blockers: run the
    targeted owner read-only diagnostics for unlisted `/home/n100` entries, external
    storage and the private handover; and establish durable off-N100 backup for the
