@@ -25,8 +25,14 @@ reconstruction research.
 **Priority now:** historically accurate GeoCities reconstruction and R10/R3
 Phase 2 preparation. The M0 occurrence-context target-union rule and real-input
 adapter/scorer are implemented in test-only modules for independent review with
-synthetic regression tests, preserving the frozen Phase 0 sample, Phase 1
-methods/fingerprints, temporal policy, blinded adjudication and resource limits.
+12 synthetic regression tests (24 combined with frozen Phase 1 tests), preserving
+the frozen Phase 0 sample, Phase 1 methods/fingerprints, temporal policy, blinded
+adjudication and resource limits. Initial review corrections are implemented:
+opaque shuffled blinded IDs with scorer-private mapping; mandatory frozen
+sample/registration/baseline/config digest authentication before candidate
+generation; negative controls from independently frozen target labels rather than
+S7/S8 membership; and end-to-end guarded pipeline phases covering input loading,
+index construction, candidate generation, ledger serialization and scoring.
 **No Phase 2 execution against the real sample is authorised until independent
 review and separate approval.** See
 [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and

@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import stat
+from types import MappingProxyType
 
 import recovery_study_trial as trial
 
@@ -21,6 +22,12 @@ EXPECTED_METHOD_FINGERPRINT = (
     "89eb7a8ef83b14bb8e802139ae32e1aac2e102eeb4a3f89026a464d513815b83")
 EXPECTED_TEMPORAL_POLICY_FINGERPRINT = (
     "d3ed7be65de9a52a86a35e3d9f7a34ce29b52751a954851044dafdf0e3b288d7")
+EXPECTED_STUDY_PLAN_COMMIT = "557db57cda26612fe2b548d8711e1c5ecb12a59a"
+REQUIRED_BASELINE_FILES = (
+    "missing-audit.json",
+    "reference-audit.json",
+    "redirect-audit.json",
+)
 PHASE2_WALL_SECONDS = 1200.0
 PHASE2_MAX_RSS_KIB = 2 * 1024 * 1024
 PHASE2_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
@@ -45,6 +52,7 @@ CANDIDATE_LABELS = (
     "unknown-unadjudicated",
 )
 INFERRED_SUPPORT_LABELS = ("payload-only-different-url", "contextual-only")
+NEGATIVE_TRUTH_LABELS = ("no-evidence", "ambiguous/conflicting")
 
 
 @dataclass(frozen=True)
@@ -72,6 +80,66 @@ class CandidateMaterial:
 
 class LedgerLimitExceeded(RuntimeError):
     """Private ledger would exceed its pre-registered size cap."""
+
+
+@dataclass(frozen=True)
+class BlindedAdjudication:
+    rows: tuple
+    private_mapping: MappingProxyType
+    ledger_sha256: str
+
+
+class _VerifiedToken:
+    pass
+
+
+_VERIFIED_TOKEN = _VerifiedToken()
+
+
+class VerifiedFrozenInputs:
+    """Opaque capability returned only after frozen input verification."""
+    __slots__ = ("registration", "sample_manifest", "manifest", "targets",
+                 "sample_sha256", "registration_sha256", "manifest_sha256",
+                 "summary_sha256", "baseline_sha256", "configuration",
+                 "sample_summary", "_token")
+
+    def __init__(self, *, registration, sample_manifest, manifest, targets,
+                 sample_sha256, registration_sha256, manifest_sha256,
+                 summary_sha256, baseline_sha256, configuration,
+                 sample_summary, _token=None):
+        if _token is not _VERIFIED_TOKEN:
+            raise TypeError("VerifiedFrozenInputs must be created by "
+                            "verify_frozen_phase0_inputs")
+        object.__setattr__(self, "registration", registration)
+        object.__setattr__(self, "sample_manifest", sample_manifest)
+        object.__setattr__(self, "manifest", manifest)
+        object.__setattr__(self, "targets", targets)
+        object.__setattr__(self, "sample_sha256", sample_sha256)
+        object.__setattr__(self, "registration_sha256", registration_sha256)
+        object.__setattr__(self, "manifest_sha256", manifest_sha256)
+        object.__setattr__(self, "summary_sha256", summary_sha256)
+        object.__setattr__(self, "baseline_sha256", baseline_sha256)
+        object.__setattr__(self, "configuration", configuration)
+        object.__setattr__(self, "sample_summary", sample_summary)
+        object.__setattr__(self, "_token", _token)
+
+    def __setattr__(self, name, value):
+        raise AttributeError("VerifiedFrozenInputs is immutable")
+
+
+def _require_verified_inputs(verified_inputs):
+    if (not isinstance(verified_inputs, VerifiedFrozenInputs)
+            or verified_inputs._token is not _VERIFIED_TOKEN):
+        raise TypeError("VerifiedFrozenInputs capability is required")
+    expected = frozen_configuration()
+    if verified_inputs.configuration != expected:
+        raise ValueError("Verified frozen configuration no longer matches")
+    return verified_inputs
+
+
+def _check_guard(guard, phase):
+    if guard is not None:
+        guard.check(phase=phase)
 
 
 class _TargetView:
@@ -163,8 +231,9 @@ def _valid_digest(value):
 
 def build_candidate_material(manifest, *, excluded_locators=(),
                              quarantined_locators=(), soft404_locators=(),
-                             captured_at_by_locator=None):
+                             captured_at_by_locator=None, guard=None):
     """Build immutable candidate captures from manifest payload records only."""
+    _check_guard(guard, "candidate-material")
     if not isinstance(manifest, dict) or not isinstance(manifest.get("records"), list):
         raise ValueError("Invalid workspace manifest")
     excluded = set(excluded_locators)
@@ -173,7 +242,9 @@ def build_candidate_material(manifest, *, excluded_locators=(),
     dates = captured_at_by_locator or {}
     seen_locators = set()
     captures = []
-    for row in manifest["records"]:
+    for index, row in enumerate(manifest["records"]):
+        if index % 2048 == 0:
+            _check_guard(guard, "candidate-material")
         if not isinstance(row, dict) or "sha256" not in row:
             continue
         url = row.get("url")
@@ -206,6 +277,7 @@ def build_candidate_material(manifest, *, excluded_locators=(),
             quarantined=locator in quarantined,
             archive_id=archive,
         ))
+    _check_guard(guard, "candidate-material")
     captures.sort(key=trial._capture_sort_key)
     return CandidateMaterial(tuple(captures))
 
@@ -416,6 +488,157 @@ def validate_sample_manifest(registration, sample_manifest):
     }
 
 
+def _guarded_sha256_file(path, guard, phase):
+    path = Path(path)
+    try:
+        info = os.lstat(path)
+    except OSError as error:
+        raise ValueError(f"Cannot stat frozen input: {path.name}") from error
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"Frozen input is not a regular non-symlink file: {path.name}")
+    _check_guard(guard, phase)
+    digest = sha256()
+    with open(path, "rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            _check_guard(guard, phase)
+    return digest.hexdigest()
+
+
+def _guarded_load_json(path, guard, phase):
+    _check_guard(guard, phase)
+    try:
+        with open(path, encoding="utf-8") as stream:
+            data = json.load(stream)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Cannot parse frozen JSON input: {Path(path).name}") from error
+    _check_guard(guard, phase)
+    return data
+
+
+def _check_digest_pin(value, label):
+    if (not isinstance(value, str) or len(value) != 64
+            or not all(ch in "0123456789abcdef" for ch in value)):
+        raise ValueError(f"{label} must be a lowercase 64-character SHA-256")
+    return value
+
+
+def verify_frozen_phase0_inputs(*, registration_path, sample_path,
+                                manifest_path, summary_path, baseline_dir,
+                                expected_sample_sha256,
+                                expected_registration_sha256,
+                                sampler_path=None, guard=None,
+                                clock=None, rss_kib=None):
+    """Authenticate frozen sample, baseline pins and configuration before use."""
+    expected_sample_sha256 = _check_digest_pin(
+        expected_sample_sha256, "expected_sample_sha256")
+    expected_registration_sha256 = _check_digest_pin(
+        expected_registration_sha256, "expected_registration_sha256")
+    guard = guard or trial.ResourceGuard(
+        phase2_budget(), clock=clock, rss_kib=rss_kib)
+    _check_guard(guard, "input-loading")
+    registration_path = Path(registration_path)
+    sample_path = Path(sample_path)
+    manifest_path = Path(manifest_path)
+    summary_path = Path(summary_path)
+    baseline_dir = Path(baseline_dir)
+    if baseline_dir.is_symlink() or not baseline_dir.is_dir():
+        raise ValueError("Baseline directory must be a real directory")
+    registration_sha256 = _guarded_sha256_file(
+        registration_path, guard, "input-loading-registration")
+    if registration_sha256 != expected_registration_sha256:
+        raise ValueError("Registration digest does not match pinned digest")
+    registration = _guarded_load_json(
+        registration_path, guard, "input-loading-registration")
+    if not isinstance(registration, dict):
+        raise ValueError("Invalid registration object")
+    if registration.get("schema") != "geo51-r10-r3-phase0-registration-v1":
+        raise ValueError("Unexpected registration schema")
+    if registration.get("study_plan_commit") != EXPECTED_STUDY_PLAN_COMMIT:
+        raise ValueError("Study-plan commit does not match frozen commit")
+    configuration = frozen_configuration()
+    methods_frozen = registration.get("methods_frozen")
+    if not isinstance(methods_frozen, dict):
+        raise ValueError("Registration lacks frozen methods configuration")
+    expected_frozen_fields = {
+        "method_version": configuration["method_version"],
+        "schema_version": configuration["schema_version"],
+        "method_fingerprint": configuration["method_fingerprint"],
+        "method_order": configuration["method_order"],
+        "per_method_target_candidate_limit":
+            configuration["per_method_target_candidate_limit"],
+        "global_row_limit": configuration["global_row_limit"],
+        "temporal_policy_fingerprint":
+            configuration["temporal_policy_fingerprint"],
+    }
+    for key, expected in expected_frozen_fields.items():
+        if methods_frozen.get(key) != expected:
+            raise ValueError(f"Frozen configuration mismatch: {key}")
+    sample_sha256 = _guarded_sha256_file(
+        sample_path, guard, "input-loading-sample")
+    if sample_sha256 != expected_sample_sha256:
+        raise ValueError("Sample manifest digest does not match pinned digest")
+    sample_manifest = _guarded_load_json(
+        sample_path, guard, "input-loading-sample")
+    sample_summary = validate_sample_manifest(registration, sample_manifest)
+    manifest_sha256 = _guarded_sha256_file(
+        manifest_path, guard, "input-loading-manifest")
+    summary_sha256 = _guarded_sha256_file(
+        summary_path, guard, "input-loading-summary")
+    if registration.get("manifest_sha256") != manifest_sha256:
+        raise ValueError("Workspace manifest digest does not match registration pin")
+    if registration.get("summary_sha256") != summary_sha256:
+        raise ValueError("Workspace summary digest does not match registration pin")
+    verify_result = registration.get("verify_workspace_result")
+    if not isinstance(verify_result, dict) or verify_result.get("result") != "PASS":
+        raise ValueError("Registration lacks PASS verify-workspace evidence")
+    if (verify_result.get("manifest_sha256") not in (None, manifest_sha256)
+            or verify_result.get("summary_sha256") not in (None, summary_sha256)):
+        raise ValueError("Registered verify-workspace pins disagree")
+    baseline_pins = registration.get("baseline_file_sha256")
+    if not isinstance(baseline_pins, dict) or set(baseline_pins) != set(
+            REQUIRED_BASELINE_FILES):
+        raise ValueError("Registration baseline pin set is incomplete")
+    baseline_sha256 = {}
+    for name in REQUIRED_BASELINE_FILES:
+        expected_pin = baseline_pins[name]
+        if not isinstance(expected_pin, str) or len(expected_pin) != 64:
+            raise ValueError(f"Invalid baseline pin: {name}")
+        actual = _guarded_sha256_file(
+            baseline_dir / name, guard, "input-loading-baseline")
+        if actual != expected_pin:
+            raise ValueError(f"Baseline digest mismatch: {name}")
+        baseline_sha256[name] = actual
+    if sampler_path is not None:
+        sampler_sha256 = _guarded_sha256_file(
+            sampler_path, guard, "input-loading-sampler")
+        if registration.get("sampler_sha256") != sampler_sha256:
+            raise ValueError("Sampler digest does not match registration pin")
+    manifest = _guarded_load_json(
+        manifest_path, guard, "input-loading-manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("Invalid workspace manifest object")
+    targets = sample_targets_from_manifest(sample_manifest, manifest)
+    _check_guard(guard, "input-verification")
+    return VerifiedFrozenInputs(
+        registration=registration,
+        sample_manifest=sample_manifest,
+        manifest=manifest,
+        targets=targets,
+        sample_sha256=sample_sha256,
+        registration_sha256=registration_sha256,
+        manifest_sha256=manifest_sha256,
+        summary_sha256=summary_sha256,
+        baseline_sha256=baseline_sha256,
+        configuration=configuration,
+        sample_summary=sample_summary,
+        _token=_VERIFIED_TOKEN,
+    )
+
+
 def _withheld_sets(withheld_locators=(), withheld_captures=(), withheld_aliases=()):
     withheld = set(withheld_locators)
     digests = set()
@@ -464,29 +687,24 @@ def _outcome_with_identity(outcome, ordinal, method):
     )
 
 
-def run_candidate_study(targets, material, *, aliases=(),
-                        payload_hints=None, budget=None,
-                        max_candidates=trial.DEFAULT_MAX_CANDIDATES,
-                        global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT,
+def run_candidate_study(verified_inputs, *, aliases=(), payload_hints=None,
+                        page_dates_by_occurrence=None, excluded_locators=(),
+                        quarantined_locators=(), soft404_locators=(),
+                        captured_at_by_locator=None, budget=None,
+                        max_candidates=None, global_limit=None,
                         guard=None, clock=None, rss_kib=None,
                         receipt_path=None, withheld_locators=(),
                         withheld_captures=(), withheld_aliases=()):
-    """Run frozen M0-M4 against synthetic or authorized target projections."""
-    targets = tuple(targets)
-    if tuple(spec.ordinal for spec in targets) != tuple(range(len(targets))):
-        raise ValueError("Targets must be in frozen 0-based ordinal order")
-    frozen = frozen_configuration(max_candidates=max_candidates,
-                                  global_limit=global_limit)
-    aliases = tuple(aliases)
-    hints = payload_hints or {}
-    withheld, withheld_digests = _withheld_sets(
-        withheld_locators, withheld_captures, withheld_aliases)
-    base_view = _build_base_view(
-        material, aliases, withheld_locators=withheld_locators,
-        withheld_captures=withheld_captures, withheld_aliases=withheld_aliases)
-    # Frozen adapter index depends only on baseline_captures.  Reuse it across
-    # M0 occurrence contexts while updating its `view` before each resolution.
-    baseline_adapter = trial.ReconstructionBaselineAdapter(base_view)
+    """Run frozen M0-M4 only against authenticated frozen inputs."""
+    verified_inputs = _require_verified_inputs(verified_inputs)
+    frozen = verified_inputs.configuration
+    if max_candidates is None:
+        max_candidates = frozen["per_method_target_candidate_limit"]
+    if global_limit is None:
+        global_limit = frozen["global_row_limit"]
+    if (max_candidates != frozen["per_method_target_candidate_limit"]
+            or global_limit != frozen["global_row_limit"]):
+        raise ValueError("Candidate limits must match sealed frozen configuration")
     guard = guard or trial.ResourceGuard(
         budget or phase2_budget(), clock=clock, rss_kib=rss_kib)
     outcomes = []
@@ -495,8 +713,35 @@ def run_candidate_study(targets, material, *, aliases=(),
     global_truncated = False
     cutoff = None
     stop = False
-    total_pairs = len(targets) * len(trial.METHOD_NAMES)
+    total_pairs = len(verified_inputs.targets) * len(trial.METHOD_NAMES)
     try:
+        _check_guard(guard, "input-materialization")
+        targets = (verified_inputs.targets if page_dates_by_occurrence is None
+                   else sample_targets_from_manifest(
+                       verified_inputs.sample_manifest, verified_inputs.manifest,
+                       page_dates_by_occurrence=page_dates_by_occurrence))
+        material = build_candidate_material(
+            verified_inputs.manifest,
+            excluded_locators=excluded_locators,
+            quarantined_locators=quarantined_locators,
+            soft404_locators=soft404_locators,
+            captured_at_by_locator=captured_at_by_locator,
+            guard=guard,
+        )
+        aliases = tuple(aliases)
+        hints = payload_hints or {}
+        withheld, withheld_digests = _withheld_sets(
+            withheld_locators, withheld_captures, withheld_aliases)
+        _check_guard(guard, "index-construction")
+        base_view = _build_base_view(
+            material, aliases, withheld_locators=withheld_locators,
+            withheld_captures=withheld_captures,
+            withheld_aliases=withheld_aliases)
+        _check_guard(guard, "index-construction")
+        # Frozen adapter index depends only on baseline_captures. Reuse it
+        # across M0 occurrence contexts, updating view before each resolution.
+        baseline_adapter = trial.ReconstructionBaselineAdapter(base_view)
+        _check_guard(guard, "index-construction")
         for ordinal, spec in enumerate(targets):
             if stop:
                 for method in trial.METHOD_NAMES:
@@ -625,9 +870,10 @@ def run_candidate_study(targets, material, *, aliases=(),
             "m0_context_counts": m0_context_counts,
         }
 
-
-def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES):
+def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
+                         guard=None):
     """Write an exclusive private ledger with a hard size cap."""
+    _check_guard(guard, "ledger-serialization")
     payload = canonical_json_bytes(data) + b"\n"
     if len(payload) > max_bytes:
         raise LedgerLimitExceeded(
@@ -637,6 +883,7 @@ def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES):
         raise ValueError("Ledger path must not be a symlink")
     if not path.parent.is_dir() or path.parent.is_symlink():
         raise ValueError("Ledger parent directory must be a real directory")
+    _check_guard(guard, "ledger-serialization")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -649,6 +896,7 @@ def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES):
         except OSError:
             pass
         raise
+    _check_guard(guard, "ledger-serialization")
     return {
         "bytes": len(payload),
         "records": len(data) if isinstance(data, (list, tuple, dict)) else None,
@@ -829,59 +1077,136 @@ def _method_occurrence_metrics(targets, outcomes_by_key, method,
     }
 
 
-def _negative_controls(targets, outcomes_by_key, method):
-    controls = [target for target in targets
-                if target.stratum.startswith(("S7_", "S8_"))]
+def _negative_controls(targets, outcomes_by_key, method, target_labels):
+    controls = [
+        target for target in targets
+        if target_labels[target.sample_id] in NEGATIVE_TRUTH_LABELS]
     false_positive = false_confirmed = false_inferred = 0
-    s8_non_unresolved = 0
+    by_label = {}
+    outcome_classes = Counter()
+    for label in NEGATIVE_TRUTH_LABELS:
+        subset = [target for target in controls
+                  if target_labels[target.sample_id] == label]
+        stats = Counter()
+        for target in subset:
+            outcome = outcomes_by_key[(target.ordinal, method)]
+            is_confirmed = outcome.classification in trial.CONFIRMED_CLASSES
+            is_inferred = outcome.classification in trial.INFERRED_CLASSES
+            outcome_classes[outcome.classification] += 1
+            if is_confirmed:
+                stats["false_confirmed"] += 1
+            if is_inferred:
+                stats["false_inferred"] += 1
+            if is_confirmed or is_inferred:
+                stats["false_positive"] += 1
+            else:
+                stats["abstention_or_retained"] += 1
+        by_label[label] = {
+            "negative_controls": len(subset),
+            "false_positive_controls": stats["false_positive"],
+            "false_positive_rate": _fraction(
+                stats["false_positive"], len(subset)),
+            "false_confirmed_controls": stats["false_confirmed"],
+            "false_inferred_controls": stats["false_inferred"],
+            "abstention_or_retained_controls":
+                stats["abstention_or_retained"],
+        }
     for target in controls:
         outcome = outcomes_by_key[(target.ordinal, method)]
         is_confirmed = outcome.classification in trial.CONFIRMED_CLASSES
         is_inferred = outcome.classification in trial.INFERRED_CLASSES
-        if target.stratum.startswith("S8_"):
-            if (outcome.classification != "unresolved"
-                    and not outcome.not_evaluated):
-                s8_non_unresolved += 1
         if is_confirmed:
             false_confirmed += 1
         if is_inferred:
             false_inferred += 1
-        if target.stratum.startswith("S7_"):
-            if is_confirmed or is_inferred:
-                false_positive += 1
-        else:
-            if (outcome.classification != "unresolved"
-                    and not outcome.not_evaluated):
-                false_positive += 1
+        if is_confirmed or is_inferred:
+            false_positive += 1
     return {
+        "negative_truth_labels": list(NEGATIVE_TRUTH_LABELS),
         "negative_controls": len(controls),
         "false_positive_controls": false_positive,
         "false_positive_rate": _fraction(false_positive, len(controls)),
         "false_confirmed_controls": false_confirmed,
         "false_inferred_controls": false_inferred,
-        "s8_non_unresolved_controls": s8_non_unresolved,
+        "by_truth_label": by_label,
+        "outcome_classes": {
+            name: outcome_classes.get(name, 0) for name in trial.CLASSES},
     }
 
+def _blinding_key_bytes(blinding_key):
+    if isinstance(blinding_key, str):
+        key = blinding_key.encode("utf-8")
+    elif isinstance(blinding_key, (bytes, bytearray)):
+        key = bytes(blinding_key)
+    else:
+        raise ValueError("blinding_key must be bytes or string")
+    if len(key) < 16:
+        raise ValueError("blinding_key must be at least 16 bytes")
+    return key
 
-def blinded_adjudication_rows(ledger):
-    """Return a method/score/ranking-free view of frozen candidate rows."""
-    rows = []
+
+def blinded_adjudication_rows(ledger, blinding_key, *, guard=None):
+    """Return opaque shuffled rows plus scorer-private mapping."""
+    key = _blinding_key_bytes(blinding_key)
+    ledger = tuple(ledger)
+    _check_guard(guard, "adjudication-blinding")
+    entries = []
+    private_mapping = {}
     for index, row in enumerate(ledger):
-        rows.append({
-            "row_id": str(index),
+        _check_guard(guard, "adjudication-blinding")
+        opaque = sha256(
+            b"geo51-r10-r3-blinded-row-v1\0" + key + b"\0"
+            + str(index).encode("ascii") + b"\0" + canonical_json_bytes(row)
+        ).hexdigest()
+        if opaque in private_mapping:
+            raise ValueError("Blinded identifier collision")
+        order_key = sha256(
+            b"geo51-r10-r3-blinded-order-v1\0" + key + b"\0"
+            + opaque.encode("ascii")
+        ).hexdigest()
+        entries.append((order_key, opaque, {
+            "blinded_id": opaque,
             "target_ordinal": row["target_ordinal"],
             "candidate_url": row["candidate_url"],
             "payload_sha256": row["payload_sha256"],
             "source_locators": list(row["source_locators"]),
-        })
-    return rows
+        }))
+        private_mapping[opaque] = {
+            "ledger_index": index,
+            "row_sha256": canonical_sha256(row),
+        }
+    entries.sort(key=lambda item: (item[0], item[1]))
+    _check_guard(guard, "adjudication-blinding")
+    return BlindedAdjudication(
+        rows=tuple(item[2] for item in entries),
+        private_mapping=MappingProxyType(private_mapping),
+        ledger_sha256=canonical_sha256(list(ledger)),
+    )
 
-
-def _candidate_metrics(ledger, candidate_labels):
-    allowed_keys = {str(index) for index in range(len(ledger))}
-    extra = set(candidate_labels) - allowed_keys
+def _candidate_metrics(ledger, blinded, candidate_labels):
+    if not isinstance(blinded, BlindedAdjudication):
+        raise TypeError("BlindedAdjudication is required")
+    ledger = tuple(ledger)
+    if blinded.ledger_sha256 != canonical_sha256(list(ledger)):
+        raise ValueError("Blinded ledger digest mismatch")
+    expected_indices = set(range(len(ledger)))
+    if {row["blinded_id"] for row in blinded.rows} != set(blinded.private_mapping):
+        raise ValueError("Blinded rows/mapping mismatch")
+    index_to_opaque = {}
+    for opaque, info in blinded.private_mapping.items():
+        index = info.get("ledger_index")
+        if type(index) is not int or index not in expected_indices or index in index_to_opaque.values():
+            raise ValueError("Invalid blinded ledger mapping index")
+        if info.get("row_sha256") != canonical_sha256(ledger[index]):
+            raise ValueError("Blinded ledger row digest mismatch")
+        index_to_opaque[index] = opaque
+    if set(index_to_opaque) != expected_indices:
+        raise ValueError("Incomplete blinded ledger mapping")
+    if not isinstance(candidate_labels, dict):
+        raise ValueError("Candidate labels must be a mapping")
+    extra = set(candidate_labels) - set(blinded.private_mapping)
     if extra:
-        raise ValueError("Candidate adjudication keys do not match ledger")
+        raise ValueError("Candidate adjudication keys do not match blinded ledger")
     for value in candidate_labels.values():
         if value not in CANDIDATE_LABELS:
             raise ValueError("Invalid candidate adjudication label")
@@ -890,7 +1215,8 @@ def _candidate_metrics(ledger, candidate_labels):
         rows = [(index, row) for index, row in enumerate(ledger)
                 if row["method"] == method]
         rows_labeled = sum(
-            1 for index, _ in rows if str(index) in candidate_labels)
+            1 for index, _ in rows
+            if index_to_opaque[index] in candidate_labels)
         classes = Counter(row["proposed_class"] for _, row in rows)
         substitution_rows = [
             (index, row) for index, row in rows
@@ -904,7 +1230,8 @@ def _candidate_metrics(ledger, candidate_labels):
             if row["proposed_class"] in trial.INFERRED_CLASSES]
         counts = Counter()
         for index, row in substitution_rows:
-            label = candidate_labels.get(str(index), "unknown-unadjudicated")
+            label = candidate_labels.get(
+                index_to_opaque[index], "unknown-unadjudicated")
             tier = "confirmed" if row["proposed_class"] in trial.CONFIRMED_CLASSES else "inferred"
             if label == "unknown-unadjudicated":
                 counts[f"{tier}_unadjudicated"] += 1
@@ -954,7 +1281,6 @@ def _candidate_metrics(ledger, candidate_labels):
         }
     return by_method
 
-
 def _policy_violations(targets, outcomes_by_key, target_labels):
     by_method = {}
     for method in trial.METHOD_NAMES:
@@ -1000,22 +1326,7 @@ def _page_impact(targets, outcomes_by_key, page_occurrences):
     return by_method, reports
 
 
-def score_phase2_study(targets, outcomes, ledger, target_labels,
-                       candidate_labels, *, page_occurrences=None,
-                       m0_context_counts=None,
-                       frozen_target_labels_sha256=None,
-                       frozen_candidate_labels_sha256=None,
-                       max_candidates=trial.DEFAULT_MAX_CANDIDATES,
-                       global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT,
-                       include_private_page_reports=False):
-    """Score frozen candidate/adjudication outputs with separate denominators."""
-    targets = tuple(targets)
-    if not targets:
-        raise ValueError("At least one target is required")
-    if tuple(spec.ordinal for spec in targets) != tuple(range(len(targets))):
-        raise ValueError("Targets must be in frozen 0-based ordinal order")
-    frozen = frozen_configuration(max_candidates=max_candidates,
-                                  global_limit=global_limit)
+def validate_target_labels(targets, target_labels):
     if not isinstance(target_labels, dict):
         raise ValueError("Target labels must be a mapping")
     if set(target_labels) != {spec.sample_id for spec in targets}:
@@ -1023,6 +1334,60 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
     for label in target_labels.values():
         if label not in TARGET_LABELS:
             raise ValueError("Invalid target label")
+
+
+def _stratum_slices(targets, outcomes_by_key, target_labels):
+    """Report S7/S8 membership as an audit slice, never as negative truth."""
+    slices = {}
+    for prefix in ("S7_", "S8_"):
+        subset = [target for target in targets
+                  if target.stratum.startswith(prefix)]
+        if not subset:
+            continue
+        labels = Counter(target_labels[target.sample_id] for target in subset)
+        stratum_name = subset[0].stratum
+        methods = {}
+        for method in trial.METHOD_NAMES:
+            classes = Counter(
+                outcomes_by_key[(target.ordinal, method)].classification
+                for target in subset)
+            methods[method] = {
+                "classes": {name: classes.get(name, 0)
+                            for name in trial.CLASSES},
+                "confirmed_url_availability": sum(
+                    classes.get(name, 0) for name in trial.CONFIRMED_CLASSES),
+                "inferred_substitution": sum(
+                    classes.get(name, 0) for name in trial.INFERRED_CLASSES),
+            }
+        slices[stratum_name] = {
+            "targets": len(subset),
+            "truth_label_counts": dict(sorted(labels.items())),
+            "methods": methods,
+            "note": ("Stratum membership is an audit slice only; negative "
+                     "truth is determined solely by independently frozen "
+                     "target labels."),
+        }
+    return slices
+
+
+def score_phase2_study(targets, outcomes, ledger, target_labels,
+                       candidate_labels, *, blinding, page_occurrences=None,
+                       m0_context_counts=None,
+                       frozen_target_labels_sha256=None,
+                       frozen_candidate_labels_sha256=None,
+                       max_candidates=trial.DEFAULT_MAX_CANDIDATES,
+                       global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT,
+                       include_private_page_reports=False, guard=None):
+    """Score frozen candidate/adjudication outputs with separate denominators."""
+    _check_guard(guard, "scoring")
+    targets = tuple(targets)
+    if not targets:
+        raise ValueError("At least one target is required")
+    if tuple(spec.ordinal for spec in targets) != tuple(range(len(targets))):
+        raise ValueError("Targets must be in frozen 0-based ordinal order")
+    frozen = frozen_configuration(max_candidates=max_candidates,
+                                  global_limit=global_limit)
+    validate_target_labels(targets, target_labels)
     if not isinstance(candidate_labels, dict):
         raise ValueError("Candidate labels must be a mapping")
     if (frozen_target_labels_sha256 is not None
@@ -1056,15 +1421,17 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
     occurrence_weighted = {}
     negative_controls = {}
     for method in trial.METHOD_NAMES:
+        _check_guard(guard, "scoring")
         target_level[method] = _method_target_metrics(
             targets, outcomes_by_key, method)
         occurrence_weighted[method] = _method_occurrence_metrics(
             targets, outcomes_by_key, method, largest_index)
         negative_controls[method] = _negative_controls(
-            targets, outcomes_by_key, method)
+            targets, outcomes_by_key, method, target_labels)
     target_level_by_stratum = {}
     occurrence_weighted_by_stratum = {}
     for stratum in strata:
+        _check_guard(guard, "scoring")
         subset = strata_targets[stratum]
         targets_in = len(subset)
         occurrences_in = sum(target.missing_reference_count for target in subset)
@@ -1080,9 +1447,11 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
             "occurrences": occurrences_in,
             "occurrence_share": _fraction(occurrences_in, total_occurrences),
         }
-    candidate_metrics = _candidate_metrics(ledger, candidate_labels)
+    _check_guard(guard, "scoring")
+    candidate_metrics = _candidate_metrics(ledger, blinding, candidate_labels)
     policy_violations = _policy_violations(
         targets, outcomes_by_key, target_labels)
+    _check_guard(guard, "scoring")
     page_methods = None
     private_page_reports = None
     if page_occurrences is not None:
@@ -1133,10 +1502,12 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
             "by_stratum": occurrence_weighted_by_stratum,
         },
         "negative_controls": {
-            "control_strata": ["S7_conflicting_candidates",
-                               "S8_unsupported_malformed_negative_controls"],
+            "truth_source": "independently frozen target labels only",
+            "truth_labels": list(NEGATIVE_TRUTH_LABELS),
             "by_method": negative_controls,
         },
+        "stratum_slices": _stratum_slices(
+            targets, outcomes_by_key, target_labels),
         "candidate_metrics": candidate_metrics,
         "policy_tier_violations": policy_violations,
         "policy_tier_violation_total": sum(policy_violations.values()),
@@ -1147,8 +1518,125 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
             "stratified_nonprobability_sample": True,
             "visual_fidelity_claimed": False,
             "candidate_inferred_never_confirmed": True,
+            "stratum_membership_is_not_negative_truth": True,
         },
     }
     if include_private_page_reports:
         aggregate["private_page_reports"] = private_page_reports
+    _check_guard(guard, "scoring")
     return aggregate
+
+
+def run_phase2_pipeline(*, registration_path, sample_path, manifest_path,
+                        summary_path, baseline_dir, expected_sample_sha256,
+                        expected_registration_sha256, sampler_path=None,
+                        aliases=(), payload_hints=None,
+                        page_dates_by_occurrence=None,
+                        excluded_locators=(), quarantined_locators=(),
+                        soft404_locators=(), captured_at_by_locator=None,
+                        withheld_locators=(), withheld_captures=(),
+                        withheld_aliases=(), target_labels,
+                        expected_target_labels_sha256=None,
+                        candidate_labels=None, adjudication_provider=None,
+                        blinding_key, ledger_path, receipt_path=None,
+                        budget=None, guard=None, clock=None, rss_kib=None,
+                        include_private_page_reports=False):
+    """Guarded end-to-end orchestration from input verification through scoring.
+
+    An adjudication_provider callback may receive blinded rows after ledger
+    serialization; in a controlled run it is the only point where independent
+    candidate-row adjudication is supplied. No real-sample usage is implied by
+    this test-only implementation.
+    """
+    if (candidate_labels is None) == (adjudication_provider is None):
+        raise ValueError("Provide exactly one candidate_labels or provider")
+    guard = guard or trial.ResourceGuard(
+        budget or phase2_budget(), clock=clock, rss_kib=rss_kib)
+    partial = {}
+    try:
+        _check_guard(guard, "pipeline-start")
+        verified = verify_frozen_phase0_inputs(
+            registration_path=registration_path,
+            sample_path=sample_path,
+            manifest_path=manifest_path,
+            summary_path=summary_path,
+            baseline_dir=baseline_dir,
+            expected_sample_sha256=expected_sample_sha256,
+            expected_registration_sha256=expected_registration_sha256,
+            sampler_path=sampler_path,
+            guard=guard,
+        )
+        validate_target_labels(verified.targets, target_labels)
+        if (expected_target_labels_sha256 is not None
+                and canonical_sha256(target_labels)
+                != expected_target_labels_sha256):
+            raise ValueError("Frozen target-label digest mismatch before candidates")
+        partial["verified"] = True
+        _check_guard(guard, "pipeline-input-verified")
+        candidate_result = run_candidate_study(
+            verified,
+            aliases=aliases,
+            payload_hints=payload_hints,
+            page_dates_by_occurrence=page_dates_by_occurrence,
+            excluded_locators=excluded_locators,
+            quarantined_locators=quarantined_locators,
+            soft404_locators=soft404_locators,
+            captured_at_by_locator=captured_at_by_locator,
+            budget=budget,
+            guard=guard,
+            receipt_path=None,
+            withheld_locators=withheld_locators,
+            withheld_captures=withheld_captures,
+            withheld_aliases=withheld_aliases,
+        )
+        partial["candidate_result"] = candidate_result["result"]
+        if candidate_result["result"] == "BUDGET_EXCEEDED":
+            receipt = dict(candidate_result["budget_receipt"])
+            if receipt_path is not None:
+                receipt["receipt_path"] = trial.write_failure_receipt(
+                    receipt_path, receipt)
+            return {"result": "BUDGET_EXCEEDED", "budget_receipt": receipt}
+        ledger_info = write_private_ledger(
+            ledger_path, candidate_result["ledger"], guard=guard)
+        partial["ledger_info"] = ledger_info
+        blinded = blinded_adjudication_rows(
+            candidate_result["ledger"], blinding_key, guard=guard)
+        if adjudication_provider is not None:
+            candidate_labels = adjudication_provider(blinded.rows)
+            _check_guard(guard, "adjudication")
+        if not isinstance(candidate_labels, dict):
+            raise ValueError("Candidate adjudication did not produce a mapping")
+        targets = (verified.targets if page_dates_by_occurrence is None
+                   else sample_targets_from_manifest(
+                       verified.sample_manifest, verified.manifest,
+                       page_dates_by_occurrence=page_dates_by_occurrence))
+        page_occurrences = page_occurrences_for_sample(
+            targets, verified.manifest)
+        aggregate = score_phase2_study(
+            targets,
+            candidate_result["outcomes"],
+            candidate_result["ledger"],
+            target_labels,
+            candidate_labels,
+            blinding=blinded,
+            page_occurrences=page_occurrences,
+            m0_context_counts=candidate_result["m0_context_counts"],
+            frozen_target_labels_sha256=expected_target_labels_sha256,
+            frozen_candidate_labels_sha256=canonical_sha256(candidate_labels),
+            include_private_page_reports=include_private_page_reports,
+            guard=guard,
+        )
+        _check_guard(guard, "pipeline-complete")
+        return {
+            "result": candidate_result["result"],
+            "aggregate": aggregate,
+            "ledger": ledger_info,
+            "budget_receipt": None,
+        }
+    except trial.RecoveryBudgetError as error:
+        receipt = dict(error.receipt)
+        if receipt_path is not None:
+            receipt["receipt_path"] = trial.write_failure_receipt(
+                receipt_path, receipt)
+        return {"result": "BUDGET_EXCEEDED", "budget_receipt": receipt,
+                "partial": partial}

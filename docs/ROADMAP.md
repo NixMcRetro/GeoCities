@@ -45,8 +45,10 @@ reproducibility verification passed with zero discrepancies
 [Phase 2 execution proposal](R10-R3-PHASE2-PROPOSAL.md) is prepared and the
 test-only [Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) now provides
 the resolved M0 occurrence-context target-union rule, real-input adapter,
-blinded-adjudication projection and scorer with 9 synthetic regression tests
-(21 combined with frozen Phase 1 tests). **Phase 2 candidate generation,
+mandatory frozen-input authentication, opaque shuffled blinded-adjudication
+projection with scorer-private mapping, independent-truth negative-control
+scoring and end-to-end guarded pipeline with 12 synthetic regression tests (24
+combined with frozen Phase 1 tests). **Phase 2 candidate generation,
 adjudication and scoring against the real sample have not started** and require
 independent review and separate explicit owner approval. It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and

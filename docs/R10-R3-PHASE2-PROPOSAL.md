@@ -82,11 +82,15 @@ private run registration.
 1. **Freeze run configuration and code.** Before any candidate or label work,
    freeze the real-input adapter/runner source hash, method/temporal fingerprints,
    scorer implementation hash, frozen sample manifest, workspace pins and
-   budget. The adapter maps only authorized manifest/evidence metadata into the
-   existing frozen Phase 1 data structures/functions; it does not alter method
-   logic. For a target with multiple source-occurrence contexts, M0 is invoked
-   through the frozen baseline adapter for each distinct relevant occurrence
-   context (source archive/encoding/page date) and the deterministic frozen
+   budget. Mandatory pre-candidate verification must authenticate the frozen
+   sample and registration against owner-private digest pins, all baseline pins,
+   workspace manifest/summary pins and frozen configuration/study-plan commit;
+   structural validation alone is insufficient. The adapter maps only authorized
+   manifest/evidence metadata into the existing frozen Phase 1 data
+   structures/functions; it does not alter method logic. For a target with
+   multiple source-occurrence contexts, M0 is invoked through the frozen baseline
+   adapter for each distinct relevant occurrence context (source
+   archive/encoding/page date) and the deterministic frozen
    `_merge_proposals`/sort/cap/classify path is applied; the exact resolved rule
    and its regression tests are documented in
    [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and remain
@@ -108,11 +112,15 @@ private run registration.
    complete candidate ledger (including overflow/truncation markers and source
    locators) before opening any label/truth store for scoring.
 4. **Candidate-row adjudication before scoring.** Every retained candidate row is
-   adjudicated against the already-frozen truth packets with method scores and
-   rankings hidden. Rows not supported by the frozen evidence or not covered by
-   it are explicitly marked `unknown/unadjudicated`; they are excluded from
-   TP/FP and reported in coverage. Labels/candidate adjudication are frozen and
-   hashed before scoring; labels are never regenerated to fit a method.
+   adjudicated against the already-frozen truth packets with method names,
+   reasons, proposed classes, temporal states, scores and rankings hidden. Rows
+   presented to the reviewer use deterministically shuffled opaque keyed IDs and
+   never sequential ledger positions; the opaque-ID-to-ledger mapping and
+   blinding key remain private to the scorer. Rows not supported by the frozen
+   evidence or not covered by it are explicitly marked
+   `unknown-unadjudicated`; they are excluded from TP/FP and reported in
+   coverage. Labels/candidate adjudication are frozen and hashed before scoring;
+   labels are never regenerated to fit a method.
 5. **Scoring and reporting.** Only after all labels/adjudication are frozen,
    scoring opens the frozen stores and writes the private scoring receipt and
    sanitised public aggregate. A policy-tier violation or tampered pin stops the
@@ -192,12 +200,15 @@ adjudication coverage; no aggregate method score hides a policy-tier violation.
   and explicit adjudication coverage = adjudicated substitution rows / all
   retained substitution rows. False-discovery proportion is reported as
   `FP / (TP + FP)` where denominator > 0.
-- **Negative controls:** the 50 sampled S7 (25 conflicting) and S8 (25
-  unsupported/malformed) targets are reported separately and combined. Any
-  confirmed or inferred substitution on S7/S8, or any non-`unresolved` outcome on
-  S8, is a negative-control false positive; false-positive rate is
-  `FP_controls / 50` per method, with the expected floor of zero false confirmed
-  recoveries. Conflict retention on S7 and abstention on S8 are reported.
+- **Negative controls:** negative truth is determined only by independently
+  frozen target labels `no-evidence` and `ambiguous/conflicting`, not by S7/S8
+  stratum membership. Each negative-control target is counted per truth label;
+  a confirmed or inferred recovery claim on a negative-control target is a false
+  positive (confirmed and inferred reported separately), with FPR =
+  `FP_controls / negative_controls` and zero expected false confirmed recoveries.
+  S7 and S8 membership is reported only as non-truth `stratum_slices` (target and
+  label counts plus outcome classes), so an independently adjudicated positive
+  in S7 is not automatically classified as a false positive.
 - **Policy-tier violations:** any inferred/ambiguous/overflow/truncated outcome
   reported confirmed; any inferred/confirmed temporal claim without independent
   dated evidence; any byte-only match promoted to confirmed; any negative-control
