@@ -1,0 +1,1154 @@
+"""Phase 2 real-input adapter and scorer for the bounded R10/R3 recovery study.
+
+Test-only preparation for independent review: no real target strings or archive
+data are embedded here, and nothing in this module executes against the real
+Phase 0 sample unless invoked separately after approval.  Frozen Phase 1
+methods/policy are imported unchanged from recovery_study_trial.
+"""
+from collections import Counter, defaultdict
+import codecs
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
+import json
+import math
+import os
+from pathlib import Path
+import stat
+
+import recovery_study_trial as trial
+
+EXPECTED_METHOD_FINGERPRINT = (
+    "89eb7a8ef83b14bb8e802139ae32e1aac2e102eeb4a3f89026a464d513815b83")
+EXPECTED_TEMPORAL_POLICY_FINGERPRINT = (
+    "d3ed7be65de9a52a86a35e3d9f7a34ce29b52751a954851044dafdf0e3b288d7")
+PHASE2_WALL_SECONDS = 1200.0
+PHASE2_MAX_RSS_KIB = 2 * 1024 * 1024
+PHASE2_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
+PHASE2_MAX_SCRATCH_BYTES = 256 * 1024 * 1024
+PHASE2_MAX_LEDGER_BYTES = 20 * 1024 * 1024
+PHASE2_HOST_MEMORY_RESERVE_BYTES = 2 * 1024 * 1024 * 1024
+PHASE2_HOST_DISK_RESERVE_BYTES = 1024 * 1024 * 1024
+WILSON_Z = 1.96
+
+TARGET_LABELS = (
+    "exact-url-evidence",
+    "dated-alias-evidence",
+    "payload-only-different-url",
+    "contextual-only",
+    "ambiguous/conflicting",
+    "no-evidence",
+    "unknown",
+)
+CANDIDATE_LABELS = (
+    "supported",
+    "contradicted",
+    "unknown-unadjudicated",
+)
+INFERRED_SUPPORT_LABELS = ("payload-only-different-url", "contextual-only")
+
+
+@dataclass(frozen=True)
+class OccurrenceContext:
+    source_archive_sha256: str
+    source_encoding: str = "utf-8"
+    page_date: str | None = None
+
+
+@dataclass(frozen=True)
+class TargetSpec:
+    ordinal: int
+    sample_id: str
+    target_url: str
+    stratum: str
+    occurrence_ids: tuple[int, ...]
+    missing_reference_count: int
+    contexts: tuple[OccurrenceContext, ...]
+
+
+@dataclass(frozen=True)
+class CandidateMaterial:
+    captures: tuple
+
+
+class LedgerLimitExceeded(RuntimeError):
+    """Private ledger would exceed its pre-registered size cap."""
+
+
+class _TargetView:
+    """Lightweight target-specific view sharing the global candidate indexes."""
+    __slots__ = ("missing", "captures", "aliases", "baseline_captures", "exact",
+                 "by_payload", "by_host_basename", "by_host_basename_fold",
+                 "aliases_by_from")
+
+    def __init__(self, base, missing):
+        self.missing = missing
+        self.captures = base.captures
+        self.aliases = base.aliases
+        self.baseline_captures = base.baseline_captures
+        self.exact = base.exact
+        self.by_payload = base.by_payload
+        self.by_host_basename = base.by_host_basename
+        self.by_host_basename_fold = base.by_host_basename_fold
+        self.aliases_by_from = base.aliases_by_from
+
+
+def phase2_budget():
+    return trial.RunBudget(
+        wall_seconds=PHASE2_WALL_SECONDS,
+        max_rss_kib=PHASE2_MAX_RSS_KIB,
+        max_analysis_payload_bytes=PHASE2_MAX_PAYLOAD_BYTES,
+        max_scratch_bytes=PHASE2_MAX_SCRATCH_BYTES,
+    )
+
+
+def phase2_host_preflight(target_path, *, budget=None):
+    return trial.host_capacity_preflight(
+        target_path,
+        budget=budget or phase2_budget(),
+        host_memory_reserve_bytes=PHASE2_HOST_MEMORY_RESERVE_BYTES,
+        host_disk_reserve_bytes=PHASE2_HOST_DISK_RESERVE_BYTES,
+        ledger_reserve_bytes=PHASE2_MAX_LEDGER_BYTES,
+    )
+
+
+def canonical_json_bytes(data):
+    return json.dumps(data, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def canonical_sha256(data):
+    return sha256(canonical_json_bytes(data)).hexdigest()
+
+
+def frozen_configuration(*, max_candidates=trial.DEFAULT_MAX_CANDIDATES,
+                         global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT):
+    if trial.METHOD_FINGERPRINT != EXPECTED_METHOD_FINGERPRINT:
+        raise RuntimeError("Frozen Phase 1 method fingerprint changed")
+    if trial.TEMPORAL_POLICY_FINGERPRINT != EXPECTED_TEMPORAL_POLICY_FINGERPRINT:
+        raise RuntimeError("Frozen Phase 1 temporal-policy fingerprint changed")
+    method_fingerprint = trial.study_fingerprint(
+        max_candidates=max_candidates, global_limit=global_limit)
+    if (max_candidates == trial.DEFAULT_MAX_CANDIDATES
+            and global_limit == trial.DEFAULT_GLOBAL_ROW_LIMIT
+            and method_fingerprint != EXPECTED_METHOD_FINGERPRINT):
+        raise RuntimeError("Frozen Phase 1 method configuration changed")
+    return {
+        "method_version": trial.METHOD_VERSION,
+        "schema_version": trial.SCHEMA_VERSION,
+        "baseline_adapter_version": trial.BASELINE_ADAPTER_VERSION,
+        "method_fingerprint": method_fingerprint,
+        "temporal_policy_version": trial.TEMPORAL_POLICY.policy_version,
+        "temporal_policy_fingerprint": trial.TEMPORAL_POLICY_FINGERPRINT,
+        "method_order": list(trial.METHOD_NAMES),
+        "per_method_target_candidate_limit": max_candidates,
+        "global_row_limit": global_limit,
+    }
+
+
+def _normalise_encoding(value):
+    if not isinstance(value, str) or not value.strip():
+        return "utf-8"
+    encoding = value.strip()
+    try:
+        codecs.lookup(encoding)
+    except LookupError:
+        return "utf-8"
+    return encoding
+
+
+def _valid_digest(value):
+    return (isinstance(value, str) and len(value) == 64
+            and all(ch in "0123456789abcdef" for ch in value))
+
+
+def build_candidate_material(manifest, *, excluded_locators=(),
+                             quarantined_locators=(), soft404_locators=(),
+                             captured_at_by_locator=None):
+    """Build immutable candidate captures from manifest payload records only."""
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("records"), list):
+        raise ValueError("Invalid workspace manifest")
+    excluded = set(excluded_locators)
+    quarantined = set(quarantined_locators)
+    soft404 = set(soft404_locators)
+    dates = captured_at_by_locator or {}
+    seen_locators = set()
+    captures = []
+    for row in manifest["records"]:
+        if not isinstance(row, dict) or "sha256" not in row:
+            continue
+        url = row.get("url")
+        digest = row.get("sha256")
+        archive = row.get("archive_sha256")
+        member = row.get("member_ordinal")
+        size = row.get("size")
+        if (not isinstance(url, str) or not url
+                or not _valid_digest(digest)
+                or not isinstance(archive, str) or not archive
+                or type(member) is not int or member < 0
+                or type(size) is not int or size < 0):
+            raise ValueError("Invalid payload record in candidate material")
+        locator = f"{archive}:{member}"
+        if locator in seen_locators:
+            raise ValueError("Duplicate payload source locator")
+        seen_locators.add(locator)
+        if locator in excluded:
+            continue
+        captured_at = dates.get(locator)
+        if captured_at is not None and not isinstance(captured_at, str):
+            raise ValueError("Captured-at override must be ISO date string or None")
+        captures.append(trial.SyntheticCapture(
+            url=url,
+            payload_sha256=digest,
+            payload_size=size,
+            source_locator=locator,
+            captured_at=captured_at,
+            soft404=locator in soft404,
+            quarantined=locator in quarantined,
+            archive_id=archive,
+        ))
+    captures.sort(key=trial._capture_sort_key)
+    return CandidateMaterial(tuple(captures))
+
+
+def normalise_aliases(alias_records):
+    """Validate and convert authorized alias evidence records."""
+    aliases = []
+    for record in alias_records or ():
+        if not isinstance(record, dict):
+            raise ValueError("Invalid alias evidence record")
+        from_url = record.get("from_url")
+        to_url = record.get("to_url")
+        evidence_kind = record.get("evidence_kind")
+        evidence_locator = record.get("evidence_locator")
+        if not all(isinstance(value, str) and value for value in (
+                from_url, to_url, evidence_kind, evidence_locator)):
+            raise ValueError("Incomplete alias evidence record")
+        observed_date = record.get("observed_date")
+        page_date = record.get("page_date")
+        if observed_date is not None and not isinstance(observed_date, str):
+            raise ValueError("Invalid alias observed date")
+        if page_date is not None and not isinstance(page_date, str):
+            raise ValueError("Invalid alias page date")
+        identity_established = bool(record.get("identity_established", False))
+        identity_locator = record.get("identity_evidence_locator")
+        if identity_locator is not None and not isinstance(identity_locator, str):
+            raise ValueError("Invalid alias identity locator")
+        aliases.append(trial.SyntheticAlias(
+            from_url=from_url,
+            to_url=to_url,
+            evidence_kind=evidence_kind,
+            evidence_locator=evidence_locator,
+            observed_date=observed_date,
+            page_date=page_date,
+            identity_established=identity_established,
+            identity_evidence_locator=identity_locator,
+        ))
+    return tuple(sorted(aliases, key=trial._alias_sort_key))
+
+
+def _source_encoding(records_by_id, occurrence):
+    record = records_by_id.get(occurrence.get("source_id"))
+    if not isinstance(record, dict):
+        return "utf-8"
+    return _normalise_encoding(record.get("charset"))
+
+
+def sample_targets_from_manifest(sample_manifest, manifest, *,
+                                 page_dates_by_occurrence=None):
+    """Map frozen sample rows to target specs and distinct M0 contexts."""
+    if not isinstance(sample_manifest, dict) or not isinstance(
+            sample_manifest.get("targets"), list):
+        raise ValueError("Invalid sample manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("Invalid workspace manifest")
+    records_by_id = {
+        row["id"]: row for row in manifest.get("records", [])
+        if isinstance(row, dict) and isinstance(row.get("id"), int)
+    }
+    missing_by_id = {
+        row["id"]: row for row in manifest.get("missing", [])
+        if isinstance(row, dict) and isinstance(row.get("id"), int)
+    }
+    dates = page_dates_by_occurrence or {}
+    by_url = defaultdict(list)
+    for row in manifest.get("missing", []):
+        if isinstance(row, dict) and isinstance(row.get("target"), str):
+            by_url[row["target"]].append(row)
+    specs = []
+    for ordinal, sample in enumerate(sample_manifest["targets"]):
+        if not isinstance(sample, dict):
+            raise ValueError("Invalid sample target row")
+        sample_id = sample.get("sample_id")
+        target_url = sample.get("target")
+        stratum = sample.get("stratum")
+        occurrence_ids = sample.get("occurrence_ids")
+        count = sample.get("missing_reference_count")
+        if not all(isinstance(value, str) and value for value in (
+                sample_id, target_url, stratum)):
+            raise ValueError("Incomplete sample target row")
+        if (not isinstance(occurrence_ids, list)
+                or not all(type(value) is int for value in occurrence_ids)):
+            raise ValueError("Invalid sample occurrence IDs")
+        if type(count) is not int or count < 0:
+            raise ValueError("Invalid sample occurrence count")
+        if len(occurrence_ids) != count:
+            raise ValueError("Sample occurrence count does not match occurrence IDs")
+        if len(set(occurrence_ids)) != len(occurrence_ids):
+            raise ValueError("Duplicate occurrence IDs in sample target")
+        occurrences = []
+        for occurrence_id in occurrence_ids:
+            occurrence = missing_by_id.get(occurrence_id)
+            if occurrence is None or occurrence.get("target") != target_url:
+                raise ValueError("Sample occurrence does not match target")
+            occurrences.append(occurrence)
+        if len(occurrences) != len(by_url.get(target_url, [])):
+            raise ValueError("Sample occurrence IDs do not cover target occurrences")
+        contexts = set()
+        for occurrence in occurrences:
+            archive = occurrence.get("source_archive_sha256")
+            if not isinstance(archive, str) or not archive:
+                raise ValueError("Missing occurrence source archive identity")
+            context = OccurrenceContext(
+                source_archive_sha256=archive,
+                source_encoding=_source_encoding(records_by_id, occurrence),
+                page_date=dates.get(occurrence["id"]),
+            )
+            if context.page_date is not None and not isinstance(context.page_date, str):
+                raise ValueError("Invalid occurrence page date override")
+            contexts.add(context)
+        if not contexts:
+            raise ValueError("Target has no occurrence contexts")
+        ordered_contexts = tuple(sorted(
+            contexts,
+            key=lambda item: (item.source_archive_sha256, item.source_encoding,
+                              item.page_date is not None, item.page_date or "")))
+        specs.append(TargetSpec(
+            ordinal=ordinal,
+            sample_id=sample_id,
+            target_url=target_url,
+            stratum=stratum,
+            occurrence_ids=tuple(occurrence_ids),
+            missing_reference_count=count,
+            contexts=ordered_contexts,
+        ))
+    if len({spec.sample_id for spec in specs}) != len(specs):
+        raise ValueError("Duplicate sample IDs")
+    if len({spec.target_url for spec in specs}) != len(specs):
+        raise ValueError("Duplicate sample targets")
+    return tuple(specs)
+
+
+def page_occurrences_for_sample(targets, manifest):
+    """Return affected pages with ALL originally missing references."""
+    sampled_ids = {oid for target in targets for oid in target.occurrence_ids}
+    by_page = defaultdict(list)
+    for item in manifest.get("missing", []):
+        if isinstance(item, dict) and type(item.get("id")) is int:
+            page_id = item.get("source_id")
+            if isinstance(page_id, (int, str)):
+                by_page[page_id].append(item["id"])
+    pages = {}
+    for page_id, ids in by_page.items():
+        if any(item_id in sampled_ids for item_id in ids):
+            pages[page_id] = tuple(sorted(ids))
+    return pages
+
+
+def validate_sample_manifest(registration, sample_manifest):
+    """Validate frozen Phase 0 registration/sample consistency, aggregate only."""
+    if not isinstance(registration, dict) or not isinstance(sample_manifest, dict):
+        raise ValueError("Invalid registration or sample manifest")
+    if registration.get("schema") != "geo51-r10-r3-phase0-registration-v1":
+        raise ValueError("Unexpected registration schema")
+    if sample_manifest.get("schema") != "geo51-r10-r3-phase0-sample-manifest-v1":
+        raise ValueError("Unexpected sample schema")
+    rows = sample_manifest.get("targets")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Sample manifest has no targets")
+    if registration.get("selected_count") != len(rows):
+        raise ValueError("Registration selected count mismatch")
+    if sample_manifest.get("selected_count") != len(rows):
+        raise ValueError("Sample selected count mismatch")
+    if len({row.get("sample_id") for row in rows}) != len(rows):
+        raise ValueError("Duplicate sample IDs")
+    if len({row.get("target") for row in rows}) != len(rows):
+        raise ValueError("Duplicate sample targets")
+    strata_counts = Counter(row.get("stratum") for row in rows)
+    if any(not isinstance(name, str) or not name for name in strata_counts):
+        raise ValueError("Invalid stratum")
+    if dict(strata_counts) != registration.get("selected_stratum_counts"):
+        raise ValueError("Registration stratum counts mismatch")
+    if dict(strata_counts) != sample_manifest.get("selected_stratum_counts"):
+        raise ValueError("Sample stratum counts mismatch")
+    if registration.get("shortfalls") != sample_manifest.get("shortfalls"):
+        raise ValueError("Shortfall mismatch")
+    occurrence_total = 0
+    max_occurrences = 0
+    seen_occurrence_ids = set()
+    for row in rows:
+        count = row.get("missing_reference_count")
+        ids = row.get("occurrence_ids")
+        if (type(count) is not int or count < 0 or not isinstance(ids, list)
+                or len(ids) != count
+                or not all(type(item_id) is int for item_id in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("Inconsistent occurrence count")
+        if seen_occurrence_ids.intersection(ids):
+            raise ValueError("Occurrence ID repeated across sample targets")
+        seen_occurrence_ids.update(ids)
+        occurrence_total += count
+        max_occurrences = max(max_occurrences, count)
+    quota = registration.get("quota_per_nonempty_stratum")
+    maximum = registration.get("maximum_unique_targets")
+    if maximum is not None and len(rows) > maximum:
+        raise ValueError("Sample exceeds maximum unique targets")
+    if quota is not None and any(count > quota for count in strata_counts.values()):
+        raise ValueError("Stratum exceeds quota")
+    return {
+        "schema": sample_manifest.get("schema"),
+        "selected_targets": len(rows),
+        "unique_targets": len(rows),
+        "strata": len(strata_counts),
+        "selected_stratum_counts": dict(sorted(strata_counts.items())),
+        "selected_occurrences": occurrence_total,
+        "max_target_occurrences": max_occurrences,
+        "shortfalls": sample_manifest.get("shortfalls") or {},
+    }
+
+
+def _withheld_sets(withheld_locators=(), withheld_captures=(), withheld_aliases=()):
+    withheld = set(withheld_locators)
+    digests = set()
+    for capture in withheld_captures:
+        withheld.add(capture.source_locator)
+        digests.add(capture.payload_sha256)
+    for alias in withheld_aliases:
+        withheld.add(alias.evidence_locator)
+        if alias.identity_evidence_locator:
+            withheld.add(alias.identity_evidence_locator)
+    return withheld, digests
+
+
+def _filtered_hint(hint, withheld, withheld_digests):
+    if hint is None:
+        return None
+    if not trial._valid_payload_hint(hint):
+        return None
+    if hint.provenance_locator in withheld or hint.payload_sha256 in withheld_digests:
+        return None
+    return hint
+
+
+def _build_base_view(material, aliases, *, withheld_locators=(),
+                     withheld_captures=(), withheld_aliases=()):
+    placeholder = trial.MissingView(
+        case_id="placeholder", page_id="placeholder", original_ref="",
+        target_url="http://placeholder.invalid/", role="placeholder",
+    )
+    return trial.project_candidate_view(
+        placeholder, material.captures, aliases,
+        withheld_locators=withheld_locators,
+        withheld_captures=withheld_captures,
+        withheld_aliases=withheld_aliases,
+        baseline_captures=material.captures,
+    )
+
+
+def _outcome_with_identity(outcome, ordinal, method):
+    return trial.Outcome(
+        ordinal, method, outcome.classification, outcome.temporal,
+        outcome.conflict, outcome.overflow, outcome.truncated,
+        outcome.not_evaluated, outcome.observation_only,
+        outcome.proposal_count, outcome.retained_count, outcome.dropped_count,
+        outcome.reason,
+    )
+
+
+def run_candidate_study(targets, material, *, aliases=(),
+                        payload_hints=None, budget=None,
+                        max_candidates=trial.DEFAULT_MAX_CANDIDATES,
+                        global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT,
+                        guard=None, clock=None, rss_kib=None,
+                        receipt_path=None, withheld_locators=(),
+                        withheld_captures=(), withheld_aliases=()):
+    """Run frozen M0-M4 against synthetic or authorized target projections."""
+    targets = tuple(targets)
+    if tuple(spec.ordinal for spec in targets) != tuple(range(len(targets))):
+        raise ValueError("Targets must be in frozen 0-based ordinal order")
+    frozen = frozen_configuration(max_candidates=max_candidates,
+                                  global_limit=global_limit)
+    aliases = tuple(aliases)
+    hints = payload_hints or {}
+    withheld, withheld_digests = _withheld_sets(
+        withheld_locators, withheld_captures, withheld_aliases)
+    base_view = _build_base_view(
+        material, aliases, withheld_locators=withheld_locators,
+        withheld_captures=withheld_captures, withheld_aliases=withheld_aliases)
+    # Frozen adapter index depends only on baseline_captures.  Reuse it across
+    # M0 occurrence contexts while updating its `view` before each resolution.
+    baseline_adapter = trial.ReconstructionBaselineAdapter(base_view)
+    guard = guard or trial.ResourceGuard(
+        budget or phase2_budget(), clock=clock, rss_kib=rss_kib)
+    outcomes = []
+    ledger_rows = []
+    m0_context_counts = []
+    global_truncated = False
+    cutoff = None
+    stop = False
+    total_pairs = len(targets) * len(trial.METHOD_NAMES)
+    try:
+        for ordinal, spec in enumerate(targets):
+            if stop:
+                for method in trial.METHOD_NAMES:
+                    outcomes.append(trial.Outcome(
+                        ordinal, method, "not-evaluated-truncated",
+                        truncated=True, not_evaluated=True, reason="global-row-limit"))
+                continue
+            hint = _filtered_hint(hints.get(spec.sample_id), withheld, withheld_digests)
+            target_missing = trial.MissingView(
+                case_id=spec.sample_id,
+                page_id=f"target:{spec.ordinal}",
+                original_ref=spec.target_url,
+                target_url=spec.target_url,
+                role="sampled-target",
+                page_date=None,
+                payload_hint=hint,
+                source_archive_sha256="",
+                source_encoding="utf-8",
+            )
+            target_view = _TargetView(base_view, target_missing)
+            m0_context_counts.append(len(spec.contexts))
+            for method in trial.METHOD_NAMES:
+                guard.check(phase=f"target-{ordinal}:{method}")
+                if stop:
+                    outcomes.append(trial.Outcome(
+                        ordinal, method, "not-evaluated-truncated",
+                        truncated=True, not_evaluated=True, reason="global-row-limit"))
+                    continue
+                if method == "M0-baseline":
+                    pieces = []
+                    for context_index, context in enumerate(spec.contexts):
+                        context_missing = replace(
+                            target_missing,
+                            page_id=f"target:{ordinal}:context:{context_index}",
+                            role="occurrence",
+                            page_date=context.page_date,
+                            source_archive_sha256=context.source_archive_sha256,
+                            source_encoding=context.source_encoding,
+                        )
+                        context_view = _TargetView(base_view, context_missing)
+                        baseline_adapter.view = context_view
+                        pieces.extend(
+                            baseline_adapter.resolve_proposals(context_view) or ())
+                    proposals = trial._merge_proposals(pieces)
+                else:
+                    proposals = trial._merge_proposals(
+                        trial._METHOD_FUNCS[method](target_view) or ())
+                total_proposals = len(proposals)
+                overflow = total_proposals > max_candidates
+                retained = proposals[:max_candidates]
+                dropped = total_proposals - len(retained)
+                per_url = defaultdict(set)
+                for proposal in proposals:
+                    per_url[proposal.candidate_url].add(proposal.payload_sha256)
+                conflict = any(len(values) > 1 for values in per_url.values())
+                pair_rows = []
+                hit_limit = False
+                for proposal in retained:
+                    if len(ledger_rows) >= global_limit:
+                        global_truncated = True
+                        cutoff = (ordinal, method, len(ledger_rows),
+                                  trial._proposal_sort_key(proposal))
+                        stop = True
+                        hit_limit = True
+                        break
+                    row = {
+                        "target_ordinal": ordinal,
+                        "method": method,
+                        "proposed_class": proposal.proposed_class,
+                        "candidate_url": proposal.candidate_url,
+                        "payload_sha256": proposal.payload_sha256,
+                        "source_locators": list(proposal.source_locators),
+                        "temporal": proposal.temporal,
+                        "reason": proposal.reason,
+                        "observation_only": proposal.observation_only,
+                    }
+                    ledger_rows.append(row)
+                    pair_rows.append(row)
+                if hit_limit:
+                    outcomes.append(trial.Outcome(
+                        ordinal, method, "not-evaluated-truncated",
+                        temporal="undated-unknown", overflow=overflow,
+                        truncated=True, not_evaluated=True,
+                        proposal_count=total_proposals,
+                        retained_count=len(pair_rows),
+                        dropped_count=dropped, reason="global-row-limit"))
+                    guard.completed_units += 1
+                    continue
+                classified = trial._classify(
+                    retained, overflow=overflow, dropped=dropped, conflict=conflict)
+                outcomes.append(_outcome_with_identity(
+                    classified, ordinal, method))
+                guard.completed_units += 1
+        result = "TRUNCATED" if global_truncated else "PASS"
+        return {
+            "result": result,
+            "outcomes": outcomes,
+            "ledger": ledger_rows,
+            "cutoff_marker": cutoff,
+            "global_truncated": global_truncated,
+            "budget_receipt": None,
+            "method_fingerprint": frozen["method_fingerprint"],
+            "frozen_configuration": frozen,
+            "m0_context_counts": m0_context_counts,
+        }
+    except trial.RecoveryBudgetError as error:
+        partial_digest = sha256(
+            json.dumps({"outcomes": [asdict(o) for o in outcomes],
+                        "ledger": ledger_rows}, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        receipt = dict(error.receipt, partial_ledger_sha256=partial_digest,
+                       total_pairs=total_pairs,
+                       method_fingerprint=frozen["method_fingerprint"])
+        if receipt_path is not None:
+            receipt["receipt_path"] = trial.write_failure_receipt(
+                receipt_path, receipt)
+        return {
+            "result": "BUDGET_EXCEEDED",
+            "outcomes": outcomes,
+            "ledger": ledger_rows,
+            "cutoff_marker": None,
+            "global_truncated": False,
+            "budget_receipt": receipt,
+            "method_fingerprint": frozen["method_fingerprint"],
+            "frozen_configuration": frozen,
+            "m0_context_counts": m0_context_counts,
+        }
+
+
+def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES):
+    """Write an exclusive private ledger with a hard size cap."""
+    payload = canonical_json_bytes(data) + b"\n"
+    if len(payload) > max_bytes:
+        raise LedgerLimitExceeded(
+            f"Private ledger {len(payload)} bytes exceeds cap {max_bytes}")
+    path = Path(path)
+    if path.is_symlink():
+        raise ValueError("Ledger path must not be a symlink")
+    if not path.parent.is_dir() or path.parent.is_symlink():
+        raise ValueError("Ledger parent directory must be a real directory")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return {
+        "bytes": len(payload),
+        "records": len(data) if isinstance(data, (list, tuple, dict)) else None,
+        "sha256": sha256(payload).hexdigest(),
+        "mode": oct(stat.S_IMODE(path.stat().st_mode)),
+    }
+
+
+def _wilson_interval(tp, fp):
+    n = tp + fp
+    if n == 0:
+        return None
+    p = tp / n
+    z2 = WILSON_Z * WILSON_Z
+    denominator = 1 + z2 / n
+    center = (p + z2 / (2 * n)) / denominator
+    half = (WILSON_Z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))
+            / denominator)
+    return [round(max(0.0, center - half), 6),
+            round(min(1.0, center + half), 6)]
+
+
+def _fraction(numerator, denominator):
+    return numerator / denominator if denominator else 0.0
+
+
+def _method_target_metrics(targets, outcomes_by_key, method):
+    classes = Counter()
+    temporal = Counter()
+    for target in targets:
+        outcome = outcomes_by_key[(target.ordinal, method)]
+        classes[outcome.classification] += 1
+        temporal[outcome.temporal] += 1
+    total = len(targets)
+    confirmed_url = sum(classes[name] for name in trial.CONFIRMED_CLASSES)
+    confirmed_temporal = sum(
+        1 for target in targets
+        if outcomes_by_key[(target.ordinal, method)].classification
+        in trial.CONFIRMED_CLASSES
+        and outcomes_by_key[(target.ordinal, method)].temporal == "dated-compatible")
+    inferred = sum(classes[name] for name in trial.INFERRED_CLASSES)
+    ambiguous = classes["ambiguous"] + classes["ambiguous-truncated"]
+    return {
+        "pairs": total,
+        "classes": {name: classes.get(name, 0) for name in trial.CLASSES},
+        "classes_fraction": {
+            name: _fraction(classes.get(name, 0), total)
+            for name in trial.CLASSES},
+        "temporal": {name: temporal.get(name, 0)
+                     for name in trial.TEMPORAL_STATES},
+        "temporal_fraction": {
+            name: _fraction(temporal.get(name, 0), total)
+            for name in trial.TEMPORAL_STATES},
+        "confirmed_url_availability": confirmed_url,
+        "confirmed_url_availability_fraction": _fraction(confirmed_url, total),
+        "confirmed_temporally_compatible": confirmed_temporal,
+        "confirmed_temporally_compatible_fraction": _fraction(
+            confirmed_temporal, total),
+        "inferred_substitution": inferred,
+        "inferred_substitution_fraction": _fraction(inferred, total),
+        "ambiguous": ambiguous,
+        "ambiguous_fraction": _fraction(ambiguous, total),
+        "unresolved": classes.get("unresolved", 0),
+        "unresolved_fraction": _fraction(classes.get("unresolved", 0), total),
+        "overflow_pairs": sum(
+            1 for target in targets
+            if outcomes_by_key[(target.ordinal, method)].overflow),
+        "truncated_pairs": sum(
+            1 for target in targets
+            if outcomes_by_key[(target.ordinal, method)].truncated),
+        "not_evaluated_pairs": sum(
+            1 for target in targets
+            if outcomes_by_key[(target.ordinal, method)].not_evaluated),
+    }
+
+
+def _method_occurrence_metrics(targets, outcomes_by_key, method,
+                               largest_index):
+    total_weight = sum(target.missing_reference_count for target in targets)
+    class_weight = Counter()
+    temporal_weight = Counter()
+    confirmed_url_weight = 0
+    confirmed_temporal_weight = 0
+    inferred_weight = 0
+    ambiguous_weight = 0
+    unresolved_weight = 0
+    excluding = Counter()
+    for index, target in enumerate(targets):
+        weight = target.missing_reference_count
+        outcome = outcomes_by_key[(target.ordinal, method)]
+        class_weight[outcome.classification] += weight
+        temporal_weight[outcome.temporal] += weight
+        if outcome.classification in trial.CONFIRMED_CLASSES:
+            confirmed_url_weight += weight
+            if outcome.temporal == "dated-compatible":
+                confirmed_temporal_weight += weight
+        if outcome.classification in trial.INFERRED_CLASSES:
+            inferred_weight += weight
+        if outcome.classification in trial.AMBIGUOUS_CLASSES:
+            ambiguous_weight += weight
+        if outcome.classification == "unresolved":
+            unresolved_weight += weight
+        if index != largest_index:
+            excluding[outcome.classification] += weight
+    largest = targets[largest_index]
+    largest_outcome = outcomes_by_key[(largest.ordinal, method)]
+    excluding_total = total_weight - largest.missing_reference_count
+    return {
+        "occurrences": total_weight,
+        "classes": {name: class_weight.get(name, 0) for name in trial.CLASSES},
+        "classes_fraction": {
+            name: _fraction(class_weight.get(name, 0), total_weight)
+            for name in trial.CLASSES},
+        "temporal": {name: temporal_weight.get(name, 0)
+                     for name in trial.TEMPORAL_STATES},
+        "temporal_fraction": {
+            name: _fraction(temporal_weight.get(name, 0), total_weight)
+            for name in trial.TEMPORAL_STATES},
+        "confirmed_url_availability": confirmed_url_weight,
+        "confirmed_url_availability_fraction": _fraction(
+            confirmed_url_weight, total_weight),
+        "confirmed_temporally_compatible": confirmed_temporal_weight,
+        "confirmed_temporally_compatible_fraction": _fraction(
+            confirmed_temporal_weight, total_weight),
+        "inferred_substitution": inferred_weight,
+        "inferred_substitution_fraction": _fraction(inferred_weight, total_weight),
+        "ambiguous": ambiguous_weight,
+        "ambiguous_fraction": _fraction(ambiguous_weight, total_weight),
+        "unresolved": unresolved_weight,
+        "unresolved_fraction": _fraction(unresolved_weight, total_weight),
+        "largest_target": {
+            "occurrences": largest.missing_reference_count,
+            "share": _fraction(largest.missing_reference_count, total_weight),
+            "outcome_class": largest_outcome.classification,
+            "outcome_temporal": largest_outcome.temporal,
+            "confirmed_url_availability": (
+                largest.missing_reference_count
+                if largest_outcome.classification in trial.CONFIRMED_CLASSES else 0),
+            "confirmed_temporally_compatible": (
+                largest.missing_reference_count
+                if largest_outcome.classification in trial.CONFIRMED_CLASSES
+                and largest_outcome.temporal == "dated-compatible" else 0),
+        },
+        "excluding_largest_target": {
+            "targets": len(targets) - 1,
+            "occurrences": excluding_total,
+            "share_excluded": _fraction(
+                excluding_total, total_weight),
+            "confirmed_url_availability": sum(
+                excluding.get(name, 0) for name in trial.CONFIRMED_CLASSES),
+            "confirmed_url_availability_fraction": _fraction(
+                sum(excluding.get(name, 0) for name in trial.CONFIRMED_CLASSES),
+                excluding_total),
+            "confirmed_temporally_compatible": sum(
+                target.missing_reference_count
+                for index, target in enumerate(targets)
+                if index != largest_index
+                and outcomes_by_key[(target.ordinal, method)].classification
+                in trial.CONFIRMED_CLASSES
+                and outcomes_by_key[(target.ordinal, method)].temporal
+                == "dated-compatible"),
+            "confirmed_temporally_compatible_fraction": _fraction(
+                sum(
+                    target.missing_reference_count
+                    for index, target in enumerate(targets)
+                    if index != largest_index
+                    and outcomes_by_key[(target.ordinal, method)].classification
+                    in trial.CONFIRMED_CLASSES
+                    and outcomes_by_key[(target.ordinal, method)].temporal
+                    == "dated-compatible"),
+                excluding_total),
+            "inferred_substitution": sum(
+                excluding.get(name, 0) for name in trial.INFERRED_CLASSES),
+            "inferred_substitution_fraction": _fraction(
+                sum(excluding.get(name, 0) for name in trial.INFERRED_CLASSES),
+                excluding_total),
+        },
+    }
+
+
+def _negative_controls(targets, outcomes_by_key, method):
+    controls = [target for target in targets
+                if target.stratum.startswith(("S7_", "S8_"))]
+    false_positive = false_confirmed = false_inferred = 0
+    s8_non_unresolved = 0
+    for target in controls:
+        outcome = outcomes_by_key[(target.ordinal, method)]
+        is_confirmed = outcome.classification in trial.CONFIRMED_CLASSES
+        is_inferred = outcome.classification in trial.INFERRED_CLASSES
+        if target.stratum.startswith("S8_"):
+            if (outcome.classification != "unresolved"
+                    and not outcome.not_evaluated):
+                s8_non_unresolved += 1
+        if is_confirmed:
+            false_confirmed += 1
+        if is_inferred:
+            false_inferred += 1
+        if target.stratum.startswith("S7_"):
+            if is_confirmed or is_inferred:
+                false_positive += 1
+        else:
+            if (outcome.classification != "unresolved"
+                    and not outcome.not_evaluated):
+                false_positive += 1
+    return {
+        "negative_controls": len(controls),
+        "false_positive_controls": false_positive,
+        "false_positive_rate": _fraction(false_positive, len(controls)),
+        "false_confirmed_controls": false_confirmed,
+        "false_inferred_controls": false_inferred,
+        "s8_non_unresolved_controls": s8_non_unresolved,
+    }
+
+
+def blinded_adjudication_rows(ledger):
+    """Return a method/score/ranking-free view of frozen candidate rows."""
+    rows = []
+    for index, row in enumerate(ledger):
+        rows.append({
+            "row_id": str(index),
+            "target_ordinal": row["target_ordinal"],
+            "candidate_url": row["candidate_url"],
+            "payload_sha256": row["payload_sha256"],
+            "source_locators": list(row["source_locators"]),
+        })
+    return rows
+
+
+def _candidate_metrics(ledger, candidate_labels):
+    allowed_keys = {str(index) for index in range(len(ledger))}
+    extra = set(candidate_labels) - allowed_keys
+    if extra:
+        raise ValueError("Candidate adjudication keys do not match ledger")
+    for value in candidate_labels.values():
+        if value not in CANDIDATE_LABELS:
+            raise ValueError("Invalid candidate adjudication label")
+    by_method = {}
+    for method in trial.METHOD_NAMES:
+        rows = [(index, row) for index, row in enumerate(ledger)
+                if row["method"] == method]
+        rows_labeled = sum(
+            1 for index, _ in rows if str(index) in candidate_labels)
+        classes = Counter(row["proposed_class"] for _, row in rows)
+        substitution_rows = [
+            (index, row) for index, row in rows
+            if row["proposed_class"] in trial.CONFIRMED_CLASSES
+            + trial.INFERRED_CLASSES]
+        confirmed_rows = [
+            (index, row) for index, row in substitution_rows
+            if row["proposed_class"] in trial.CONFIRMED_CLASSES]
+        inferred_rows = [
+            (index, row) for index, row in substitution_rows
+            if row["proposed_class"] in trial.INFERRED_CLASSES]
+        counts = Counter()
+        for index, row in substitution_rows:
+            label = candidate_labels.get(str(index), "unknown-unadjudicated")
+            tier = "confirmed" if row["proposed_class"] in trial.CONFIRMED_CLASSES else "inferred"
+            if label == "unknown-unadjudicated":
+                counts[f"{tier}_unadjudicated"] += 1
+            elif label == "supported":
+                counts[f"{tier}_tp"] += 1
+            else:
+                counts[f"{tier}_fp"] += 1
+            counts["substitution_rows"] += 1
+            if label != "unknown-unadjudicated":
+                counts["adjudicated_rows"] += 1
+        confirmed_tp = counts["confirmed_tp"]
+        confirmed_fp = counts["confirmed_fp"]
+        inferred_tp = counts["inferred_tp"]
+        inferred_fp = counts["inferred_fp"]
+        confirmed_n = confirmed_tp + confirmed_fp
+        inferred_n = inferred_tp + inferred_fp
+        by_method[method] = {
+            "retained_rows": len(rows),
+            "retained_rows_labeled": rows_labeled,
+            "retained_rows_unadjudicated": len(rows) - rows_labeled,
+            "all_row_adjudication_coverage": _fraction(rows_labeled, len(rows)),
+            "row_classes": {name: classes.get(name, 0) for name in trial.CLASSES},
+            "substitution_rows": counts["substitution_rows"],
+            "substitution_rows_adjudicated": counts["adjudicated_rows"],
+            "substitution_rows_unadjudicated": counts["substitution_rows"]
+            - counts["adjudicated_rows"],
+            "adjudication_coverage": _fraction(
+                counts["adjudicated_rows"], counts["substitution_rows"]),
+            "confirmed_rows": len(confirmed_rows),
+            "confirmed_tp": confirmed_tp,
+            "confirmed_fp": confirmed_fp,
+            "confirmed_precision": (
+                confirmed_tp / confirmed_n if confirmed_n else None),
+            "confirmed_precision_wilson95": _wilson_interval(
+                confirmed_tp, confirmed_fp),
+            "confirmed_false_discovery_proportion": (
+                confirmed_fp / confirmed_n if confirmed_n else None),
+            "inferred_rows": len(inferred_rows),
+            "inferred_tp": inferred_tp,
+            "inferred_fp": inferred_fp,
+            "inferred_support_precision": (
+                inferred_tp / inferred_n if inferred_n else None),
+            "inferred_support_precision_wilson95": _wilson_interval(
+                inferred_tp, inferred_fp),
+            "inferred_false_discovery_proportion": (
+                inferred_fp / inferred_n if inferred_n else None),
+        }
+    return by_method
+
+
+def _policy_violations(targets, outcomes_by_key, target_labels):
+    by_method = {}
+    for method in trial.METHOD_NAMES:
+        violations = 0
+        for target in targets:
+            outcome = outcomes_by_key[(target.ordinal, method)]
+            label = target_labels[target.sample_id]
+            if ((outcome.overflow or outcome.truncated or outcome.not_evaluated)
+                    and outcome.classification in trial.CONFIRMED_CLASSES
+                    + trial.INFERRED_CLASSES):
+                violations += 1
+            if (outcome.classification in trial.CONFIRMED_CLASSES
+                    and outcome.temporal not in (
+                        "dated-compatible", "undated-unknown",
+                        "dated-conflicting")):
+                violations += 1
+            if (outcome.classification == "confirmed-url-capture"
+                    and label in ("payload-only-different-url", "contextual-only",
+                                  "ambiguous/conflicting")):
+                violations += 1
+            if (outcome.classification == "confirmed-dated-alias"
+                    and label not in ("dated-alias-evidence", "unknown")):
+                violations += 1
+        by_method[method] = violations
+    return by_method
+
+
+def _page_impact(targets, outcomes_by_key, page_occurrences):
+    pages = {}
+    for page_id, ids in (page_occurrences or {}).items():
+        pages[page_id] = tuple(ids)
+    by_method = {}
+    reports = {}
+    for method in trial.METHOD_NAMES:
+        outcomes_by_ref = {}
+        for target in targets:
+            outcome = outcomes_by_key[(target.ordinal, method)]
+            for occurrence_id in target.occurrence_ids:
+                outcomes_by_ref[occurrence_id] = outcome
+        aggregate, page_reports = trial.page_impact_metrics(pages, outcomes_by_ref)
+        by_method[method] = aggregate
+        reports[method] = page_reports
+    return by_method, reports
+
+
+def score_phase2_study(targets, outcomes, ledger, target_labels,
+                       candidate_labels, *, page_occurrences=None,
+                       m0_context_counts=None,
+                       frozen_target_labels_sha256=None,
+                       frozen_candidate_labels_sha256=None,
+                       max_candidates=trial.DEFAULT_MAX_CANDIDATES,
+                       global_limit=trial.DEFAULT_GLOBAL_ROW_LIMIT,
+                       include_private_page_reports=False):
+    """Score frozen candidate/adjudication outputs with separate denominators."""
+    targets = tuple(targets)
+    if not targets:
+        raise ValueError("At least one target is required")
+    if tuple(spec.ordinal for spec in targets) != tuple(range(len(targets))):
+        raise ValueError("Targets must be in frozen 0-based ordinal order")
+    frozen = frozen_configuration(max_candidates=max_candidates,
+                                  global_limit=global_limit)
+    if not isinstance(target_labels, dict):
+        raise ValueError("Target labels must be a mapping")
+    if set(target_labels) != {spec.sample_id for spec in targets}:
+        raise ValueError("Target labels must cover exactly the sampled targets")
+    for label in target_labels.values():
+        if label not in TARGET_LABELS:
+            raise ValueError("Invalid target label")
+    if not isinstance(candidate_labels, dict):
+        raise ValueError("Candidate labels must be a mapping")
+    if (frozen_target_labels_sha256 is not None
+            and canonical_sha256(target_labels) != frozen_target_labels_sha256):
+        raise ValueError("Frozen target-label digest mismatch")
+    if (frozen_candidate_labels_sha256 is not None
+            and canonical_sha256(candidate_labels) != frozen_candidate_labels_sha256):
+        raise ValueError("Frozen candidate-label digest mismatch")
+    outcomes = tuple(outcomes)
+    expected_keys = {(target.ordinal, method)
+                     for target in targets for method in trial.METHOD_NAMES}
+    outcomes_by_key = {}
+    for outcome in outcomes:
+        key = (outcome.target_ordinal, outcome.method)
+        if key in outcomes_by_key:
+            raise ValueError("Duplicate outcome pair")
+        outcomes_by_key[key] = outcome
+    if set(outcomes_by_key) != expected_keys:
+        raise ValueError("Outcomes do not cover all target/method pairs")
+    ledger = tuple(ledger)
+    total_occurrences = sum(
+        target.missing_reference_count for target in targets)
+    largest_index = max(
+        range(len(targets)),
+        key=lambda index: (targets[index].missing_reference_count, -index))
+    strata = sorted({target.stratum for target in targets})
+    strata_targets = {
+        stratum: [target for target in targets if target.stratum == stratum]
+        for stratum in strata}
+    target_level = {}
+    occurrence_weighted = {}
+    negative_controls = {}
+    for method in trial.METHOD_NAMES:
+        target_level[method] = _method_target_metrics(
+            targets, outcomes_by_key, method)
+        occurrence_weighted[method] = _method_occurrence_metrics(
+            targets, outcomes_by_key, method, largest_index)
+        negative_controls[method] = _negative_controls(
+            targets, outcomes_by_key, method)
+    target_level_by_stratum = {}
+    occurrence_weighted_by_stratum = {}
+    for stratum in strata:
+        subset = strata_targets[stratum]
+        targets_in = len(subset)
+        occurrences_in = sum(target.missing_reference_count for target in subset)
+        target_level_by_stratum[stratum] = {
+            "targets": targets_in,
+            "occurrences": occurrences_in,
+            "methods": {
+                method: _method_target_metrics(subset, outcomes_by_key, method)
+                for method in trial.METHOD_NAMES},
+        }
+        occurrence_weighted_by_stratum[stratum] = {
+            "targets": targets_in,
+            "occurrences": occurrences_in,
+            "occurrence_share": _fraction(occurrences_in, total_occurrences),
+        }
+    candidate_metrics = _candidate_metrics(ledger, candidate_labels)
+    policy_violations = _policy_violations(
+        targets, outcomes_by_key, target_labels)
+    page_methods = None
+    private_page_reports = None
+    if page_occurrences is not None:
+        page_methods, private_page_reports = _page_impact(
+            targets, outcomes_by_key, page_occurrences)
+    m0_summary = None
+    if m0_context_counts is not None:
+        counts = tuple(m0_context_counts)
+        if len(counts) != len(targets) or any(
+                type(value) is not int or value < 1 for value in counts):
+            raise ValueError("Invalid M0 context counts")
+        m0_summary = {
+            "targets": len(counts),
+            "total_occurrence_contexts": sum(counts),
+            "single_context_targets": sum(1 for value in counts if value == 1),
+            "multi_context_targets": sum(1 for value in counts if value > 1),
+            "max_contexts_per_target": max(counts),
+        }
+    aggregate = {
+        "schema": "geo51-r10-r3-phase2-aggregate-v1",
+        "phase": "Phase 2",
+        "public_scope": "aggregate-only-phase2",
+        "frozen_configuration": frozen,
+        "sample": {
+            "targets": len(targets),
+            "occurrences": total_occurrences,
+            "strata": len(strata),
+            "largest_target_occurrences": targets[largest_index].missing_reference_count,
+            "largest_target_occurrence_share": _fraction(
+                targets[largest_index].missing_reference_count,
+                total_occurrences),
+            "excluding_largest_targets": len(targets) - 1,
+            "excluding_largest_occurrences": total_occurrences
+            - targets[largest_index].missing_reference_count,
+        },
+        "m0_target_union": m0_summary,
+        "target_level": {
+            "denominator_targets": len(targets),
+            "by_method": target_level,
+            "by_stratum": target_level_by_stratum,
+        },
+        "occurrence_weighted": {
+            "denominator_occurrences": total_occurrences,
+            "note": ("Target-level outcomes weighted by exact-string occurrence "
+                     "multiplicity; dominated by the largest sampled target and "
+                     "not an independent-target estimate."),
+            "by_method": occurrence_weighted,
+            "by_stratum": occurrence_weighted_by_stratum,
+        },
+        "negative_controls": {
+            "control_strata": ["S7_conflicting_candidates",
+                               "S8_unsupported_malformed_negative_controls"],
+            "by_method": negative_controls,
+        },
+        "candidate_metrics": candidate_metrics,
+        "policy_tier_violations": policy_violations,
+        "policy_tier_violation_total": sum(policy_violations.values()),
+        "result": "VIOLATION" if sum(policy_violations.values()) else "PASS",
+        "page_impact": page_methods,
+        "limitations": {
+            "collection_wide_extrapolation": False,
+            "stratified_nonprobability_sample": True,
+            "visual_fidelity_claimed": False,
+            "candidate_inferred_never_confirmed": True,
+        },
+    }
+    if include_private_page_reports:
+        aggregate["private_page_reports"] = private_page_reports
+    return aggregate

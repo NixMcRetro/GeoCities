@@ -2,6 +2,37 @@
 
 **Current restart point (1st January 2027):** read [Current Project Status](CURRENT-STATUS.md), then the **storage migration runbook and acceptance record** [GEO49.2 storage migration](GEO49.2-STORAGE-MIGRATION.md). **Gate 1 owner acceptance: PASS** (independent terminal and OpenCode Desktop checks; active repository `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`); originals and rollback materials remain retained and **Gate 2 remains HOLD** pending independent off-N100 backup verification and separate owner approval. The frozen `geo49-1.1.0` release package is unchanged. The hosted CI run `53130811746` success at `5d0145b` is reported automated validation, distinct from owner acceptance. Resume the actual GeoCities reconstruction project with the next substantive task: a bounded evidence-led missing-reference/shared-resource recovery study from the existing aggregate baseline, with synthetic/sanitised regression fixtures and false-positive/temporal-validity measurements, without automatic merging or live fallback. Then read the [GEO49 recovery and migration plan](GEO49-RECOVERY-AND-MIGRATION.md), [GEO49.1 security review](GEO49-SECURITY-REVIEW.md), [owner runbook](GEO49-OWNER-RUNBOOK.md), [synthetic test results](GEO49-TEST-RESULTS.md), [production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md), the [research register](RESEARCH-REGISTER.md), [roadmap](ROADMAP.md), the [preservation and reproducibility audit](PRESERVATION-AUDIT.md), the [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md), the [historical addressing, URL resolution and shared-resource requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md), then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The ultimate objective is a historically faithful, practically browsable private GeoCities reconstruction potentially incorporating the full Archive Team collection and complementary sources; the current ~18 GB collection is a research, development and validation test bed, and successful current browsing is an interim milestone, not completion. The preservation audit records the reconstructed research chronology, accessible and inaccessible artifacts, source recoverability split, experimental reproducibility evidence, clean-install instructions, owner read-only diagnostics and the outstanding requirements before the N100 can be treated as disposable. The private preservation package is not in Git and must be copied off the N100; the four supplement source archives are not verified as publicly recoverable. The planned 1 TB source + 2 TB working drives are future capacity, not installed; see current-versus-future feasibility in the scope assessment. The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
 
+## GEO49 Gate 2 complete; R10/R3 Phase 2 implementation for review — 2 January 2027
+
+**GEO49 Gate 2 cleanup is COMPLETE and owner-accepted PASS.** The owner executed
+the hardened, root-staged cleanup and post-check with exit status `0`:
+`GEO49_GATE2_CLEANUP_OK`, `GEO49_GATE2_PREFLIGHT_OK 32`,
+`GEO49_GATE2_WORKSPACE_OK 82071 70310`,
+`GEO49_GATE2_OPENCODE_HEALTH_OK 445216`,
+`GEO49_GATE2_MAINFRAME_ISOLATION_OK`, `GEO49_GATE2_POSTCHECK_OK` and
+`GEO49_GATE2_APPLY_AND_POSTCHECK_OK`. Aggregate storage outcome: Ubuntu SSD
+usage **11% → 5%** (approximately **25.75 GiB reclaimed**), tmpfs **6% → 1%**,
+encrypted Samsung storage healthy at **6%**. The two dry-run defects (explicit
+`read_mountinfo` path argument; expected pre-unmount bindfs source pairing) were
+corrected and regression-tested before execution. Root-only receipts are retained
+outside Git; sanitised details are in
+[GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md) and
+[Current Project Status](CURRENT-STATUS.md). No further backup audit, storage
+migration or infrastructure expansion is required. GEO51 crash-restart,
+delayed-unlock and cold-boot tests remain deferred maintenance and do not block
+reconstruction research.
+
+**Priority now:** historically accurate GeoCities reconstruction and R10/R3
+Phase 2 preparation. The M0 occurrence-context target-union rule and real-input
+adapter/scorer are implemented in test-only modules for independent review with
+synthetic regression tests, preserving the frozen Phase 0 sample, Phase 1
+methods/fingerprints, temporal policy, blinded adjudication and resource limits.
+**No Phase 2 execution against the real sample is authorised until independent
+review and separate approval.** See
+[R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and
+[Phase 2 proposal](R10-R3-PHASE2-PROPOSAL.md). The dated entries below are
+historical handover records, not current gates.
+
 ## GEO51 Gate 1 owner acceptance — 1 January 2027
 
 **Gate 1 independently accepted by the owner: PASS.** Owner terminal receipts

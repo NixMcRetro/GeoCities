@@ -46,12 +46,13 @@ root-only copies/cutover.
   Block 6 runs the corrected repository preflight directly. No new release
   candidate was built.
 - Gate 1 was owner-accepted on 1 January 2027 (see below). The owner confirmed
-  on 2 January 2027 that independent off-device backups exist and waived further
-  backup auditing/checksum verification/creation; the Gate 2 backup requirement
-  is satisfied. The exact cleanup inventory and approval commands are prepared
-  (see [Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md)); **no deletion
-  or unmount has been performed and explicit owner approval is still required.**
-  Originals and rollback materials remain retained; Mainframe is untouched.
+  independent off-device backups exist and waived further backup auditing/checksum
+  verification/creation. **Gate 2 cleanup was executed by the owner and accepted
+  PASS on 2 January 2027** (aggregate reclaim approximately 25.75 GiB on the
+  Ubuntu SSD, 11% → 5%; tmpfs 6% → 1%; Samsung healthy at 6%); see the
+  [Gate 2 cleanup completion record](GEO49-GATE2-CLEANUP-PROPOSAL.md). Root-only
+  receipts remain private; preserved Samsung provenance and Mainframe were
+  untouched.
 
 ### Gate 1 owner acceptance (1 January 2027)
 
@@ -595,12 +596,14 @@ backup checksum verification and backup creation for Gate 2. Do not repeat backu
 work; the prior backup list/procedure below is retained only as historical
 provenance.
 
-**Cleanup proposal prepared, not executed.** Explicit owner approval of the exact
-private inventory and commands is still required. No original, rollback copy,
-old mount or source tree has been removed or unmounted. The owner-review
-inventory, expected reclaimed storage, narrowly scoped script and post-cleanup
-checks are summarised in
-[GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md).
+**Cleanup COMPLETE — owner-accepted PASS (2 January 2027).** The two dry-run
+validation defects (explicit `read_mountinfo` path; expected pre-unmount bindfs
+source pairing) were corrected and regression-tested before owner execution.
+The owner ran the approved staged dry-run, apply and post-check with exit status
+`0`; aggregate results and privacy-safe details are in
+[GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md). Root-only
+receipts remain outside Git; historical provenance and Samsung working data
+were preserved.
 
 After Gate 2 approval, remove only superseded system-SSD copies: old repository
 rollback `/home/geocities/GeoCities.geo49-rollback`, old OpenCode home state/cache

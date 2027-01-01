@@ -16,13 +16,13 @@ under the [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
 preservation materials are on `/srv/geocities`; owner terminal and Desktop
 receipts recorded in [Current Project Status](CURRENT-STATUS.md) and
 [GEO49 test results](GEO49-TEST-RESULTS.md)). The frozen `geo49-1.1.0` release
-package is unchanged. **The Gate 2 backup requirement is owner-confirmed
-satisfied (2 Jan 2027, with further backup auditing/checksum verification/creation
-waived); the cleanup proposal, hardened staged scripts, exact private deletion
-inventory and root-owned staging/read-only dry-run block are prepared and await
-explicit owner approval of the dry-run inventory.** No old copy, rollback
-material, mount or source tree has been deleted or unmounted yet. See the
-[GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md). Automatic reboot
+package is unchanged. **GEO49 Gate 2 cleanup is COMPLETE and owner-accepted PASS (2 Jan 2027):**
+the backup requirement was owner-confirmed satisfied/waived, the two dry-run
+defects were corrected with regression tests, and owner execution reclaimed
+approximately 25.75 GiB on the Ubuntu SSD (usage 11% → 5%); tmpfs 6% → 1%;
+Samsung remains healthy at 6%. Root-only receipts remain private; see the
+[GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md). No further
+backup audit, storage migration or infrastructure expansion is required. Automatic reboot
 recovery and interrupted-work orchestration are deferred. Mainframe untouched;
 privileged/destructive commands only with owner approval.
 
@@ -42,11 +42,13 @@ sample frozen in a private registration/sample manifest outside Git; see the
 [aggregate Phase 0 results](R10-R3-PHASE0-RESULTS.md); the independent
 reproducibility verification passed with zero discrepancies
 ([verification receipt](R10-R3-PHASE0-VERIFICATION.md)). The concrete first
-[Phase 2 execution proposal](R10-R3-PHASE2-PROPOSAL.md) is prepared (blinded
-label freeze, separate target/occurrence/leave-largest-out metrics, page-impact
-denominators, resource/stop conditions), but **Phase 2 candidate generation,
-adjudication and scoring have not started** and require separate explicit owner
-approval. It defines
+[Phase 2 execution proposal](R10-R3-PHASE2-PROPOSAL.md) is prepared and the
+test-only [Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) now provides
+the resolved M0 occurrence-context target-union rule, real-input adapter,
+blinded-adjudication projection and scorer with 9 synthetic regression tests
+(21 combined with frozen Phase 1 tests). **Phase 2 candidate generation,
+adjudication and scoring against the real sample have not started** and require
+independent review and separate explicit owner approval. It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and
 page-impact metrics, negative controls, experiment boundaries and budgets. On
 approval, inspect high-repeat/high-spread unresolved targets in private detail,

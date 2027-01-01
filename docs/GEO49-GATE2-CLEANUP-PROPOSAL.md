@@ -1,14 +1,38 @@
-# GEO49 Gate 2 cleanup — owner-approved inventory and verification proposal
+# GEO49 Gate 2 cleanup — completion record
 
-2nd January 2027. **Status: prepared, NOT executed. No file, mount or source tree
-has been deleted or unmounted. Gate 2 cleanup remains pending explicit owner
-approval of the exact private inventory and commands.**
+2nd January 2027. **Status: COMPLETE — owner execution accepted as PASS.**
+Gate 2 cleanup was executed by the owner from root-owned staged scripts after
+explicit approval of the root-measured inventory. The root-only dry-run, apply
+and post-check receipts remain retained privately outside Git; this document
+publishes only privacy-safe aggregate results. No further backup audit, storage
+migration or infrastructure expansion is required.
 
-The owner has confirmed that independent off-device backups exist and has waived
-further backup auditing, backup checksum verification and backup creation for
-Gate 2. The backup requirement is therefore treated as satisfied. This document
-and the private owner-review inventory record the exact deletion scope proposed
-to conclude GEO49; further infrastructure development is not proposed.
+## 0. Owner execution acceptance (2 January 2027)
+
+Owner terminal receipts reported:
+
+- `GEO49_GATE2_CLEANUP_OK`
+- `GEO49_GATE2_PREFLIGHT_OK 32`
+- `GEO49_GATE2_WORKSPACE_OK 82071 70310`
+- `GEO49_GATE2_OPENCODE_HEALTH_OK 445216`
+- `GEO49_GATE2_MAINFRAME_ISOLATION_OK`
+- `GEO49_GATE2_POSTCHECK_OK`
+- `GEO49_GATE2_APPLY_AND_POSTCHECK_OK`
+- exit status `0`
+
+Aggregate storage outcome: Ubuntu system SSD usage decreased from **11% to 5%**
+(approximately **25.75 GiB reclaimed**); tmpfs usage decreased from **6% to 1%**;
+encrypted Samsung storage remained healthy at **6% usage**. The owner-verified
+Gate 1 migration and canonical Samsung working data, preservation materials,
+historical provenance and Mainframe isolation were preserved. Owner execution
+receipts are root-only and are not committed. GEO51 crash-restart, delayed-unlock
+and cold-boot tests remain deferred maintenance and do not block reconstruction
+research.
+
+The backup requirement was owner-confirmed satisfied with further backup
+auditing, checksum verification and creation waived. The two dry-run validation
+defects encountered before execution were corrected and regression-tested as
+recorded in section 2; no mutation occurred during either failed dry-run.
 
 ## 1. Current Samsung-backed runtime and redundancy verification
 
@@ -173,15 +197,15 @@ post-cleanup `df` for `/`, `/tmp` and `/srv/geocities`.
 
 ## 4. Genuine discrepancies / items requiring owner confirmation
 
-1. **No deletion performed.** The exact private inventory and scripts await
-   explicit owner approval; Gate 2 is not yet complete.
-2. **Owner-only private subtree size.** The agent cannot traverse
-   `.geocities-private`; the root dry-run provides its exact allocated size
-   (documented prior approximate 25,980,000 file bytes) before approval. The
-   cleanup script also fails closed unless the preserved Samsung records exist.
+1. **Execution completed.** The owner accepted Gate 2 PASS after staged
+   dry-run, apply and post-check; receipts remain root-only.
+2. **Owner-only private subtree size.** The agent could not traverse
+   `.geocities-private`; the owner root dry-run measured the exact inventory
+   before approval. The cleanup script also failed closed unless the preserved
+   Samsung records existed.
 3. **Residual shell rollback files:** verified obsolete and unreferenced (no
    active users/path references; live `.bashrc`/`.profile` supersede them) and
-   owner-approved for inclusion in the proposed deletion inventory (8 KiB).
+   included in the owner-approved deletion inventory and removed during cleanup (8 KiB).
 4. **Legacy mounts are manual, not systemd-managed.** `geocities-research-mounts.service`
    is absent/inactive; the existing `geo49_mounts.py stop` intentionally leaves
    pre-existing/manual mounts alone. The owner script therefore validates with
@@ -191,5 +215,5 @@ post-cleanup `df` for `/`, `/tmp` and `/srv/geocities`.
    separately from the Ubuntu SSD reclaim estimate.
 6. No additional backup work is required or proposed; owner confirmation of
    independent off-device backups satisfies the backup gate.
-7. **Exact private-subtree measurement** is produced by the read-only root
-   dry-run before approval; the agent cannot traverse `.geocities-private`.
+7. **Exact private-subtree measurement** was produced by the read-only root
+   dry-run; the agent could not traverse `.geocities-private`.

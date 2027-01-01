@@ -93,8 +93,10 @@ synthetic or read-only results do not satisfy live items.
 - [ ] Canonical `/srv/geocities` layout validated; preservation owner-only.
 - [ ] OpenCode state relocation pilot (if performed) validated isolated with
       rollback copy; no split-brain database.
-- [ ] Exact cleanup inventory reviewed and separately owner-approved; superseded
-      system-SSD copies remain until this approval.
+- [x] Exact cleanup inventory reviewed and separately owner-approved; owner
+      executed the hardened cleanup and accepted Gate 2 PASS on 2 January 2027
+      (aggregate reclaim approximately 25.75 GiB on Ubuntu SSD; root-only
+      receipts retained).
 - [ ] Migration/cleanup completion does not declare full project completion;
       research-first reconstruction and future capacity remain separate.
 

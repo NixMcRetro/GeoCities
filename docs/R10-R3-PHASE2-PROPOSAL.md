@@ -1,7 +1,10 @@
 # R10/R3 Phase 2 — first real recovery experiment execution proposal
 
-2nd January 2027. **Status: proposal only; NOT approved and NOT executed.** No
-Phase 2 candidate generation, label adjudication or scoring has started. This
+2nd January 2027. **Status: proposal only; NOT approved and NOT executed.** The
+M0 union rule and test-only real-input adapter/scorer are now implemented for
+independent review in
+[R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md); no real-sample
+execution, candidate generation, label adjudication or scoring has started. This
 proposal implements the frozen
 [R10/R3 recovery study plan](R10-R3-RECOVERY-STUDY-PLAN.md) and uses the
 Phase 0 sample and methods already verified in
@@ -83,9 +86,11 @@ private run registration.
    existing frozen Phase 1 data structures/functions; it does not alter method
    logic. For a target with multiple source-occurrence contexts, M0 is invoked
    through the frozen baseline adapter for each distinct relevant occurrence
-   context (source archive/encoding) and the deterministic frozen
-   `_merge_proposals`/sort/cap/classify path is applied; this deterministic
-   union rule must be reviewed and frozen before approval. If a context cannot be
+   context (source archive/encoding/page date) and the deterministic frozen
+   `_merge_proposals`/sort/cap/classify path is applied; the exact resolved rule
+   and its regression tests are documented in
+   [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and remain
+   subject to independent review before approval. If a context cannot be
    represented faithfully, the pair abstains as unresolved and the limitation is
    reported rather than replaced by a heuristic.
 2. **Build and freeze target truth labels before candidate generation.** An
