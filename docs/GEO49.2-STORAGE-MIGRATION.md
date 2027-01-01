@@ -95,8 +95,7 @@ install -d -o geocities -g geocities -m 0700 \
   /srv/geocities/work/opencode/xdg-cache/opencode \
   /srv/geocities/work/tmp/opencode
 install -d -o n100 -g n100 -m 0700 \
-  /srv/geocities/preservation/geocities-private \
-  /srv/geocities/preservation/geocities-private/source-manifests
+  /srv/geocities/preservation/geocities-private
 for d in /srv/geocities/work/opencode /srv/geocities/work/tmp \
   /srv/geocities/work/opencode/xdg-config /srv/geocities/work/opencode/xdg-data \
   /srv/geocities/work/opencode/xdg-state /srv/geocities/work/opencode/xdg-cache \
