@@ -110,3 +110,33 @@ Ran 25 tests in ~2.8 s — OK
 
 The release commit's full Ubuntu 26.04 compatibility CI status (all shards) is
 recorded in `CURRENT-STATUS.md`; a failed/pending run is not acceptance.
+
+## GEO51 post-cutover preflight addendum (1 January 2027)
+
+These are post-candidate local/synthetic and read-only results; privileged
+Block 6 verification remains owner-operated.
+
+- `geocities_rebuild/geo49/preflight.py` direct-source checking now classifies
+  symlinks by resolving relative links within the same research tree: only
+  relative, lexically internal, non-escaping, non-cyclic, non-special-target
+  dangling links are permitted and counted; absolute, escaping, cyclic,
+  overlong-chain and special-file targets remain rejected. Existing read-only
+  descendant checks are unchanged. The regression fixture in
+  `tests/test_geo49_hardening_security.py` covers permitted internal dangling
+  links (including a two-link dangling chain), unchanged link targets, and
+  rejection of escaping, absolute and cyclic links.
+- Local GEO49 suite: `TMPDIR=/tmp PYTHONPATH=tests python3 -m unittest` over
+  `test_geo49_recovery`, `test_geo49_migration`,
+  `test_geo49_hardening_security`, `test_geo49_hardening_migration` and
+  `test_geo49_hardening_continuation` passed **26 tests**.
+- Live read-only unprivileged direct preflight returned `"result": "PASS"`,
+  `research_mode: direct`, `research_entries: 32`, `research_mounts: 32`,
+  `research_dangling_symlinks_permitted: 2`, with mount, storage identity,
+  access matrix and runtime metadata verified (no secrets or database content
+  read, no files or historical links changed).
+- The pinned `geo49-1.1.0` release package remains frozen at manifest SHA-256
+  `5a034c35666c0cf78871ba3141eefa62053f90ebae935e70edada60f7659c15d`; no new
+  release candidate was created. `build_release.py --check` compares that
+  frozen package with current sources and therefore reports expected drift
+  after this post-candidate preflight fix; its PASS applies to candidate commit
+  `abfa5f2`. Block 6 runs the corrected repository module directly.

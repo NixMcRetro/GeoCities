@@ -7,8 +7,8 @@ new development stage, release candidate or qualification programme.
 Automatic reboot recovery, interrupted-work orchestration and further
 infrastructure hardening are deferred; Mainframe is untouched.
 
-No command in this document has been executed by the agent. All privileged or
-destructive commands require explicit owner approval. Never publish private
+No privileged or destructive command in this document has been executed by the
+agent; those require explicit owner approval. Never publish private
 inventory contents, the filesystem UUID, credentials or historical data.
 
 **Unprivileged preparation already performed by the agent:** `/srv/geocities/work`
@@ -42,6 +42,9 @@ root-only copies/cutover.
   `research_dangling_symlinks_permitted` (expected `2` here); absolute,
   escaping, cyclic, overlong-chain and special-file-target links remain
   rejected. This is a validator policy correction, not a migration alteration.
+  The pinned `geo49-1.1.0` release package remains frozen for Gate 1 staging;
+  Block 6 runs the corrected repository preflight directly. No new release
+  candidate was built.
 - Gate 1 remains pending final Block 6 independent verification; Gate 2 remains
   HOLD. Originals are retained; Mainframe is untouched.
 
@@ -431,8 +434,13 @@ sudo bash -euo pipefail -s <<'GEO49_GATE1_VERIFY'
 set -euo pipefail
 ss -ltn '( sport = :49374 )' | grep -q '127\.0\.0\.1:49374'
 test -L /home/geocities/GeoCities
-test "$(git -C /srv/geocities/work/GeoCities rev-parse HEAD)" = \
-  "$(git -C /home/geocities/GeoCities.geo49-rollback rev-parse HEAD)"
+test "$(readlink /home/geocities/GeoCities)" = "/srv/geocities/work/GeoCities"
+test -d /home/geocities/GeoCities.geo49-rollback
+test ! -L /home/geocities/GeoCities.geo49-rollback
+test -n "$(git -C /srv/geocities/work/GeoCities rev-parse --verify HEAD)"
+git -C /srv/geocities/work/GeoCities merge-base --is-ancestor \
+  "$(git -C /home/geocities/GeoCities.geo49-rollback rev-parse HEAD)" \
+  "$(git -C /srv/geocities/work/GeoCities rev-parse HEAD)"
 test -z "$(sudo -u geocities git -C /srv/geocities/work/GeoCities status --porcelain)"
 for path in /srv/geocities/work/GeoCities \
   /srv/geocities/work/opencode/xdg-data/opencode \
@@ -460,7 +468,7 @@ preflight_json=$(sudo -u geocities env -C /srv/geocities/work/GeoCities \
   --opencode-bin /home/geocities/.opencode/bin/opencode --json)
 printf '%s\n' "$preflight_json"
 printf '%s' "$preflight_json" | /usr/bin/python3 -I -P -B -c \
-  'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS"; assert d["research_dangling_symlinks_permitted"]==2'
+  'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS" and d["research_mode"]=="direct" and d["research_entries"]==32 and d["research_mounts"]==32 and d["research_dangling_symlinks_permitted"]==2 and d["srv_mount"]=="verified" and d["storage_identity"]=="verified" and d["access_matrix"]=="verified" and d["runtime_metadata"]=="verified"'
 sudo -u geocities env -C /srv/geocities/work/GeoCities \
   HOME=/home/geocities \
   XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config \
