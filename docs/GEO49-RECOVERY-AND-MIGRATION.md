@@ -379,10 +379,11 @@ Demonstrated on N100 (unprivileged, read-only/synthetic only):
 
 - Private inventory: 32 entries parsed/verified against live mountinfo with 0
   failures; observed bindfs command matches `BINDFS_OPTIONS` exactly.
-- Live read-only preflight as unprivileged `geocities` returned
-  `GEO49_PREFLIGHT_PASS` (`research_mounts: 32`, `srv_mount: verified`,
-  `access_matrix: verified`, `runtime_metadata: verified`) without reading
-  secrets/database content or changing state.
+- Live read-only preflight as unprivileged `geocities` returned JSON
+  `"result": "PASS"` (`research_mode: mounts`, `research_entries: 32`,
+  `research_mounts: 32`, `srv_mount: verified`, `access_matrix: verified`,
+  `runtime_metadata: verified`) without reading secrets/database content or
+  changing state.
 - `tests/test_geo49_recovery.py`: 7 tests pass (inventory validation, exact argv,
   idempotent apply/verify/conflict/stop with synthetic mountinfo/runner, failure
   rollback, preflight mounts/direct success/fail-closed cases, installer staging/
@@ -395,6 +396,8 @@ Demonstrated on N100 (unprivileged, read-only/synthetic only):
   `--checksum --fsync --acls --xattrs --hard-links` passed.
 - Rendered unit files: `systemd-analyze verify --man=no` reported no diagnostics
   for the two GEO49 units (exit 0; unrelated host diagnostics ignored).
+- Ubuntu 26.04 full compatibility CI run `53092159038` completed **success** for
+  all six jobs (non-scale fixture tests plus all five scale shards) at `4210cec`.
 - Metadata inventory on live reads: research mounts 350,109 entries / 229,816
   files / 26,992,259,290 bytes; `/home/geocities` areas as table above; `/srv`
   sources/work empty, preservation denied as designed. No files changed.

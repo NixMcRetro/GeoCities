@@ -384,8 +384,9 @@ Local verification results:
   reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/190 targets.
   Ubuntu 26.04 reconstruction-fast (run 53079250619) and catalogue-fast (run
   53079250526) both completed success at `eeae4c0`. The refreshed private package
-  carries bundle through `66d2f0a`, audit aggregates, private redirect evidence and
-  missing-audit output (25,954,104 bytes, 561 checksums verified).
+  carries bundle through `4210cec`, audit aggregates, private redirect evidence,
+  missing-audit output and GEO49 private recovery/migration artifacts
+  (26,004,484 bytes, 565 checksums verified).
 - Commit `66d2f0a` adds manifest-only `missing-audit`, finding 264,729 unique
   missing target strings across 604,346 occurrences: 71,779 repeated targets cover
   411,396 occurrences; 30,290 targets span multiple candidate source sites
@@ -393,9 +394,18 @@ Local verification results:
   platform/shared-prefix populations are quantified without emitting private target
   strings. Local 20 pilot tests pass in 26.555 s; Geo24 run 9.50 s at 1,104,764 KiB
   peak RSS. Ubuntu 26.04 reconstruction-fast (run 53079764162) and catalogue-fast
-  (run 53079764127) both completed success at `66d2f0a`. The refreshed private
-  package carries bundle through `66d2f0a`, audit aggregates, private redirect
-  evidence and missing-audit output (25,954,104 bytes, 561 checksums verified).
+  (run 53079764127) both completed success at `66d2f0a`.
+- GEO49 package committed at `c3ff625`, `3b75a76`, `4210cec`: unprivileged
+  persistent mount/OpenCode systemd recovery, direct-source cutover mode and
+  maintained-rsync migration/backup verification tooling documented in
+  [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md). Local 11
+  synthetic tests pass; live read-only preflight PASS; full Ubuntu 26.04
+  compatibility run `53092159038` completed success all six jobs at `4210cec`.
+  The refreshed private package carries bundle through `4210cec`, audit
+  aggregates, private redirect evidence, missing-audit output and GEO49 private
+  artifacts (26,004,484 bytes, 565 checksums verified). Privileged deployment,
+  live bindfs apply, migration and independent off-N100 backups remain untested/
+  pending owner approval.
 
 ## 6. Upstream projects and existing solutions review
 
