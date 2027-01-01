@@ -176,7 +176,16 @@ def verify_entries(entries, mountinfo_path=DEFAULT_MOUNTINFO):
     return failures
 
 
-def _ensure_target_parent(target_root):
+def _target_gid(group, supplied_gid):
+    if supplied_gid is not None:
+        return supplied_gid
+    try:
+        return grp.getgrnam(group).gr_gid
+    except KeyError as error:
+        raise Geo49Error("Required geocities group missing") from error
+
+
+def _ensure_target_parent(target_root, geocities_gid=None):
     root_path = Path(target_root)
     if root_path.is_symlink():
         raise Geo49Error("Target root must not be a symlink")
@@ -185,15 +194,11 @@ def _ensure_target_parent(target_root):
     if not root_path.is_dir():
         raise Geo49Error("Target root is not a directory")
     if os.geteuid() == 0:
-        try:
-            gid = grp.getgrnam("geocities").gr_gid
-        except KeyError as error:
-            raise Geo49Error("Required geocities group missing") from error
-        os.chown(root_path, 0, gid)
+        os.chown(root_path, 0, _target_gid("geocities", geocities_gid))
         os.chmod(root_path, 0o750)
 
 
-def _prepare_target_dir(entry):
+def _prepare_target_dir(entry, geocities_gid=None):
     target = Path(entry["target"])
     if target.is_symlink():
         raise Geo49Error(f"Mountpoint is a symlink: {entry['name']}")
@@ -203,11 +208,7 @@ def _prepare_target_dir(entry):
         return
     target.mkdir(mode=0o750)
     if os.geteuid() == 0:
-        try:
-            gid = grp.getgrnam("geocities").gr_gid
-        except KeyError as error:
-            raise Geo49Error("Required geocities group missing") from error
-        os.chown(target, 0, gid)
+        os.chown(target, 0, _target_gid("geocities", geocities_gid))
         os.chmod(target, 0o750)
 
 
@@ -262,7 +263,7 @@ def _unmount(entry, umount, runner, mountinfo_path, sleep, attempts):
 def apply_mounts(entries, *, mountinfo_path=DEFAULT_MOUNTINFO,
                  bindfs=DEFAULT_BINDFS, umount=DEFAULT_UMOUNT,
                  dry_run=False, runner=subprocess.run, sleep=time.sleep,
-                 attempts=20):
+                 attempts=20, geocities_gid=None):
     mounts_before = read_mountinfo(mountinfo_path)
     planned = applied = skipped = 0
     newly_mounted = []
@@ -272,7 +273,7 @@ def apply_mounts(entries, *, mountinfo_path=DEFAULT_MOUNTINFO,
             raise Geo49Error("Inventory entries must share one target root")
         target_root = target_roots.pop()
         if not dry_run:
-            _ensure_target_parent(target_root)
+            _ensure_target_parent(target_root, geocities_gid)
         elif Path(target_root).is_symlink():
             raise Geo49Error("Target root must not be a symlink")
         for entry in entries:
@@ -287,7 +288,7 @@ def apply_mounts(entries, *, mountinfo_path=DEFAULT_MOUNTINFO,
             if dry_run:
                 planned += 1
                 continue
-            _prepare_target_dir(entry)
+            _prepare_target_dir(entry, geocities_gid)
             result = _run(bindfs_argv(entry, bindfs), runner)
             if result.returncode != 0:
                 raise Geo49Error(f"bindfs failed for {entry['name']}")

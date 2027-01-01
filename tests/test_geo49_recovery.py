@@ -139,17 +139,17 @@ class Geo49RecoveryTests(unittest.TestCase):
                 return types.SimpleNamespace(returncode=1, stdout="", stderr="bad")
 
             dry = mounts.apply_mounts(entries, mountinfo_path=mountinfo, dry_run=True,
-                                      runner=runner, sleep=lambda _: None, attempts=2)
+                                      geocities_gid=0, runner=runner, sleep=lambda _: None, attempts=2)
             self.assertEqual(dry["planned_or_applied"], 2)
             self.assertEqual(calls, [])
             self.assertFalse((base / "target").exists())
             result = mounts.apply_mounts(entries, mountinfo_path=mountinfo,
-                                         runner=runner, sleep=lambda _: None, attempts=2)
+                                         geocities_gid=0, runner=runner, sleep=lambda _: None, attempts=2)
             self.assertEqual(result["already_mounted"], 0)
             self.assertEqual(result["planned_or_applied"], 2)
             self.assertEqual(mounts.verify_entries(entries, mountinfo), [])
             again = mounts.apply_mounts(entries, mountinfo_path=mountinfo,
-                                        runner=runner, sleep=lambda _: None, attempts=2)
+                                        geocities_gid=0, runner=runner, sleep=lambda _: None, attempts=2)
             self.assertEqual(again["already_mounted"], 2)
             self.assertEqual(len(calls), 2)
             stopped = mounts.stop_mounts(entries, mountinfo_path=mountinfo,
@@ -168,7 +168,7 @@ class Geo49RecoveryTests(unittest.TestCase):
             conflict_info.write_text(mount_line(entries[0]["target"], "/wrong/source"))
             with self.assertRaises(mounts.Geo49Error):
                 mounts.apply_mounts(entries, mountinfo_path=conflict_info,
-                                    runner=runner, sleep=lambda _: None, attempts=1)
+                                    geocities_gid=0, runner=runner, sleep=lambda _: None, attempts=1)
             with self.assertRaises(mounts.Geo49Error):
                 mounts.stop_mounts(entries, mountinfo_path=conflict_info,
                                    runner=runner, sleep=lambda _: None, attempts=1)
@@ -196,8 +196,8 @@ class Geo49RecoveryTests(unittest.TestCase):
                 return types.SimpleNamespace(returncode=1, stdout="", stderr="bad")
 
             with self.assertRaises(mounts.Geo49Error):
-                mounts.apply_mounts(entries, mountinfo_path=mountinfo, runner=runner,
-                                    sleep=lambda _: None, attempts=2)
+                mounts.apply_mounts(entries, mountinfo_path=mountinfo, geocities_gid=0,
+                                    runner=runner, sleep=lambda _: None, attempts=2)
             self.assertEqual(active, {})
             self.assertIn(entries[0]["target"], unmounted)
             self.assertEqual(mountinfo.read_text(), "")
