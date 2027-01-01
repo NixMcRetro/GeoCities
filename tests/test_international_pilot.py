@@ -12,7 +12,7 @@ import unittest
 
 from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
                                                   ArchiveDirectory, BrowseHandler, kind, verify_browse,
-                                                  verify_workspace)
+                                                  verify_workspace, reference_audit)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -969,6 +969,76 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertNotIn("http-equiv", rendered)
             self.assertNotIn("Neighborhood/1234", rendered)
             self.assertIn("Alias link", rendered)
+            self.assertEqual(verify_workspace(output)["result"], "PASS")
+
+    def test_reference_audit_emits_only_aggregate_census(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "audit.tar.gz"
+            page = (
+                b'<base href="/base/">'
+                b'<a href="rel.html">r</a><a href="/root.html">r</a>'
+                b'<a href="//www.example.com/proto.html">p</a>'
+                b'<a href="http://www.example.com/absent.html">h</a>'
+                b'<a href="https://www.example.com/https.html">s</a>'
+                b'<img src="//other.example/missing.gif">'
+                b'<a href="mailto:x@example.com">m</a><a href="#frag">f</a>'
+                b'<a href="missing.html">m</a><img src="/images/census.gif">'
+                b'<img src="img\\file.gif">'
+                b'<div style="background:url(css.gif)"></div>'
+                b'<script src="app.js"></script><iframe src="frame.html"></iframe>'
+                b'<meta http-equiv="refresh" content="0; url=/base/moved.html">'
+            )
+            entries = [
+                ("www.example.com/site/page.html", page),
+                ("www.example.com/base/rel.html", b"<p>rel</p>"),
+                ("www.example.com/root.html", b"<p>root</p>"),
+                ("www.example.com/proto.html", b"<p>proto</p>"),
+                ("www.example.com/https.html", b"<p>https</p>"),
+                ("www.example.com/base/css.gif", b"GIF89a-css"),
+                ("www.example.com/base/app.js", b"var x = 1;"),
+                ("www.example.com/base/frame.html", b"<p>frame</p>"),
+                ("www.example.com/Neighborhood/1234/index.html", b"<p>same</p>"),
+                ("www.example.com/alice/index.html", b"<p>same</p>"),
+                ("www.example.com/assets/shared.gif", b"GIF89a-shared"),
+                ("pic.example.com/assets/shared.gif", b"GIF89a-shared"),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data in entries:
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            build(source, output, pin)
+            report = reference_audit(output)
+            self.assertEqual(report["result"], "PASS")
+            self.assertEqual(report["scope"], "aggregate-reference-and-identity-census")
+            self.assertGreaterEqual(report["reference_forms"]["relative"], 1)
+            self.assertGreaterEqual(report["reference_forms"]["root_relative"], 1)
+            self.assertGreaterEqual(report["reference_forms"]["protocol_relative"], 2)
+            self.assertGreaterEqual(report["reference_forms"]["absolute_http"], 1)
+            self.assertEqual(report["reference_forms"]["absolute_https"], 1)
+            self.assertEqual(report["reference_forms"]["backslash_path"], 1)
+            self.assertEqual(report["reference_forms"]["fragment"], 1)
+            self.assertGreaterEqual(report["reference_forms"]["other_scheme"], 1)
+            self.assertEqual(report["structure"]["base_elements"], 1)
+            self.assertEqual(report["structure"]["meta_refresh_targets"], 1)
+            self.assertEqual(report["structure"]["style_attributes"], 1)
+            self.assertEqual(report["structure"]["script_elements"], 1)
+            self.assertGreaterEqual(report["missing"]["reasons"]["not-captured"], 1)
+            self.assertGreaterEqual(report["missing"]["reasons"]["unsupported-url"], 1)
+            self.assertGreaterEqual(report["missing"]["schemes"]["http"], 1)
+            self.assertGreaterEqual(report["missing"]["shared_path_prefixes"]["images"], 1)
+            self.assertEqual(report["content"]["identical_page_digests_across_sites"], 1)
+            self.assertEqual(
+                report["content"]["same_digest_basename_across_neighbourhood_and_username"], 1)
+            self.assertGreaterEqual(report["content"]["multi_host_payload_digests"], 1)
+            self.assertEqual(report["redirects"]["meta_refresh_targets"], 1)
+            self.assertEqual(report["redirects"]["pages_with_meta_refresh"], 1)
+            text = json.dumps(report)
+            self.assertNotIn("www.example.com", text)
+            self.assertNotIn("missing.gif", text)
             self.assertEqual(verify_workspace(output)["result"], "PASS")
 
     def test_dependency_observation_covers_resolved_and_unresolved(self):

@@ -811,6 +811,377 @@ def verify_workspace(root):
                 summary_sha256=digest_file(summary_path))
 
 
+def reference_audit(root):
+    """Read-only aggregate census of reference syntax and identity evidence.
+
+    Emits counts only; never writes files, fetches the network or exposes
+    historical URLs, hostnames, paths or site identities. Representative of the
+    observed HTML/CSS parser subset, not browser-equivalent parsing or historical
+    identity proof.
+    """
+    root = Path(root).resolve()
+    manifest_path = root / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("Incomplete reconstruction metadata")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    records, missing = manifest.get("records"), manifest.get("missing")
+    if not isinstance(records, list) or not isinstance(missing, list):
+        raise ValueError("Invalid reconstruction metadata")
+
+    def host_category(host):
+        if host == "www.geocities.com": return "www_geocities"
+        if host == "geocities.com": return "bare_geocities"
+        if host == "pic.geocities.com": return "pic_geocities"
+        if host in ("pics.geocities.com", "pictures.geocities.com"): return "pics_geocities"
+        if host in ("share.geocities.com", "us.share.geocities.com") or (
+                host and host.endswith(".share.geocities.com")): return "share_geocities"
+        if host and re.fullmatch(r"ww[0-9]+\.geocities\.com", host): return "numbered_geocities"
+        if host and re.fullmatch(r"[a-z]{2,}\.geocities\.com", host): return "regional_geocities"
+        if host in ("visit.geocities.yahoo.com", "visit.geocities.com"): return "visit_geocities"
+        if host == "geocities.yahoo.com": return "geocities_yahoo"
+        if host and host.endswith(".yimg.com"): return "yimg"
+        if host and host.endswith(".geocities.com"): return "other_sub_geocities"
+        if host: return "other_external"
+        return "invalid"
+
+    def path_shape(path):
+        parts = path.lstrip(b"/").split(b"/")
+        if len(parts) >= 3 and re.fullmatch(rb"[0-9]{4}", parts[1]):
+            return "neighbourhood_two_part"
+        if len(parts) >= 4 and re.fullmatch(rb"[0-9]{4}", parts[2]):
+            return "neighbourhood_three_part"
+        if len(parts) == 1: return "host_root"
+        return "username_or_directory"
+
+    def site_identity(host, path):
+        parts = path.lstrip(b"/").split(b"/")
+        if len(parts) >= 3 and re.fullmatch(rb"[0-9]{4}", parts[1]):
+            return (host, "neighbourhood", b"/".join(parts[:2]))
+        if len(parts) >= 4 and re.fullmatch(rb"[0-9]{4}", parts[2]):
+            return (host, "neighbourhood", b"/".join(parts[:3]))
+        if parts and parts[0]: return (host, "directory", parts[0])
+        return (host, "root", b"")
+
+    index, folded, basename_host = set(), defaultdict(set), defaultdict(set)
+    record_by_id = {}
+    url_payloads, url_rows = defaultdict(set), defaultdict(list)
+    payload_groups = defaultdict(lambda: {"urls": set(), "hosts": set(), "sites": set(),
+                                          "occurrences": 0})
+    page_digest_sites, page_basename_groups = defaultdict(set), defaultdict(set)
+    page_shapes, candidate_sites = Counter(), set()
+    for row in records:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid reconstruction record")
+        if "id" in row: record_by_id[row["id"]] = row
+        if "host" not in row or "path_hex" not in row:
+            continue
+        try:
+            path = bytes.fromhex(row["path_hex"])
+        except (TypeError, ValueError) as error:
+            raise ValueError("Invalid record path") from error
+        host, digest = row["host"], row.get("sha256")
+        key = (host, path)
+        index.add(key)
+        if b"?" not in path:
+            folded[host, path.lower()].add(path)
+        base = path.rsplit(b"/", 1)[-1].lower()
+        if base: basename_host[host, base].add(path)
+        site = site_identity(host, path)
+        if "presentation" in row:
+            is_page = row["presentation"].endswith("/page.html")
+            if is_page:
+                shape = path_shape(path)
+                page_shapes[shape] += 1
+                candidate_sites.add(site)
+                if digest:
+                    page_digest_sites[digest].add(site)
+                    page_basename_groups[digest, base].add((site, path))
+        if digest:
+            url_payloads[key].add(digest)
+            url_rows[key].append(row)
+            group = payload_groups[digest]
+            group["urls"].add(key); group["hosts"].add(host); group["sites"].add(site)
+            group["occurrences"] += 1
+
+    missing_reasons, missing_schemes = Counter(), Counter()
+    host_relations, target_host_categories, shared_prefixes = Counter(), Counter(), Counter()
+    potential_leads, numbered_patterns = Counter(), Counter()
+    numbered_geocities = 0
+    target_shapes = Counter()
+    source_shapes = Counter()
+    same_host_username_to_neighbourhood = 0
+    same_host_neighbourhood_to_username = 0
+    for item in missing:
+        if not isinstance(item, dict) or "target" not in item:
+            raise ValueError("Invalid missing-reference record")
+        missing_reasons[item.get("reason", "unknown")] += 1
+        try:
+            parsed = urlsplit(item["target"])
+            target_host = (parsed.hostname or "").lower()
+        except (ValueError, UnicodeError):
+            missing_schemes["malformed"] += 1
+            host_relations["invalid"] += 1
+            continue
+        scheme = (parsed.scheme or "none").lower()
+        missing_schemes[scheme if scheme in ("http", "https") else "other"] += 1
+        target_host_categories[host_category(target_host)] += 1
+        if target_host.startswith("ww") and re.match(r"ww[0-9]+\.", target_host):
+            numbered_patterns[re.sub(r"[0-9]+", "#", target_host)] += 1
+        if re.fullmatch(r"ww[0-9]+\.geocities\.com", target_host):
+            numbered_geocities += 1
+        source = record_by_id.get(item.get("source_id"))
+        source_host = source.get("host") if source else None
+        if target_host == source_host:
+            host_relations["same_host"] += 1
+        elif source_host and (target_host == "www." + source_host or
+                              source_host == "www." + target_host):
+            host_relations["bare_www_swap"] += 1
+        elif (target_host.endswith(".geocities.com") and source_host and
+              source_host.endswith(".geocities.com")):
+            host_relations["geocities_family_other"] += 1
+        elif bool(target_host.endswith(".geocities.com")) != bool(
+                source_host and source_host.endswith(".geocities.com")):
+            host_relations["geocities_vs_external"] += 1
+        elif target_host:
+            host_relations["external_other"] += 1
+        else:
+            host_relations["invalid"] += 1
+        try:
+            path = unquote_to_bytes(parsed.path or "/")
+        except Exception:
+            path = b"/"
+        for prefix, label in ((b"/pictures", "pictures"), (b"/clipart", "clipart"),
+                              (b"/images", "images")):
+            if path.startswith(prefix): shared_prefixes[label] += 1
+        if target_host.endswith("geocities.com") or target_host.endswith(".geocities.com"):
+            alt = target_host[4:] if target_host.startswith("www.") else "www." + target_host
+            if (alt, path) in index or (alt, path.lower()) in folded:
+                potential_leads["target_host_swap_path_exists"] += 1
+            if (target_host, path.lower()) in folded and (target_host, path) not in index:
+                potential_leads["folded_path_exists_only"] += 1
+            if source_host and target_host != source_host and (source_host, path) in index:
+                potential_leads["source_host_target_path_exists"] += 1
+        if source_host and target_host == source_host and source:
+            source_shape = path_shape(bytes.fromhex(source["path_hex"]))
+            target_shape = path_shape(path)
+            source_shapes[source_shape] += 1
+            target_shapes[target_shape] += 1
+            if source_shape == "username_or_directory" and target_shape.startswith("neighbourhood"):
+                same_host_username_to_neighbourhood += 1
+            if source_shape.startswith("neighbourhood") and target_shape == "username_or_directory":
+                same_host_neighbourhood_to_username += 1
+        base = path.rsplit(b"/", 1)[-1].lower()
+        if base and target_host:
+            candidates = basename_host.get((target_host, base))
+            if candidates and any(p != path for p in candidates):
+                potential_leads["same_host_basename_other_path"] += 1
+    forms, raw_features, structure = Counter(), Counter(), Counter()
+    parsed_cache = {}
+    pages_scanned = styles_scanned = skipped = unique_scanned = 0
+    meta_pages = 0
+    class ReferenceParser(HTMLParser):
+        ATTRS = ("href", "src", "background", "poster", "data", "longdesc", "action",
+                 "formaction", "codebase", "archive", "cite", "profile", "usemap",
+                 "manifest")
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.refs, self.base, self.styles, self.scripts, self.meta = [], None, 0, 0, 0
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "base" and values.get("href") and self.base is None:
+                self.base = values["href"]
+            if tag == "script":
+                self.scripts += 1
+            if tag == "meta" and (values.get("http-equiv") or "").lower() == "refresh" and values.get("content"):
+                self.meta += 1
+                match = re.search(r"url\s*=\s*['\"]?([^'\";\s]+)", values["content"], re.I)
+                if match:
+                    self.refs.append(("meta-refresh", match.group(1)))
+            for key, value in attrs:
+                if key in self.ATTRS and value is not None:
+                    self.refs.append((key, value))
+                if key == "style" and value:
+                    self.styles += 1
+                    for groups in re.findall(
+                            r"url\(\s*(?:[\"']([^\"']*)[\"']|([^)\s]*))\s*\)|"
+                            r"@import\s+[\"']([^\"']+)[\"']", value, re.I):
+                        ref = next((part for part in groups if part), "")
+                        if ref: self.refs.append(("style", ref))
+
+    def classify_reference(value):
+        text = value.strip()
+        if not text: return "empty"
+        if text.startswith("#"): return "fragment"
+        if text.startswith("//"): return "protocol_relative"
+        scheme = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", text)
+        if scheme:
+            name = scheme.group(1).lower()
+            if name == "http": return "absolute_http"
+            if name == "https": return "absolute_https"
+            return "other_scheme"
+        if "\\" in text: return "backslash_path"
+        if text.startswith("/"): return "root_relative"
+        if text.startswith(("./", "../")) or text in (".", ".."):
+            return "dot_relative"
+        if text.startswith("?"): return "query_only"
+        return "relative"
+
+    for row in records:
+        name = row.get("presentation", "")
+        kind_name = ("css" if name.endswith("/style.css") else
+                     "html" if name.endswith("/page.html") else None)
+        if kind_name is None:
+            continue
+        if row.get("presentation_skipped"):
+            skipped += 1
+            continue
+        payload = row.get("payload")
+        if not isinstance(payload, str):
+            raise ValueError("Missing presentation payload")
+        parts = Path(payload).parts
+        digest = row.get("sha256")
+        if (len(parts) != 4 or parts[:2] != ("payloads", "sha256") or
+                not isinstance(digest, str) or len(digest) != 64 or
+                parts[2] != digest[:2] or parts[3] != digest):
+            raise ValueError("Invalid presentation payload path")
+        cache_key = (payload, kind_name)
+        if cache_key not in parsed_cache:
+            path = root / payload
+            if any(p.is_symlink() for p in (path, *path.parents)):
+                raise ValueError("Invalid payload path")
+            data = path.read_bytes()
+            if len(data) > MAX_TEXT:
+                raise ValueError("Reference audit text size limit")
+            stats = Counter()
+            refs = []
+            if kind_name == "html":
+                parser = ReferenceParser()
+                try:
+                    parser.feed(data.decode("utf-8", "replace")); parser.close()
+                except Exception:
+                    pass
+                refs.extend(parser.refs)
+                stats["base_elements"] += bool(parser.base)
+                stats["style_attributes"] += parser.styles
+                stats["script_elements"] += parser.scripts
+                stats["meta_refresh_targets"] += parser.meta
+                if parser.base:
+                    try:
+                        base_host = (urlsplit(urljoin(row["url"], parser.base)).hostname or "").lower()
+                        stats["base_same_host" if base_host == row["host"] else "base_other_host"] += 1
+                    except (ValueError, UnicodeError):
+                        stats["base_invalid"] += 1
+                for block in re.finditer(rb"<style\b[^>]*>(.*?)</style\s*>", data, re.I | re.S):
+                    stats["style_blocks"] += 1
+                    for groups in re.findall(
+                            r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)|"
+                            r"(@import\s+)(?:\"([^\"]*)\"|'([^']*)')",
+                            block.group(1).decode("utf-8", "replace"), re.I):
+                        ref = next((part for part in groups if part), "")
+                        if ref: refs.append(("styleblock", ref))
+            else:
+                for groups in re.findall(
+                        r"url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s]*))\s*\)|"
+                        r"(@import\s+)(?:\"([^\"]*)\"|'([^']*)')",
+                        data.decode("utf-8", "replace"), re.I):
+                    ref = next((part for part in groups if part), "")
+                    if ref: refs.append(("css", ref))
+            for role, value in refs:
+                form = classify_reference(value)
+                stats["form:" + form] += 1
+                if "%" in value: stats["feature:percent"] += 1
+                if re.search(r"%[0-9A-Fa-f]{2}", value): stats["feature:percent_hex"] += 1
+                if re.search(r"%2[fF]|%5[cC]", value): stats["feature:encoded_separator"] += 1
+                if any(ord(ch) > 127 for ch in value): stats["feature:non_ascii"] += 1
+                if " " in value: stats["feature:space"] += 1
+                if "\\" in value: stats["feature:backslash"] += 1
+            parsed_cache[cache_key] = stats
+            unique_scanned += 1
+        stats = parsed_cache[cache_key]
+        if kind_name == "html":
+            pages_scanned += 1
+            if stats.get("meta_refresh_targets", 0): meta_pages += 1
+        else:
+            styles_scanned += 1
+        for key, value in stats.items():
+            if key.startswith("form:"): forms[key[5:]] += value
+            elif key.startswith("feature:"): raw_features[key[8:]] += value
+            else: structure[key] += value
+
+    conflicts = [rows for rows in url_rows.values()
+                 if len({row.get("sha256") for row in rows if row.get("sha256")}) > 1]
+    conflict_stats = Counter()
+    for rows in conflicts:
+        conflict_stats["exact_url_conflict_keys"] += 1
+        if len({row.get("archive_sha256") for row in rows}) > 1:
+            conflict_stats["cross_archive_conflict_keys"] += 1
+        else:
+            conflict_stats["same_archive_conflict_keys"] += 1
+        stamps = {row.get("mtime") for row in rows}
+        if len(stamps) == 1:
+            conflict_stats["same_mtime_conflict_keys"] += 1
+        else:
+            conflict_stats["different_mtime_conflict_keys"] += 1
+    groups = list(payload_groups.values())
+    multi_url = [g for g in groups if len(g["urls"]) > 1]
+    multi_host = [g for g in groups if len(g["hosts"]) > 1]
+    multi_site = [g for g in groups if len(g["sites"]) > 1]
+    duplicate_pages = [sites_ for sites_ in page_digest_sites.values() if len(sites_) > 1]
+    same_digest_basename_neigh_user = sum(
+        1 for values in page_basename_groups.values()
+        if len(values) > 1 and
+        {"neighbourhood", "directory"} <= {site[1] for site, _ in values})
+    return {
+        "scope": "aggregate-reference-and-identity-census",
+        "result": "PASS",
+        "note": ("Parser-dependent aggregate observations; counts are not browser-"
+                 "equivalent parsing, historical identity proof or complete coverage."),
+        "records": len(records),
+        "pages_scanned": pages_scanned,
+        "styles_scanned": styles_scanned,
+        "skipped_text_sources": skipped,
+        "unique_payload_kinds_scanned": unique_scanned,
+        "reference_forms": dict(forms),
+        "raw_reference_features": dict(raw_features),
+        "structure": dict(structure),
+        "missing": {
+            "reasons": dict(missing_reasons),
+            "schemes": dict(missing_schemes),
+            "host_relations": dict(host_relations),
+            "target_host_categories": dict(target_host_categories),
+            "shared_path_prefixes": dict(shared_prefixes),
+            "potential_resolution_leads": dict(potential_leads),
+            "missing_source_path_shapes": dict(source_shapes),
+            "missing_target_path_shapes": dict(target_shapes),
+            "numbered_external_host_pattern_count": len(numbered_patterns),
+            "numbered_external_host_references": sum(numbered_patterns.values()),
+            "numbered_geocities_host_references": numbered_geocities,
+            "same_host_username_to_neighbourhood_candidates": same_host_username_to_neighbourhood,
+            "same_host_neighbourhood_to_username_candidates": same_host_neighbourhood_to_username,
+        },
+        "content": {
+            "payload_digests": len(groups),
+            "multi_url_payload_digests": len(multi_url),
+            "multi_url_occurrences": sum(g["occurrences"] for g in multi_url),
+            "multi_host_payload_digests": len(multi_host),
+            "multi_host_occurrences": sum(g["occurrences"] for g in multi_host),
+            "multi_site_payload_digests": len(multi_site),
+            "multi_site_occurrences": sum(g["occurrences"] for g in multi_site),
+            "max_sites_per_payload": max((len(g["sites"]) for g in multi_site), default=0),
+            "candidate_site_groups": len(candidate_sites),
+            "page_path_shapes": dict(page_shapes),
+            "identical_page_digests_across_sites": len(duplicate_pages),
+            "identical_page_occurrences_across_sites": sum(len(s) for s in duplicate_pages),
+            "same_digest_basename_across_neighbourhood_and_username": same_digest_basename_neigh_user,
+            **dict(conflict_stats),
+        },
+        "redirects": {
+            "pages_with_meta_refresh": meta_pages,
+            "meta_refresh_targets": structure.get("meta_refresh_targets", 0),
+        },
+    }
+
+
 class Handler(SimpleHTTPRequestHandler):
     def guess_type(self, path):
         ext = Path(path).suffix.lower()
@@ -1988,6 +2359,8 @@ def main():
     p.add_argument("output", type=Path); p.add_argument("--sha256", required=True)
     p = sub.add_parser("audit", help="aggregate case and TAR mtime evidence from existing manifest")
     p.add_argument("output", type=Path)
+    p = sub.add_parser("reference-audit", help="read-only aggregate reference and identity census")
+    p.add_argument("output", type=Path)
     p = sub.add_parser("verify-workspace", help="read-only manifest, payload and presentation integrity check")
     p.add_argument("output", type=Path)
     p = sub.add_parser("verify-browse", help="automated read-only HTTP report acceptance")
@@ -2009,6 +2382,8 @@ def main():
         report = directory.evidence_audit()
         report["late_mtime_evidence"] = directory.late_mtime_audit()
         print(json.dumps(report, indent=2))
+    elif args.command == "reference-audit":
+        print(json.dumps(reference_audit(args.output.resolve()), indent=2))
     elif args.command == "verify-workspace":
         print(json.dumps(verify_workspace(args.output.resolve()), indent=2))
     elif args.command == "verify-browse":
