@@ -1,3 +1,13 @@
+## GEO52 — Owner-accepted persistent GeoCities OpenCode service; R10/R3 Phase 0 in progress (2 January 2027)
+
+**Owner terminal receipt:** GEO51 persistent systemd service repair/activation completed with `GEO51_REPAIRED_AND_ACTIVATED` and exit 0. Corrected startup-metadata guard and GEO49 preflight at `4b742b52e0ae93a35a8e6c5ae3cee3e343140c4e`, CI [53148897735](https://github.com/NixMcRetro/GeoCities/actions/runs/53148897735) reported six successful jobs; final fallback/runbook is `d2dd69c3cb3d4d06bb2b435cf666bd822d8cdb58`. Owner activation verified installed input hashes, mount and research preflight, exact one localhost listener, process supervision/identity and enabled systemd unit. The earlier failed pre-start validation incorrectly required ephemeral OpenCode state metadata; this was fixed. **Post-activation Desktop round-trip, crash restart, delayed-unlock, cold-boot and in-flight workload recovery are not yet accepted**; defer them to an approved maintenance window. No change to Mainframe or Tailscale routing.
+
+**Ordinary reconstruction work resumed:** R10/R3 missing-reference/shared-resource recovery, [study plan](R10-R3-RECOVERY-STUDY-PLAN.md). Hardened Phase 1 synthetic-only trial at `557db57cda26612fe2b548d8711e1c5ecb12a59a` reported 126 labelled cases, 21 scenario families, 102 negative controls and no false confirmations within that synthetic benchmark. **Phase 0 preparation and deterministic bounded real-data sampling (up to 200 targets) is currently running in the existing DeepSeek/OpenCode session; no result or acceptance is claimed here.** Do not duplicate work, infer population-wide recovery, auto-substitute assets, modify originals or start Phase 2 before independent review. Recheck HEAD and worktree before writing because agent work may be in progress.
+
+**Gate 1 migration: accepted. Gate 2 removal/cleanup: HOLD** pending independently verified encrypted off-host backups and separate owner approval. Preserve all historical evidence, original/rollback materials and restricted privacy boundaries. Private detailed handover is maintained separately in the owner's Google Drive; never commit private inventories, archives, keys, service credentials or restricted evidence.
+
+---
+
 ## GEO51 — Gate 1 owner acceptance: PASS (1 January 2027)
 
 **Current action: resume the actual GeoCities reconstruction project. Gate 1 is independently accepted by the owner; Gate 2 remains HOLD.** The frozen `geo49-1.1.0` release package and all original/rollback materials remain unchanged.
