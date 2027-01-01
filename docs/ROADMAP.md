@@ -40,8 +40,12 @@ aggregate baseline refreshed, and a deterministic 200-target/eight-stratum
 sample frozen in a private registration/sample manifest outside Git; see the
 [aggregate Phase 0 results](R10-R3-PHASE0-RESULTS.md); the independent
 reproducibility verification passed with zero discrepancies
-([verification receipt](R10-R3-PHASE0-VERIFICATION.md)). **Phase 2 candidate
-evaluation has not started** and requires separate approval. It defines
+([verification receipt](R10-R3-PHASE0-VERIFICATION.md)). The concrete first
+[Phase 2 execution proposal](R10-R3-PHASE2-PROPOSAL.md) is prepared (blinded
+label freeze, separate target/occurrence/leave-largest-out metrics, page-impact
+denominators, resource/stop conditions), but **Phase 2 candidate generation,
+adjudication and scoring have not started** and require separate explicit owner
+approval. It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and
 page-impact metrics, negative controls, experiment boundaries and budgets. On
 approval, inspect high-repeat/high-spread unresolved targets in private detail,
