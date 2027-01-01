@@ -73,18 +73,22 @@ references, not authority over any individual site identity.
 
 ## 3. Empirically observed test-bed evidence (Geo24-JCN)
 
-Read-only analysis of the retained three-archive `Geo24-JCN` reconstruction
-(82,071 records, 77,519 indexed occurrences, 31,019 HTML/CSS occurrences scanned;
-private URLs and identities are not reproduced here):
+Read-only aggregate census via
+`python3 -m geocities_rebuild.international_pilot reference-audit <workspace>` on
+the retained three-archive `Geo24-JCN` reconstruction (108.42 s, 926 MiB peak RSS;
+82,071 records, 30,959 HTML plus 60 CSS occurrences scanned, 30,854 unique
+payload/kind parses; private URLs and identities are not output):
 
-- **Reference syntax observed** (HTML/CSS parsed occurrences): approximately
-  384,500 plain relative, 499,700 absolute HTTP, 52,700 other-scheme, 61,800
-  root-relative, 31,700 dot-relative, 25,100 fragments, 526 absolute HTTPS, 53
-  protocol-relative, 788 empty and 1,466 query-only references. About 10,000
-  contain spaces, 6,958 contain percent escapes, hundreds contain non-ASCII or
-  backslashes, and 617 page occurrences use a `<base>` element (574 same-host, 43
-  other-host). These counts are parser-dependent observations, not complete browser
-  equivalence claims.
+- **Reference syntax observed** (HTML/CSS parsed occurrences): 382,928 plain
+  relative, 499,847 absolute HTTP, 52,687 other-scheme, 61,826 root-relative,
+  31,700 dot-relative, 25,076 fragments, 526 absolute HTTPS, 53 protocol-relative,
+  788 empty, 1,466 query-only and 130 backslash-path classifications. Raw features:
+  6,968 contain percent escapes (6,958 percent-hex, 627 encoded separators), 9,996
+  contain spaces, 354 contain non-ASCII and 416 contain backslashes. Structure:
+  617 pages use `<base>` (574 same-host, 43 other-host), 3,426 style blocks and
+  190,816 style attributes, 102,489 script elements and 192 meta-refresh targets
+  across 191 pages. These counts are parser-dependent observations, not complete
+  browser-equivalence claims.
 - **Missing reference reasons**: 604,346 total — 550,757 not-captured, 53,090
   unsupported URL schemes (including mailto, ftp, javascript and other schemes),
   483 conflicting candidates and 16 malformed. HTTP is the dominant scheme (about
@@ -111,12 +115,12 @@ private URLs and identities are not reproduced here):
   the indexed records or missing references in this subset. Do not create a
   GeoCities `ww#` alias without independent historical evidence.
 - **Shared bytes across URLs/hosts**: 3,099 payload digests occur at more than one
-  distinct URL (7,873 occurrences; 59.3 MB unique content sum), and 23 payload
-  digests occur across more than one host (110 occurrences; 73 KB). Using the
-  browser's path-shape candidate-site grouping (2,347 candidate sites), 2,792
-  payload digests recur across more than one candidate site prefix (6,783
-  occurrences; 55.3 MB; maximum 40 candidate sites). Content-addressed storage
-  already shares these bytes without merging URL identities.
+  distinct URL (7,873 occurrences), and 23 payload digests occur across more than
+  one host (110 occurrences). Using the browser's path-shape candidate-site
+  grouping (2,350 candidate site groups), 2,793 payload digests recur across more
+  than one candidate site prefix (6,786 occurrences; maximum 40 candidate sites).
+  Content-addressed storage already shares these bytes without merging URL
+  identities.
 - **Temporal/overlapping-archive conflict**: 978 exact URL keys contain more than
   one distinct payload (1,956 occurrences); all 978 span multiple source archives
   in this three-archive corpus, with 723 differing TAR mtimes and 255 matching
@@ -130,11 +134,10 @@ private URLs and identities are not reproduced here):
   username/directory-to-neighbourhood candidates and 29,581
   neighbourhood-to-username candidates. These are overlap candidates, not proof
   that the URLs represent one site or capture period.
-- **Redirect-like evidence**: 189 page occurrences contain 190 HTML meta-refresh
-  targets (170 absolute/protocol-relative, 19 relative, 1 root-relative). HTTP
-  status/Location redirect headers are not present in the raw TAR manifest, and
-  current derived presentation strips meta refresh without following it while raw
-  payloads retain it.
+- **Redirect-like evidence**: 191 page occurrences contain 192 HTML meta-refresh
+  targets. HTTP status/Location redirect headers are not present in the raw TAR
+  manifest, and current derived presentation strips meta refresh without following
+  it while raw payloads retain it.
 
 ## 4. Current implementation status and gaps
 

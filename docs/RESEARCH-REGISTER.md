@@ -119,7 +119,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   (31,019 text sources), 604,346 missing references, 9,362 source-affine
   references, 978 conflicting URL keys, 27 hosts across all records (26 hosts in
   the selected text-source frame), and 592 sites in the summary's crude path
-  grouping versus 2,347 candidate site groups using the browser's neighbourhood/
+  grouping versus 2,350 candidate site groups using the browser's neighbourhood/
   username/directory heuristic.
 - **Preservation milestone:** owner verified off-N100 copy of the initial private
   preservation package on MacBook Air: `GeoCities-preservation-2027-01-01.tar.xz`,
@@ -198,7 +198,7 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 | Geo22-Pilot and Geo26C reproducibility rebuilds | Byte-identical results/hashes |
 | `verify-workspace` on Geo22-Objects / Geo24-JCN | PASS; 20.64 s / 146.98 s; exact record/payload/site counts |
 | `verify-browse` on Geo22-Objects | PASS in 1.83 s |
-| Geo24 manifest URL/reference/identity/shared-content census | Aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
+| Geo24 manifest URL/reference/identity/shared-content census | Reproducible via `reference-audit`; Geo24 run 108.42 s, 926 MiB peak RSS; aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
 
 ## 8. Decisions and rationale

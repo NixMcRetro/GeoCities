@@ -51,7 +51,7 @@ payload bytes, 52,913 missing references, 9,362 source-affine references. Verifi
 from retained evidence, the three-archive `Geo24-JCN` reconstruction contains
 82,071 entries, 77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages
 plus 60 CSS (31,019 text sources), 592 sites under the summary's crude path
-grouping (2,347 candidate site groups under the browser's path-shape heuristic),
+grouping (2,350 candidate site groups under the browser's path-shape heuristic),
 and 27 hosts overall (26 hosts in the selected text-source frame), with 604,346
 missing references and 978 conflicting URL keys. This is a substantive browsable
 private test-bed collection for an interim milestone, not merely a synthetic demo
@@ -141,7 +141,7 @@ not run through one monolithic workspace in any case.
   expansion in item count and likely adds many more pages, sites, original
   neighbourhoods and international hosts.
 - The current three-archive reconstruction already provides 82,071 entries, 30,959
-  HTML pages plus 60 CSS (31,019 text sources), 2,347 browser candidate site groups
+  HTML pages plus 60 CSS (31,019 text sources), 2,350 browser candidate site groups
   (592 under the summary's crude grouping) and 27 hosts overall. The four
   already-local supplement archives total 17.5 GB compressed and have not yet been
   ingested by the bounded pilot because of format and size limits; they are the
@@ -217,7 +217,9 @@ Key implications for the objective and roadmap:
   regression baseline, not a complete historical resolver. It does not yet
   implement evidence-based shared-resource catalogues, temporal alias mappings,
   username/neighbourhood identity recovery, redirect extraction or a complete
-  per-edge decision ledger.
+  per-edge decision ledger. The new read-only `reference-audit` command reproduces
+  the aggregate census on any current-layout workspace (Geo24: 108.42 s, 926 MiB),
+  emitting only aggregate counts and no private URLs or identities.
 - The retained three-archive corpus contains all required forms and conflicts in
   measurable quantities: mixed reference syntax (relative, root, absolute,
   protocol-relative, HTTPS, base/CSS/frame/script, percent/space/backslash),

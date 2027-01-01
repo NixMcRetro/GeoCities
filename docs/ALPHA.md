@@ -197,6 +197,10 @@ research topics with explicit provenance/confidence requirements; see
 The pilot does not automatically collapse hosts, paths, protocols, cases or
 versions.
 
+### Aggregate reference and identity census
+
+Run `python3 -m geocities_rebuild.international_pilot reference-audit /path/to/completed-workspace` for a read-only aggregate census of reference syntax, base/CSS/script/frame/meta-refresh structure, missing-reference reasons/schemes/host categories, shared path prefixes, resolution leads, payload sharing across URLs/hosts/sites, page path shapes, conflict counts and meta-refresh evidence. It reads payloads within the pilot text limit and outputs only aggregate counts and no private URLs, hostnames or identities. Parser-dependent observations are not browser-equivalent parsing or historical identity proof. The retained Geo24-JCN workspace completed this census in 108.42 s at 926 MiB peak RSS.
+
 ### Workspace integrity verification
 
 Run `python3 -m geocities_rebuild.international_pilot verify-workspace /path/to/completed-workspace` before or after copying a completed current-layout reconstruction, or after a rebuild. This is a read-only check that does not extract archives, serve content, or write files. It verifies the manifest/summary aggregate relationship, archive identities and entry counts, unique source-member identities, each content-addressed payload object's size and SHA-256 digest, exact payload and presentation file membership (rejecting unexpected files and symlinks), and missing/source-affine reference identities. It reports aggregate counts plus manifest/summary digests, which can be recorded as transfer pins. It validates current `sha256-v1` workspaces only; historical single-archive manifests from early Geo22 experiments lack later fields and are not repaired or migrated. Integrity verification cannot establish historical authenticity, prove capture dates, or replace independent source-axis checks.

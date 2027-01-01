@@ -42,15 +42,16 @@ The controlling internal/homestead/regional identity and historical URL/shared-r
 requirements are persisted in [AGENTS.md](../AGENTS.md) and
 [Historical addressing, URL resolution and shared resources](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
 
-Read-only analysis of the retained three-archive `Geo24-JCN` reconstruction found
-all major address quirks in measurable quantities: ~1.05 million parsed references
-across relative, root-relative, absolute, protocol-relative, HTTPS, query,
-fragment, base, CSS, script and frame forms; 3,099 payload digests at multiple URLs
-and 2,792 payload digests across candidate site prefixes; 978 exact-URL conflict
-groups all spanning source archives; 604,346 missing references including 483
-conflicts and substantial `/pictures/`, `/clipart/`, `/images/` and
-Yahoo!/GeoCities platform-host gaps; 13,011 same-host username/neighbourhood-shape
-missing candidates in one direction and 29,581 in the other; 189 pages with 190
+The new reproducible `reference-audit` command on the retained three-archive
+`Geo24-JCN` reconstruction (108.42 s, 926 MiB peak RSS) found all major address
+quirks in measurable quantities: 1,057,027 parsed reference occurrences across
+relative, root-relative, absolute, protocol-relative, HTTPS, query, fragment, base,
+CSS, script and frame forms; 3,099 payload digests at multiple URLs and 2,793
+payload digests across candidate site prefixes; 978 exact-URL conflict groups all
+spanning source archives; 604,346 missing references including 483 conflicts and
+substantial `/pictures/`, `/clipart/`, `/images/` and Yahoo!/GeoCities
+platform-host gaps; 13,011 same-host username/neighbourhood-shape missing
+candidates in one direction and 29,581 in the other; 191 pages with 192
 meta-refresh targets; and no HTTP redirect headers in raw TAR payloads. These are
 candidate/evidence observations, not automatic identity mappings.
 
@@ -89,7 +90,7 @@ planned 1 TB source + 2 TB working drives (not installed).
 
 Verified test-bed counts were reconciled: 82,071 entries, 77,521 regular files,
 70,310 distinct payloads, **30,959 HTML pages plus 60 CSS** (31,019 text sources),
-592 sites under `summary.json`'s crude grouping versus **2,347 browser candidate
+592 sites under `summary.json`'s crude grouping versus **2,350 browser candidate
 site groups**, **27 hosts overall** (26 in the selected text-source frame),
 604,346 missing references, 978 exact-URL conflict keys and 9,362 source-affine
 references.
@@ -149,7 +150,7 @@ Full assessment is in [Scope, functionality and upstream assessment](SCOPE-ASSES
 - The full 688.7 GB main Archive Team collection is **not required now** for the
   current test-bed milestone; the existing three-archive baseline has 82,071 entries,
   77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS
-  (31,019 text sources), 592 sites under the summary's crude grouping (2,347 browser
+  (31,019 text sources), 592 sites under the summary's crude grouping (2,350 browser
   candidate site groups), and 27 hosts overall (26 in the selected text-source
   frame). It remains a **potential future expansion**: the planned dedicated 1 TB
   source + 2 TB working drives would fit the compressed corpus (~658 GiB with
