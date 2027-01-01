@@ -5,11 +5,18 @@ These instructions apply to all contributors and coding agents. Start with
 `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` and the historical
 `docs/HANDOVER-2026-11-23.md` before proposing changes.
 
+## Long-term objective and development test bed
+
+- The **ultimate objective** is a historically faithful, practically browsable, private GeoCities reconstruction, potentially incorporating the full Archive Team collection and complementary sources. The current bounded 18 GB source collection is primarily a **research, development and validation test bed** for that eventual archive; successful browsing of the current collection is an interim milestone, not completion of the project.
+- Treat the current test bed as the place to investigate and build reliable, auditable, reversible solutions for historical complexities including case-sensitive/insensitive URLs and filesystems, filename collisions, directory and URL encoding, redirects, overlapping/complementary/conflicting archives, merge and conflict policy, distinct historical versions versus duplicate captures, temporal reconstruction and dependency changes, incomplete captures and responsible cross-source recovery, neighbourhood/username aliases and site migrations, provenance/capture dates/original paths, and distinguishing authentic historical content from archive-generated modifications, error pages and placeholders. Do not indiscriminately flatten historical versions into one representation.
+- The planned eventual storage is a dedicated **1 TB source/archive drive** and **2 TB working/processing drive**; the current N100 filesystem is a development platform, not the permanent capacity limit. The future drives are not installed; do not initiate substantial downloads or assume availability. Evaluate current versus future feasibility separately.
+- Investigate existing upstream projects, established archival methodologies and prior research before bespoke implementation; reuse proven approaches where appropriate. Use the current collection to develop representative regression fixtures and validate methodology on bounded subsets before large-scale processing.
+
 ## Scope and environment
 
 - Sole target: **Ubuntu Server 26.04.1 LTS** (x86-64), with Ubuntu 26.04 container CI. No Ubuntu 24.04 compatibility requirement.
-- Project phase: **alpha, preservation-first reconstruction**. A bounded operator-approved real TAR pilot has succeeded; CI and research remain synthetic-only. No unrestricted real-data processing or production deployment.
-- The intended N100 has served a bounded private pilot. Confirm current host allocation, OS, capacity and availability before further work. Do not access or modify it without approval.
+- Project phase: **alpha, preservation-first reconstruction**. A bounded operator-approved real TAR pilot has succeeded and the current 18 GB collection functions as a development/validation test bed; CI and research remain synthetic-only. No unrestricted real-data processing or production deployment.
+- The intended N100 has served a bounded private pilot and is a development platform. Confirm current host allocation, OS, capacity and availability before further work. Do not access or modify it without approval.
 - Treat all external/archive disks as protected; never assume free capacity or backup availability.
 - Deployment is private/local-only; Apache preferred. Storage backend and resolver design remain benchmark-dependent.
 - Prefer working in this repo and GitHub Actions on disposable fixtures; optionally use a Mac-local checkout.

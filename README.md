@@ -11,6 +11,13 @@ operating systems.
 See the [current project status](docs/CURRENT-STATUS.md) for verified CI, active
 synthetic capacity trials, outstanding gates, and the documentation map.
 
+The current ~18 GB source collection and bounded pilot are a **research,
+development and validation test bed** for the ultimate objective: a historically
+faithful, practically browsable, private GeoCities reconstruction potentially
+incorporating the full Archive Team collection and complementary sources. Current
+browsing is an interim milestone, not project completion; see the
+[scope and preservation assessments](docs/SCOPE-ASSESSMENT.md).
+
 On 14th December 2026, a bounded real TAR.GZ pilot successfully reconstructed
 archived HTML and assets for private HTTP browsing on an Ubuntu server,
 including international GeoCities hosts. This is an operator-reported functional

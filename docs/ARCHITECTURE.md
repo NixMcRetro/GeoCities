@@ -1,6 +1,51 @@
 # Reconstruction architecture and research
 
-**Current architecture position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md). The bounded alpha uses content-addressed loose payloads, streaming SQLite metadata and independently pinned derived presentation/dependency seals in synthetic integration; no final backend selection. Dependency format v1 is current; source interning v2 is detached, opt-in and untested. Earlier proposals and observations below remain dated evidence.
+## Controlling long-term objective and development test bed (1st January 2027)
+
+The ultimate objective is a **historically faithful, practically browsable private
+GeoCities reconstruction**, potentially incorporating the full Archive Team
+collection and complementary sources. The current bounded source collection
+(about 18 GB) is primarily a **research, development and validation test bed** for
+that eventual archive. Successful private browsing of the current collection is an
+interim milestone, not completion of the project.
+
+Architecture and implementation priorities must be justified by evidence and
+experimentation against these historical complexities:
+
+- case-sensitive and case-insensitive URL and filesystem behaviour;
+- filename collisions, historical directory naming, URL encoding and redirects;
+- overlapping archives containing identical, complementary or conflicting material,
+  and deciding what to merge, where and under what evidential conditions;
+- distinguishing genuinely different historical versions from duplicate captures;
+- temporal reconstruction (for example a 2004 page versus a 2007 page and changes
+  to images, stylesheets, scripts and other dependencies over time), without
+  indiscriminately flattening versions or creating misleading cross-period
+  combinations;
+- incomplete captures, responsible cross-source recovery and avoidance of false
+  completeness;
+- neighbourhood-based URLs, username-based URLs, aliases and historical site
+  migrations;
+- preservation of source provenance, capture dates, original paths and
+  reconstruction decisions in a reversible, reproducible and auditable form;
+- distinguishing authentic historical content from archive-generated
+  modifications, error pages and placeholders.
+
+Existing research in [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md), the
+bounded trial modules under `tests/storage_*`, [LEGACY-AUDIT.md](LEGACY-AUDIT.md),
+[HISTORICAL-RULES.md](HISTORICAL-RULES.md), [PHASE-5.md](PHASE-5.md) and the
+upstream review in [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md) must be considered
+before implementing new bespoke solutions. The current bounded pilot remains a
+useful validation and regression test bed; it does not yet implement full temporal
+or cross-collection reconstruction policy, and the larger collection is a future
+expansion rather than a completed capability.
+
+The eventual planned storage configuration is a dedicated **1 TB source/archive
+drive** and **2 TB working/processing drive**. The current N100 filesystem is a
+development platform, not the permanent capacity limit. The planned drives are not
+installed; current versus future feasibility and storage accounting are documented
+in [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md).
+
+**Current architecture position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md). The bounded alpha uses content-addressed loose payloads, streaming SQLite metadata and independently pinned derived presentation/dependency seals in synthetic integration; no final backend selection. Dependency format v1 is current; source interning v2 is detached, opt-in and untested. Earlier proposals and observations below remain dated evidence; the controlling long-term clarification above supersedes any suggestion that the current pilot or one physical host is the final scope.
 
 Checkpoint: 13th December 2026. Design proposals, not implemented features.
 Sole target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 26.04 container CI.

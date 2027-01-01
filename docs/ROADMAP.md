@@ -1,25 +1,60 @@
 # Reconstruction roadmap
 
-**Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint in
-[Current Project Status](CURRENT-STATUS.md) and the
-[preservation audit](PRESERVATION-AUDIT.md) supersede earlier roadmaps.
+**Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint and
+long-term objective clarification in [Current Project Status](CURRENT-STATUS.md), the
+[preservation audit](PRESERVATION-AUDIT.md) and the
+[scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) supersede
+earlier roadmaps. The current bounded source collection is a **research,
+development and validation test bed** for the ultimate objective: a historically
+faithful, practically browsable, private GeoCities reconstruction potentially
+incorporating the full Archive Team collection and complementary sources.
 
-1. **Preservation independence first:** copy the 29 MB private preservation package
-   off the N100 and verify it; resolve access to the unlisted `/home/n100` entries,
-   the external SSD and the private handover; confirm reliable access to or preserve
-   the eight verified Archive.org source archives. Do not treat the N100 as
-   disposable until these are explicitly closed.
-2. **Smallest useful private browsing outcome:** validate the existing bounded
-   `international_pilot` build and private browsing path end-to-end from preserved
-   sources on a replacement host, fix concrete blocking defects, and record what is
-   must-have versus optional fidelity/scale enhancement.
-3. **Deferred optional engineering:** Geo41D2B exact/folded union, Geo41D2C
-   missing-ID shifts, Geo41E integration, further V3 storage optimisation/default
-   promotion, extra synthetic capacity profiles and collection-scale packaging are
-   not required for a scoped useful result. Retain their evidence and code, but
-   revisit only for a concrete need and with approval.
-4. Existing preservation, source-authority, private-only and approval gates remain
-   unchanged. Preserve all previous regression coverage.
+1. **Preservation independence first:** copy the private preservation package
+   off the N100 and verify it; run the targeted owner read-only diagnostics for
+   unlisted `/home/n100` entries, external storage and the private handover; and
+   establish durable off-N100 backup for the four supplement source archives
+   (17.5 GB) and ideally all eight originals. The four main-collection files are
+   recoverable via the public patched torrent while peers exist, but the four
+   supplement archives are not verified as publicly recoverable. Do not treat the
+   N100 as disposable until these are explicitly closed.
+2. **Validate the test-bed baseline end-to-end:** reproduce the existing
+   three-archive bounded reconstruction on a replacement host and run
+   `verify-workspace` and `verify-browse`. This confirms the current working
+   milestone and regression baseline; it is **not** completion of the overall
+   project.
+3. **Historical fidelity and temporal reconstruction research:** using the current
+   test bed, build representative regression fixtures and bounded experiments for
+   the historical complexities listed in the objective clarification - case and
+   filename/URL collisions, redirects, overlapping archives and merge policy,
+   distinct historical versions versus duplicate captures, temporal dependency
+   changes and coherent page/resource selection, missing-capture recovery,
+   neighbourhood/username aliases and migrations, provenance/decision
+   reversibility, and archive-generated versus authentic content. Extend existing
+   [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and `tests/storage_*` research
+   rather than inventing ungrounded policies. Do not flatten versions or publish
+   misleading cross-period combinations. Research upstream archival methodologies
+   and reuse proven approaches where appropriate.
+4. **Larger-collection and storage expansion (future):** the full main Archive Team
+   collection is not required for the current test-bed milestone, but the planned
+   dedicated **1 TB source + 2 TB working** drives make it a worthwhile future
+   expansion. Plan partitioned/streaming workspaces, compact SQLite/sharded
+   metadata indexes, selective/direct archive access, on-demand/cached presentation
+   and reuse of current content-addressed/source-identity primitives without a
+   monolithic giant manifest or duplicate full static tree. The drives are not
+   installed; no substantial download is authorised. See storage accounting and
+   coverage/value analysis in [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md).
+5. **Evidence-dependent engineering only:** Geo41D2B exact/folded union, Geo41D2C
+   missing-ID shifts, Geo41E integration, V3 default promotion, extra synthetic
+   capacity profiles and collection-scale packaging are not automatic requirements;
+   implement or promote only when concrete browsing/reconstruction evidence
+   justifies them. Retain prior evidence and regression coverage.
+6. Existing preservation, source-authority, private-only and approval gates remain
+   unchanged.
+
+See the [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) and
+[preservation audit](PRESERVATION-AUDIT.md) for evidence, recoverability details,
+owner diagnostic commands, the implemented `verify-workspace` check and
+current-versus-future storage feasibility.
 
 ## Scope of this branch
 

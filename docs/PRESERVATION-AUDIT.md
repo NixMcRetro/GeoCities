@@ -9,9 +9,19 @@ manifests stay outside Git; only sanitised technical findings are published here
 **Status: the N100 is not yet declared safe to erase.** The public repository is
 recoverable from GitHub and a small private preservation package has been produced
 and checksum-verified, but that package must be copied off the N100 and verified
-there, the eight original source archives are only verified as downloadable metadata
-(not re-downloaded), and part of `/home/n100` remains unreadable to the `geocities`
-account.
+there, four supplement source archives are not established as publicly recoverable,
+and part of `/home/n100` remains unreadable to the `geocities` account.
+
+**Source-recoverability update (1st January 2027).** Archive.org marks the GeoCities
+items `access-restricted-item: true` and their original files private; direct
+requests for data files return HTTP 401. The public patched GeoCities torrent
+(`2DC18F47AFEE0307E138DAB3015EE7E5154766F6`, 688,701,020,706 bytes, 7,855 files)
+contains the four main-collection files held locally, and its 1,315,354-byte
+torrent metadata is retained in the private package. The four supplement archives
+(Latecomer `gc.tar.xz`, Santiago ZIP and Lord Nightmare TAR.GZ, and JCN
+`geocities.jcn-grab.tar.bz2`; 17,523,763,033 bytes total) are absent from that
+torrent and no verified public mirror was found. Treat those four as irreplaceable
+until a durable off-N100 copy or authorised source is established.
 
 ## 1. Method and scope
 
@@ -213,7 +223,8 @@ These items are not reopened by this audit.
 | Artifact | Classification | Evidence / disposition |
 | --- | --- | --- |
 | Public repository and all refs | Reproducible from GitHub; offline copy retained | Fresh clone verified at `25da882e`; Git bundle in private package |
-| Eight Geo21 source archives (18.13 GB) | Downloadable from verified sources, not re-downloaded | MD5 and SHA-1 match Archive.org published metadata for the eight item paths; direct HTTP retrieval returned an anti-bot/403 challenge from this host; local copy is still the only local one |
+| Four Geo21 main-collection source files (606,903,954 B: mirrors/unmangled SpindleyQ, two 7z sample pieces) | Recoverable via public patched torrent subject to peer availability; local copies still unique on N100 | MD5/SHA-1 match Archive.org metadata; paths/sizes present in patched torrent; local mirrors file matched first 12 full 16 MiB piece hashes (201,326,592 B); Archive.org HTTP data files restricted (401) |
+| Four Geo21 supplement archives (17,523,763,033 B: Latecomer, Santiago ZIP, Lord Nightmare TAR.GZ, JCN) | Not established as publicly recoverable; treat as irreplaceable | MD5/SHA-1 match Archive.org metadata, but items are access-restricted with original files private and HTTP 401; absent from patched torrent; no verified mirror found |
 | Geo22-Pilot reconstruction | Reproducible from originals and historical Git code; verified experimentally | Full 7,134-file, 464 MiB tree byte-identical on rebuild |
 | Geo22-Combined/Affinity/Objects, Geo24-JCN outputs | Reproducible from originals and pinned Git code; not all re-run at full scale | Historical code blobs present; Geo22-Pilot mechanism validated; Geo24 4 GiB output not recreated |
 | Geo26C catalogue | Reproducible from Geo24 manifest and historical builder; verified experimentally | Byte-identical 535,449,600-byte SQLite rebuild; not copied to private package |
@@ -231,9 +242,10 @@ These items are not reopened by this audit.
 ## 6. Private preservation package
 
 A private archive was created at the local ignored path
-`.geocities-private/preservation-2027-01-01.tar.xz` (28,980,552 bytes), with a
-sidecar SHA-256 file. It is outside Git and must be copied off the N100 and verified
-before erasure. It contains:
+`.geocities-private/preservation-2027-01-01.tar.xz` (about 29.6 MB; updated
+1st January 2027 to add recovery metadata; exact size and SHA-256 are in the
+sidecar file), with a sidecar SHA-256 file. It is outside Git and must be copied
+off the N100 and verified before erasure. It contains:
 
 - all 513 unmatched non-Git research files, preserving relative directory structure;
 - one copy of each of the 14 accepted private observation streams plus the batch-14
@@ -242,15 +254,17 @@ before erasure. It contains:
 - the Geo37 probe database;
 - the Geo24 base manifest, all derived summaries, checksum pins, the historical
   catalogue builder and the Geo26C completion report;
-- a verified all-refs Git bundle of the public repository;
-- Archive.org source provenance and checksums (originals not duplicated);
+- a verified all-refs Git bundle of the public repository (through commit `b6298cf`);
+- Archive.org source provenance, checksums and the source-recoverability audit
+  (originals not duplicated);
+- the patched GeoCities torrent metadata and its SHA-256;
 - `MANIFEST.tsv`, `CHECKSUMS.sha256` and validation records.
 
-Package validation: extraction verified all 553 checksum entries with zero failures
-and 554 extracted files. The package deliberately excludes the 18.13 GB originals
-(downloadable), the 535 MB Geo26C catalogue (experimentally reproducible), the
-259 MB reconstructed sites/payloads and the 216 MB Geo40E databases (reproducible
-outputs); exact rebuild instructions and pins are retained.
+Package validation: extraction verified all 557 checksum entries with zero failures.
+The package deliberately excludes the 18.13 GB originals, the 535 MB Geo26C
+catalogue (experimentally reproducible), the 259 MB reconstructed sites/payloads
+and the 216 MB Geo40E databases (reproducible outputs); exact rebuild instructions
+and pins are retained.
 
 ## 7. Experimentally verified reproducibility
 
@@ -261,7 +275,11 @@ outputs); exact rebuild instructions and pins are retained.
 | Geo26C catalogue rebuild from Geo24 manifest using historical builder blob `10bc1f22...` | 535,449,600 bytes; SHA-256 `64e781d2c5b8f159d0836ec8c04eefca2851482e0053b9b76b89d0310676c014` byte-identical; 32.33 s wall, 30,332 KiB peak RSS |
 | Geo39/40 evidence hashes | All 14 accepted observation streams and batch-14 partial stream match receipt digests; pass pairs byte-identical; totals match public gate values; all receipts self-consistent |
 | Geo40E report-to-database consistency | All nine SQLite databases match reported main bytes, page counts and zero freelist; integrity check `ok` |
-| Archive.org source integrity | All eight Geo21 files match published MD5 and SHA-1 metadata for the mapped items/paths |
+| Archive.org source integrity | All eight Geo21 files match published MD5 and SHA-1 metadata for the mapped items/paths; item access is restricted (HTTP 401 for original data files) |
+| Patched torrent recoverability | 688,701,020,706-byte torrent metadata saved; four local files match torrent paths and sizes; local mirrors file matched first 12 full 16 MiB piece hashes (201,326,592 B); public tracker reported active peers at audit time |
+| New `verify-workspace` command | 15 pilot tests passed in 26.394 s including temporal-version regression fixture; retained two-archive Geo22-Objects verified (13,126 records, 9,773 payload objects, 12,616 presentation files, 52,913 missing references) in 20.64 s at 132,224 KiB peak RSS; retained three-archive Geo24-JCN verified (82,071 records, 70,310 payload objects, 77,519 presentation files, 604,346 missing references, manifest SHA-256 `c8b853c3...`, summary `8fd61238...`) in 146.98 s at 926,232 KiB peak RSS |
+| Browser acceptance | `verify-browse` passed on retained Geo22-Objects: 13,126 records, 52,913 missing references, 1.83 s, 132,236 KiB peak RSS |
+| Code CI after `verify-workspace` push | Ubuntu 26.04 reconstruction-fast and catalogue-fast runs both completed success at exact commit `b6298cf`; reconstruction-fast also passed for temporal-fixture commit `e6f38e2` (run 53075657086) |
 | Git tree identity | Geo36 sources, Geo38/Geo39B code snapshots and native `source` match stated Git commits file-for-file |
 
 Theoretical but not experimentally revalidated here: Geo22-Combined/Affinity/Objects
@@ -305,11 +323,13 @@ bounded pilot and additional space for full multi-archive work.
    The verified fresh-clone run passed 42 tests in 28.327 s. Full discovery is
    `python3 -m unittest discover -s tests -v`; the hosted suite partitions scale
    fixtures separately and is resource-intensive.
-5. Restore the original source archives to a read-only directory using the
-   Archive.org items below (require owner approval for downloads over 100 MB),
-   verifying published checksums. Then restore the private package from an
-   off-N100 copy with `sha256sum -c CHECKSUMS.sha256` before unpacking into a
-   private directory outside the public repository.
+5. Restore the original source archives to a read-only directory. The four
+   supplement archives must come from a durable off-N100 copy because Archive.org
+   access is restricted; the four main-collection files can be restored from a local
+   backup or selectively from the patched torrent (require owner approval for
+   downloads over 100 MB). Verify the checksums listed below. Restore the private
+   package from an off-N100 copy with `sha256sum -c CHECKSUMS.sha256` before
+   unpacking into a private directory outside the public repository.
 6. Reproduce the bounded pilot from a verified archive:
 
    ```sh
@@ -336,8 +356,13 @@ bounded pilot and additional space for full multi-archive work.
    `/home/n100/...` paths to the replacement layout, preserve independent pins and
    private permissions, and re-verify stream/receipt hashes before accepting output.
    Do not weaken refusal or coverage checks to force a pass.
-9. Original sources used by the bounded three-archive studies (all checksums matched
-   Archive.org metadata at audit time):
+9. After any rebuild or transfer of a completed current-layout reconstruction, run
+   `python3 -m geocities_rebuild.international_pilot verify-workspace <workspace>`
+   and compare reported manifest/summary digests with the expected pins. Also run
+   `verify-browse <workspace>` to exercise the private browsing routes.
+10. Original sources used by the bounded three-archive studies (all checksums matched
+    Archive.org metadata at audit time; Archive.org data-file access is now
+    restricted, so see the recoverability split above):
 
 | Archive file | Bytes | SHA-256 | Archive.org item / path |
 | --- | ---: | --- | --- |
@@ -358,14 +383,19 @@ Priority before declaring the N100 disposable:
    location and verify its SHA-256 and internal checksums from the copy.
 2. Obtain owner/root inventory or explicit confirmation for the unlisted entries
    under `/home/n100`, the external SSD and the private Drive handover; determine
-   whether any further unique research artifacts exist.
-3. Confirm reliable access to the eight Archive.org source files (or copy them to
-   durable media). Direct HTTP retrieval showed an anti-bot challenge/403 in this
-   session, so published checksum metadata alone is not proof of immediate
-   re-downloadability.
-4. Confirm whether the larger Archive Team main collection is needed for planned
-   research; it is not present on accessible mounts and is much larger than the
-   eight files retained here.
+   whether any further unique research artifacts exist; run the targeted read-only
+   diagnostics in Section 11.
+3. Prioritise durable backup of the four supplement source archives
+   (17,523,763,033 bytes; not established as publicly recoverable), and ideally all
+   eight originals. The four main-collection files are recoverable via the public
+   patched torrent only while peers remain available, so do not rely on that as the
+   sole backup.
+4. No main ArchiveTeam collection acquisition is required for a scoped useful
+   browsing result now; retain the patched torrent metadata for selective recovery.
+   The planned 1 TB source + 2 TB working drives would make future full-collection
+   expansion potentially feasible with partitioned/streaming/on-demand
+   architecture, but the drives are not installed and no download should start
+   until capacity and plans are approved (see [scope assessment](SCOPE-ASSESSMENT.md)).
 5. On a replacement host, repeat the clean-install reproduction and, when approved,
    revalidate the un-rerun Geo22/Geo24 and Geo40E paths and native capability gates.
 6. Keep all private evidence outside Git; never commit original archives, raw
@@ -373,20 +403,29 @@ Priority before declaring the N100 disposable:
 
 ## 10. Roadmap revision after the owner checkpoint
 
-The 1 January 2027 owner checkpoint remains controlling. Preservation independence
-and a useful, private, preservation-safe browsing result take precedence over
-additional storage or collection architecture.
+The 1 January 2027 owner checkpoint and long-term objective clarification remain
+controlling. The bounded current collection is a research, development and
+validation test bed for an eventual historically faithful reconstruction potentially
+incorporating the full Archive Team collection and complementary sources.
+Preservation independence and a useful, private, preservation-safe test-bed
+browsing milestone take precedence over speculative storage or collection
+architecture, but the test-bed milestone is not the overall project completion.
 
 - **P0 — preserve and decouple from the N100:** complete the checklist in Section 9;
   maintain this audit and the private package; keep tested reconstruction
   instructions current.
-- **P1 — smallest useful private browsing outcome:** the existing
-  `international_pilot` already builds and serves a private static site, retains raw
-  payloads and occurrences, reports missing/conflicting references and supports
-  browse/replay/case/date views from clean-install stdlib software. Next work should
-  validate that outcome end-to-end from preserved sources on a replacement host and
-  address concrete blocking browsing defects found there, rather than adding
-  speculative architecture.
+- **P1 — test-bed browsing milestone and long-term historical fidelity:** the
+  existing `international_pilot` already builds and serves a private static site,
+  retains raw payloads and occurrences, reports missing/conflicting references and
+  supports browse/replay/case/date views from clean-install stdlib software. A
+  read-only `verify-workspace` integrity check was added on 1st January 2027. Next
+  work should validate the outcome end-to-end from preserved sources on a
+  replacement host, then continue evidence-led research into temporal/version
+  reconstruction policies, merge/alias/redirect behaviour, cross-source recovery,
+  authenticity classification and reversible decision provenance using representative
+  regression fixtures. The current working pilot is an interim test-bed baseline,
+  not completion of the ultimate historically faithful reconstruction; full
+  comparison and priorities are in [scope assessment](SCOPE-ASSESSMENT.md).
 - **Deferred optional engineering:** Geo41D2B exact/folded union, Geo41D2C missing-ID
   shifts, Geo41E integration, further V3 storage optimisation/default promotion,
   additional large synthetic capacity profiles and collection-scale packaging are
@@ -396,3 +435,78 @@ additional storage or collection architecture.
 - **Unchanged gates:** original-data reprocessing, downloads over 100 MB, service or
   host changes, production deployment, archived-code execution and public exposure
   still require separate approval. V3 remains opt-in; V1 remains default.
+
+## 11. Owner read-only diagnostics for inaccessible locations
+
+These commands request only file metadata, names and checksums; they read no
+archived page contents and make no changes. Run as the `n100` owner (or an
+administrator where required), keep raw output private, and return only the
+sanitised summary/names of additional artifacts to the project.
+
+### 11.1 Minimal information required
+
+1. Names and top-level metadata of any `/home/n100` entries not among the 32 mounted
+   research directories, plus file counts/sizes for those extras.
+2. Any additional `.torrent` files, checksum lists (`*files.xml`, `*.sha1`,
+   `*.sha256`, `*.md5`) or copies of the eight source archives elsewhere under
+   `/home/n100` or other storage, by filename/size only initially.
+3. Confirmation of external/removable block devices (size, filesystem, label/UUID,
+   mountpoint) without mounting anything.
+4. Whether the permanent private Drive handover exists independently of the N100,
+   its location type (mounted path or remote), and whether it contains original
+   archives or private evidence not in the preservation package.
+5. For any candidate backup copy of the eight originals, `sha256sum` results
+   compared with the values in Section 8 (hash values only; no file contents).
+
+### 11.2 Commands
+
+```sh
+# 1. List names only of /home/n100 entries that are not among the mounted dirs.
+#    Output is private; return only the extra names/basic metadata.
+comm -23 \
+  <(find /home/n100 -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort) \
+  <(findmnt -rn -o TARGET | sed -n 's#^/run/geocities-research/##p' | LC_ALL=C sort) \
+  > /tmp/n100-unlisted.txt
+
+# If the previous command printed names, inspect metadata/counts only for each:
+while IFS= read -r name; do
+  p="/home/n100/$name"
+  echo "== $name =="
+  stat -c '%F %a %U:%G %s %y' -- "$p"
+  find "$p" -xdev -type f -printf '.' 2>/dev/null | wc -c
+  du -sb -- "$p" 2>/dev/null
+  find "$p" -maxdepth 2 -type f -printf '%s %P\n' 2>/dev/null | head -50
+done < /tmp/n100-unlisted.txt > /tmp/n100-unlisted-summary.txt
+
+# 2. Filename/size-only search for source archives, torrents and checksum files
+#    under /home/n100 (no contents opened).
+find /home/n100 -xdev -maxdepth 6 -type f \
+  \( -iname '*.torrent' -o -iname '*files.xml' -o -iname '*.sha1' \
+     -o -iname '*.sha256' -o -iname '*.md5' -o -iname 'gc.tar*' \
+     -o -iname '*catchup*' -o -iname '*jcn*' -o -iname '*spindley*' \
+     -o -iname '*lord_nightmare*' \) \
+  -printf '%s %p\n' 2>/dev/null | LC_ALL=C sort -k2 \
+  > /tmp/n100-candidate-source-files.txt
+
+# 3. Read-only storage/mount inventory; do not mount or modify anything.
+findmnt -rn -o TARGET,SOURCE,FSTYPE,OPTIONS > /tmp/storage-mounts.txt
+lsblk -o NAME,SIZE,FSTYPE,UUID,LABEL,MOUNTPOINTS > /tmp/storage-blockdevices.txt
+ps -eo user,pid,args | grep -Ei 'rclone|gdrive|googledrive|syncthing|nextcloud|drive' \
+  | grep -v grep > /tmp/storage-sync-processes.txt
+
+# 4. Optional administrator-only filename-only check of common other locations.
+#    Review whether access is appropriate first; no contents are sent.
+find /root /srv /opt /var/lib -xdev -maxdepth 4 -type f \
+  \( -iname '*geocities*' -o -iname 'gc.tar*' -o -iname '*jcn-grab*' \
+     -o -iname '*spindley*' -o -iname '*catchup*' \) \
+  -printf '%s %p\n' 2>/dev/null | LC_ALL=C sort -k2 \
+  > /tmp/other-source-files.txt
+
+# 5. Hash any candidate backup copies against the Section 8 SHA-256 values.
+#    Replace PATHS with the candidate copy paths; report hash matches only.
+sha256sum -- PATHS
+```
+
+If any source archive or unlisted directory is found, the next step is to decide
+whether it should be copied off the N100 or into the private package; do not paste
+private filenames, archive lists or content into the public repository.

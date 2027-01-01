@@ -6,6 +6,36 @@
 
 # Current Project Status
 
+## Long-term objective clarification - 1 January 2027
+
+The ultimate objective is a **historically faithful, practically browsable private
+GeoCities reconstruction**, potentially incorporating the full Archive Team
+collection and complementary sources. The current bounded source collection
+(about 18 GB) is primarily a **research, development and validation test bed** for
+that eventual archive; successful browsing of the current collection is an interim
+milestone, not completion of the project.
+
+The test bed exists to investigate and develop reliable, reversible, auditable
+solutions for historical complexities: case-sensitive and case-insensitive URLs and
+filesystems; filename collisions, directory naming, URL encoding and redirects;
+overlapping/complementary/conflicting archives; merge and conflict policy; distinct
+historical versions versus duplicate captures; temporal reconstruction and changes
+to dependencies; incomplete captures and cross-source recovery; neighbourhood and
+username aliases and site migrations; provenance, capture dates and reconstruction
+decisions; and distinguishing authentic historical content from archive-generated
+modifications, error pages and placeholders. Reconstruction must not indiscriminately
+flatten versions or create misleading cross-period combinations. Existing research
+in [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md), `tests/storage_*` trials,
+[LEGACY-AUDIT.md](LEGACY-AUDIT.md), [HISTORICAL-RULES.md](HISTORICAL-RULES.md) and
+[SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md) is prior evidence to extend, not discard.
+
+The eventual planned storage is a dedicated **1 TB source/archive drive** and
+**2 TB working/processing drive**; the current N100 filesystem is a development
+platform, not the permanent capacity limit. The planned drives are not installed;
+see the current-versus-future feasibility assessment in
+[SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md). The current bounded pilot is a working
+interim test-bed baseline, not the final architecture or completion criterion.
+
 ## Preservation and reproducibility audit - 1 January 2027
 
 All 32 accessible read-only research mounts were inventoried (229,816 files,
@@ -18,22 +48,78 @@ and tested reproduction commands are in [Preservation audit](PRESERVATION-AUDIT.
 Experimental reproducibility verified byte-identical rebuilds of the Geo22-Pilot
 reconstruction (7,134 files, 464 MiB, historical commit `b9f6649`) and the Geo26C
 catalogue (535,449,600 bytes, historical builder commit `748ab93`). All eight Geo21
-source archives (18.13 GB) match published Archive.org MD5/SHA-1 metadata, though
-direct HTTP retrieval returned an anti-bot/403 challenge and was not attempted as a
-download. Historical Git code blobs and source snapshots were reconciled; 513
+source archives (18.13 GB) match published Archive.org MD5/SHA-1 metadata, but
+Archive.org now marks the items access-restricted (`access-restricted-item: true`)
+and original data files return HTTP 401. Four main-collection files are present in
+the public patched torrent (`2DC18F47AFEE0307E138DAB3015EE7E5154766F6`), whose
+metadata is retained privately; four supplement archives (17,523,763,033 bytes) are
+absent from that torrent, restricted on Archive.org, and not verified as publicly
+recoverable. Historical Git code blobs and source snapshots were reconciled; 513
 non-Git research file instances (10.3 MB) exist only on the N100 and are retained
 in the private package.
 
 **The N100 is not yet declared safe to erase.** Before erasure: copy the private
 package off-device and verify it; obtain inventory or confirmation for the
 inaccessible `/home/n100` entries (its link count suggests additional unmounted
-entries), the external SSD and private Drive handover; and confirm reliable access
-to or preserve the original archives. The eight originals, private streams/evidence
-and scripts are not in Git; only a sanitised inventory and findings are published.
-The 1 January 2027 owner checkpoint remains controlling: preserve and decouple from
-the N100 first, then deliver the smallest useful private browsing outcome; Geo41D2B,
-Geo41D2C, Geo41E, further storage optimisation and extra synthetic capacity work
+entries), the external SSD and private Drive handover (targeted read-only
+diagnostics are in the preservation audit); and establish durable off-N100 backup
+for the four supplement source archives (and ideally all eight). The eight
+originals, private streams/evidence and scripts are not in Git; only a sanitised
+inventory and findings are published. The 1 January 2027 owner checkpoint remains
+controlling: preserve and decouple from the N100 first, then deliver the smallest
+useful private browsing outcome; Geo41D2B, Geo41D2C, Geo41E, further storage
+optimisation, full main-collection acquisition and extra synthetic capacity work
 remain deferred optional engineering, not prerequisites.
+
+## Scope, recoverability and upstream assessment - 1 January 2027
+
+Full assessment is in [Scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md).
+
+- Source recoverability is split: the four main-collection files are present in the
+  public patched torrent (metadata SHA-256
+  `773dd3f4bf4209f94cac78a80e60dd59d2edda19d0149f80bd715e04f725e7d9`; local
+  mirrors file matched the first 12 full 16 MiB piece hashes), while the four
+  supplement archives (17.52 GB) are restricted on Archive.org and absent from the
+  torrent, so they must be backed up from the N100 before erasure.
+- The full 688.7 GB main Archive Team collection is **not required now** for a
+  useful scoped private browsing result; the existing three-archive baseline already
+  has 82,071 entries, 31,019 HTML pages, 592 candidate sites and 26 hosts. It remains
+  a **potential future expansion**: the planned dedicated 1 TB source + 2 TB working
+  drives would fit the compressed corpus (~658 GiB with supplements) and raw
+  expansion (~849 GiB apparent plus filesystem overhead) if augmented with
+  partitioned/streaming/on-demand architecture rather than the monolithic pilot.
+  The planned drives are not installed; do not start a substantial download now.
+- The current implementation meets the bounded test-bed browsing milestone; that is
+  **not completion of the ultimate historically faithful reconstruction objective**.
+  Current blockers include preservation/operational work (off-N100 package/original
+  backups and owner diagnostics) plus longer-term research into temporal
+  reconstruction policy, cross-collection recovery, historical URL/alias/merge
+  behaviour, representative quirk fixtures and larger-collection architecture.
+  Geo41D2B/D2C/E, V3 default promotion, extra capacity profiles and full Phase 5E
+  specialist work remain evidence-dependent, not automatic prerequisites.
+- Added read-only `verify-workspace` (commit `b6298cf`): checks manifest/summary
+  consistency, archive pins, source-member uniqueness, every payload object's size
+  and SHA-256, exact payload/presentation file membership, and reference identities.
+  Local: retained `Geo22-Objects` verified (13,126 records, 9,773 payload objects,
+  12,616 presentation files, 52,913 missing references) in 20.64 s; retained
+  `Geo24-JCN` verified (82,071 records, 70,310 payload objects, 77,519 presentation
+  files, 604,346 missing references, manifest/summary hashes matching preserved
+  pins) in 146.98 s at 926,232 KiB peak RSS. `verify-browse` passed on
+  `Geo22-Objects` in 1.83 s. A representative temporal-version regression fixture
+  was added (commit `e6f38e2`): 2004/2007 captures of the same page and changed
+  dependencies remain distinct, and ambiguous dependencies stay conflicting rather
+  than silently mixing; 15 pilot tests passed in 26.394 s. Ubuntu 26.04 fast CI:
+  [reconstruction run
+  53074805344](https://github.com/NixMcRetro/GeoCities/actions/runs/53074805344) and
+  [catalogue run 53074805289](https://github.com/NixMcRetro/GeoCities/actions/runs/53074805289)
+  both completed success at exact checkout `b6298cf`; test commit `e6f38e2` passed
+  [reconstruction run
+  53075657086](https://github.com/NixMcRetro/GeoCities/actions/runs/53075657086).
+- Upstream review found no turnkey offline preservation-safe private browser;
+  current stdlib pilot remains the smallest adequate implementation. ArchiveTeam's
+  patched torrent is retained only for selective recovery; pywb, ReplayWeb.page,
+  ArchiveBox, Time-Surfer-Proxy and web crawlers were assessed and not adopted for
+  the scoped result.
 
 16th December 2026 AEDT - Geo38 activation following Geo37 representative metadata studies and Geo36 synthetic capacity acceptance. This is the public, concise operational index. Earlier dated entries in other documents are retained as historical evidence; their branch names, pending results, approval statements, and next actions are not necessarily current. The [technical catalogue log](SQLITE-CATALOGUE.md) and independently inspected CI logs govern detailed engineering claims. The permanent private handover remains the separate continuity and evidence record; do not publish private links, original archive material, or inventories here.
 
@@ -89,7 +175,8 @@ Corrected near-ceiling verified: 13,824 / 14,000 sources, 223,488 / 225,000 refe
 | --- | --- |
 | [README](../README.md), [agent instructions](../AGENTS.md) | Public overview, contributor and safety contract |
 | [Current handover](HANDOVER.md), [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) | Restart, decisions, direction; earlier sections historical |
-| [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artifact inventory, reproducibility evidence, clean-install instructions and N100-erasure requirements |
+| [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artifact inventory, reproducibility evidence, source recovery, clean-install instructions, owner diagnostics and N100-erasure requirements |
+| [Scope assessment](SCOPE-ASSESSMENT.md) | Current functionality versus objective, main-collection necessity, necessary/deferred stages and upstream project review |
 | [Alpha](ALPHA.md), [SQLite catalogue](SQLITE-CATALOGUE.md), [benchmark plan](BENCHMARK-PLAN.md) | Pilot scope, current detailed engineering log and experimental methodology |
 | [Phase 3](PHASE-3.md), [Phase 4](PHASE-4.md), [Phase 5](PHASE-5.md) | Historical implementation and assurance evidence; not current activation |
 | [Phase 5E acceptance](PHASE-5E-ACCEPTANCE.md), [7z gate](7Z-DECODER-GATE.md) | Suspended specialist diagnostics and outstanding assurance requirements |
