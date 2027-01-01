@@ -59,11 +59,15 @@ Implemented and synthetically tested:
 Untested/blocking: privileged install/activation and reboot validation of the new
 units; live bindfs apply/stop (only parser/verification of existing mounts and
 synthetic runner tested); OpenCode authentication persistence across systemd
-restart; OpenCode state relocation via isolated XDG/OPENCODE_DB pilot; independent
-off-N100 backups of the four restricted supplements and LUKS recovery materials;
-owner/root inventory of `/srv/geocities/preservation` and `/home/n100` metadata;
-actual 25 GiB migration. Mainframe unaffected; separate recovery recommendation in
-the plan.
+restart; safe session/queued-work continuation after reboot (process startup alone
+is not acceptance; checkpoint before maintenance and never blindly replay
+interrupted operations); OpenCode state relocation via isolated XDG/OPENCODE_DB
+pilot; independent off-N100 backups of the four restricted supplements and LUKS
+recovery materials; owner/root inventory of `/srv/geocities/preservation` and
+`/home/n100` metadata; actual 25 GiB migration and post-cutover removal of
+superseded system-SSD working/original copies only after distinct cleanup approval.
+Mainframe unaffected and its intentionally held components must remain disabled;
+separate recovery recommendation in the plan.
 
 ---
 

@@ -314,6 +314,19 @@ independent backup and never inferred from same-host Samsung copy.
 
 ## 4. Cold-boot recovery runbook (Stage C)
 
+### Safe continuation and queued-work gate (owner GEO50 requirement)
+
+Before any approved reboot, service cutover or migration stop window: checkpoint
+active agent work, record queued/in-flight operations and confirm no irreversible,
+externally billed or destructive action is pending; prefer maintained upstream
+OpenCode checkpoint/resume support where available. The systemd unit preserves the
+process, home/config/state paths and session database location, but **process
+startup alone is not reboot acceptance**: validate restored sessions and queued
+work, and never blindly replay interrupted operations. Intentionally held
+Mainframe components must remain disabled; coordinate host-level requirements
+without crossing account/VM/privilege boundaries. This continuation behaviour is
+untested for the proposed unit until the approved deployment/reboot validation.
+
 After reboot, owner at console: unlock Ubuntu LUKS as required; verify Samsung
 auto-unlock/mount and services without weakening isolation.
 
