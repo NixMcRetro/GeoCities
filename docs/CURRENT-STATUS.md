@@ -12,6 +12,44 @@
 **Gate 2 HOLD:** no removal of original research, old working data or mounts before validated cutover, verified independent encrypted off-N100 backups of restricted materials, preservation/LUKS recovery and OpenCode state, and separate owner approval. Never publish private inventories, UUID, credentials or captured archive data. Mainframe untouched. Reboot automation/further infrastructure engineering deferred. Resume actual GeoCities reconstruction after migration validation.
 
 ---
+## GEO51 Gate 1 Block 6a — ACL correction and historical dangling symlinks (1 January 2027)
+
+The Samsung storage cutover has succeeded (repository, OpenCode config/session
+database/attachments/persistent data, temporary attachments and environment
+configuration on `/srv/geocities`; SQLite integrity verified; service explicitly
+started on loopback `127.0.0.1:49374` with existing authentication). Gate 1
+remains pending final Block 6 verification; Gate 2 remains **HOLD** until
+independent off-N100 backup verification and separate owner approval. No
+original data or historical links were removed or rewritten; Mainframe untouched.
+
+- **Direct research ACL correction:** initial direct-source preflight failed
+  because original ownership/mode restricted the `geocities` account. Targeted
+  POSIX ACLs grant `geocities` read/traverse on directories and read-only access
+  on files; original ownership is retained, write restrictions are unchanged,
+  and a permission metadata backup exists in the root-only staging area.
+- **Historical dangling symlinks:** independent inspection confirmed exactly two
+  historical dangling symlinks, present identically as symbolic links in the
+  original and migrated trees with identical relative targets, resolving within
+  their respective trees, and nonexistent targets in both locations. They are
+  preserved unchanged; they are not migration defects and must not be deleted,
+  repaired or rewritten.
+- **Preflight policy correction:** `geocities_rebuild/geo49/preflight.py` now
+  allows only relative, lexically internal, non-escaping, non-cyclic,
+  non-special-target dangling symlinks and rejects absolute/escaping/cyclic/
+  overlong-chain/special links while retaining read-only traversal checks. Direct
+  preflight reports `research_dangling_symlinks_permitted` (expected `2` in this
+  test-bed tree). No new release candidate was introduced.
+- **Verification:** new regression test covers permitted internal dangling links
+  (including an internal dangling chain) and rejected escaping/absolute/cyclic
+  links; existing GEO49 tests retained. Local GEO49 suite: **26 tests pass**;
+  live unprivileged direct preflight returned `"result": "PASS"` with
+  `research_entries: 32`, `research_dangling_symlinks_permitted: 2`, storage
+  identity/access matrix/runtime metadata verified. Detailed receipts accompany
+  the Gate 1 Block 6a handover. Migration runbook updated with ACL/symlink
+  findings and corrected Block 6 verification command.
+
+---
+
 ## Immediate storage migration priority — 1 January 2027
 
 Owner priority change: **stop expanding infrastructure/recovery engineering; move

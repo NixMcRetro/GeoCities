@@ -137,6 +137,63 @@ def _check_tree_node(path, tree_root, access, kind):
         raise PreflightError("Direct research source descendant is geocities-writable")
 
 
+SYMLINK_MAX_HOPS = 40
+
+
+def _classify_research_symlink(link_path, tree_root, real_tree):
+    """Resolve a research-tree symlink without writing or following directory traversal.
+
+    Returns ("directory"|"file"|"dangling", final_path).
+    Permitted historical dangling links are relative, lexically contained in the
+    same research tree, resolve through existing components without escaping, are
+    non-cyclic, and have a nonexistent terminal target. Absolute targets, escapes,
+    cycles, excessive chains, and special-file targets are rejected.
+    """
+    tree_abs = os.path.abspath(os.fspath(tree_root))
+    current = os.path.abspath(os.fspath(link_path))
+    seen = set()
+    hops = 0
+    while True:
+        try:
+            common = os.path.commonpath([current, tree_abs])
+        except ValueError as error:
+            raise PreflightError("Direct research symlink escapes source tree") from error
+        if common != tree_abs:
+            raise PreflightError("Direct research symlink escapes source tree")
+        try:
+            real_current = os.path.realpath(current)
+        except OSError as error:
+            raise PreflightError("Cannot resolve direct source symlink") from error
+        if (real_current != real_tree and
+                not real_current.startswith(real_tree + os.sep)):
+            raise PreflightError("Direct research symlink escapes source tree")
+        try:
+            info = os.lstat(current)
+        except FileNotFoundError:
+            return "dangling", current
+        except OSError as error:
+            raise PreflightError("Cannot inspect direct research symlink target") from error
+        if not stat.S_ISLNK(info.st_mode):
+            if stat.S_ISDIR(info.st_mode):
+                return "directory", current
+            if stat.S_ISREG(info.st_mode):
+                return "file", current
+            raise PreflightError("Direct research symlink target is special")
+        if current in seen:
+            raise PreflightError("Direct research symlink cycle")
+        if hops >= SYMLINK_MAX_HOPS:
+            raise PreflightError("Direct research symlink chain limit exceeded")
+        seen.add(current)
+        hops += 1
+        try:
+            target = os.readlink(current)
+        except OSError as error:
+            raise PreflightError("Cannot read direct research symlink") from error
+        if not target or "\x00" in target or os.path.isabs(target):
+            raise PreflightError("Direct research symlink target must be relative")
+        current = os.path.normpath(os.path.join(os.path.dirname(current), target))
+
+
 def check_direct_sources(direct_root, entries, access=os.access):
     root = Path(direct_root)
     try:
@@ -151,6 +208,7 @@ def check_direct_sources(direct_root, entries, access=os.access):
     if not (access(root, os.R_OK | os.X_OK) and not access(root, os.W_OK)):
         raise PreflightError("Direct research source root access matrix mismatch")
     count = 0
+    dangling_symlinks = 0
     for entry in entries:
         tree = root / entry["name"]
         try:
@@ -178,18 +236,14 @@ def check_direct_sources(direct_root, entries, access=os.access):
                     raise PreflightError("Cannot lstat direct research descendant") from error
                 count += 1
                 if stat.S_ISLNK(info.st_mode):
-                    try:
-                        resolved = os.path.realpath(child_path)
-                    except OSError as error:
-                        raise PreflightError("Cannot resolve direct source symlink") from error
-                    if (resolved != real_tree and
-                            not resolved.startswith(real_tree + os.sep)):
-                        raise PreflightError("Direct research symlink escapes source tree")
-                    if not os.path.exists(resolved):
-                        raise PreflightError("Direct research symlink is broken")
-                    target_info = os.lstat(resolved)
-                    kind = "dir" if stat.S_ISDIR(target_info.st_mode) else "file"
-                    _check_tree_node(child_path, tree, access, kind)
+                    kind, _final_path = _classify_research_symlink(child_path, tree, real_tree)
+                    if kind == "dangling":
+                        # Historical dangling link: relative, contained, non-cyclic;
+                        # target absent in both original and migrated trees. Link is
+                        # read-only via its already-validated non-writable parent dirs.
+                        dangling_symlinks += 1
+                    else:
+                        _check_tree_node(child_path, tree, access, kind)
                 elif stat.S_ISDIR(info.st_mode):
                     _check_tree_node(child_path, tree, access, "dir")
                     stack.append(child_path)
@@ -197,7 +251,7 @@ def check_direct_sources(direct_root, entries, access=os.access):
                     _check_tree_node(child_path, tree, access, "file")
                 else:
                     raise PreflightError("Unsupported special file in direct research source")
-    return len(entries), count
+    return len(entries), count, dangling_symlinks
 
 
 def check_access_matrix(srv_root, access=os.access):
@@ -290,12 +344,14 @@ def run_preflight(*, inventory, expected_count, source_root, target_root,
     check_srv_mount(srv_root, mountinfo_path, identity,
                     uuid_device_numbers=uuid_device_numbers,
                     srv_device_numbers=srv_device_numbers)
+    dangling_symlinks = 0
     if research_mode == "mounts":
         failures = mounts.verify_entries(entries, mountinfo_path)
         if failures:
             raise PreflightError("Research mounts failed verification")
     elif research_mode == "direct":
-        check_direct_sources(direct_source_root, entries, access=access)
+        _entries, _descendants, dangling_symlinks = check_direct_sources(
+            direct_source_root, entries, access=access)
     else:
         raise PreflightError("Unknown research mode")
     check_access_matrix(srv_root, access=access)
@@ -303,6 +359,7 @@ def run_preflight(*, inventory, expected_count, source_root, target_root,
                            state_dir, owner_uid=owner_uid, access=access)
     return dict(result="PASS", research_mode=research_mode,
                 research_entries=len(entries), research_mounts=len(entries),
+                research_dangling_symlinks_permitted=dangling_symlinks,
                 srv_mount="verified", storage_identity="verified",
                 access_matrix="verified", runtime_metadata="verified")
 

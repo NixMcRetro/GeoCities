@@ -354,12 +354,97 @@ class Geo49HardeningSecurityTests(unittest.TestCase):
             os.chmod(direct_root, 0o700)
             os.chmod(direct_root / "Beta", 0o700)
             (direct_root / "Beta" / "escape").unlink()
-            # Broken symlink fails.
-            (direct_root / "Beta" / "broken").symlink_to("missing")
+            # A relative, internally resolving, non-cyclic historical dangling
+            # symlink is permitted and counted; no historical link is changed.
+            (direct_root / "Beta" / "historical-dangling").symlink_to("missing")
             os.chmod(direct_root / "Beta", 0o500)
             os.chmod(direct_root, 0o500)
-            with self.assertRaises(preflight.PreflightError):
-                preflight.run_preflight(**direct_kwargs)
+            dangling_result = preflight.run_preflight(**direct_kwargs)
+            self.assertEqual(dangling_result["result"], "PASS")
+            self.assertEqual(dangling_result["research_dangling_symlinks_permitted"], 1)
+            self.assertEqual(os.readlink(direct_root / "Beta" / "historical-dangling"),
+                             "missing")
+            os.chmod(direct_root, 0o700)
+            os.chmod(direct_root / "Beta", 0o700)
+
+    def test_direct_dangling_symlink_policy_permits_verified_internal_and_rejects_unsafe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            kwargs = self._preflight_fixture(base)
+            direct_root = base / "direct"; direct_root.mkdir(mode=0o700)
+            for name in ("Alpha", "Beta"):
+                tree = direct_root / name; tree.mkdir(mode=0o700)
+                (tree / "sub").mkdir(mode=0o700)
+                (tree / "sub" / "file.txt").write_text("ok")
+                os.chmod(tree / "sub" / "file.txt", 0o400)
+                os.chmod(tree / "sub", 0o500)
+            srv_only = base / "srv-only"
+            srv_only.write_text(mount_line(kwargs["srv_root"], "/dev/mapper/geocities-data",
+                                           fstype="ext4", options="rw,nosuid,nodev,noexec"))
+            direct_kwargs = dict(kwargs, mountinfo_path=srv_only, research_mode="direct",
+                                 direct_source_root=str(direct_root))
+
+            def unlock(name):
+                os.chmod(direct_root, 0o700)
+                os.chmod(direct_root / name, 0o700)
+
+            def lock():
+                for name in ("Alpha", "Beta"):
+                    os.chmod(direct_root / name, 0o500)
+                os.chmod(direct_root, 0o500)
+
+            try:
+                # Safe historical dangling links: relative, internal, non-cyclic,
+                # including a two-link internal dangling chain.
+                (direct_root / "Alpha" / "historical-dangling").symlink_to("sub/absent/file")
+                (direct_root / "Beta" / "nested-dangling").symlink_to("../Beta/absent")
+                (direct_root / "Beta" / "chain-a").symlink_to("chain-b")
+                (direct_root / "Beta" / "chain-b").symlink_to("absent")
+                lock()
+                result = preflight.run_preflight(**direct_kwargs)
+                self.assertEqual(result["result"], "PASS")
+                self.assertEqual(result["research_dangling_symlinks_permitted"], 4)
+                self.assertEqual(os.readlink(direct_root / "Alpha" / "historical-dangling"),
+                                 "sub/absent/file")
+                self.assertEqual(os.readlink(direct_root / "Beta" / "nested-dangling"),
+                                 "../Beta/absent")
+
+                unsafe_links = [
+                    ("Alpha", "escape-dangling", "../../outside-missing"),
+                    ("Alpha", "absolute-dangling", "/nonexistent-geo49-target"),
+                    ("Beta", "self-cycle", "self-cycle"),
+                ]
+                for tree_name, link_name, target in unsafe_links:
+                    unlock(tree_name)
+                    (direct_root / tree_name / link_name).symlink_to(target)
+                    lock()
+                    with self.assertRaises(preflight.PreflightError):
+                        preflight.run_preflight(**direct_kwargs)
+                    unlock(tree_name)
+                    (direct_root / tree_name / link_name).unlink()
+
+                # Two-node cycle must be rejected.
+                unlock("Beta")
+                (direct_root / "Beta" / "cycle-a").symlink_to("cycle-b")
+                (direct_root / "Beta" / "cycle-b").symlink_to("cycle-a")
+                lock()
+                with self.assertRaises(preflight.PreflightError):
+                    preflight.run_preflight(**direct_kwargs)
+                unlock("Beta")
+                (direct_root / "Beta" / "cycle-a").unlink()
+                (direct_root / "Beta" / "cycle-b").unlink()
+
+                # Existing symlink to a readable read-only internal file remains valid.
+                unlock("Alpha")
+                (direct_root / "Alpha" / "internal-file-link").symlink_to("sub/file.txt")
+                lock()
+                valid = preflight.run_preflight(**direct_kwargs)
+                self.assertEqual(valid["research_dangling_symlinks_permitted"], 4)
+            finally:
+                os.chmod(direct_root, 0o700)
+                for name in ("Alpha", "Beta"):
+                    os.chmod(direct_root / name, 0o700)
+                    os.chmod(direct_root / name / "sub", 0o700)
 
     def _install_args(self, root, inventory, sources, target_root, *, dry_run=False):
         return types.SimpleNamespace(

@@ -17,6 +17,34 @@ copy staged at `/srv/geocities/work/GeoCities`, HEAD/clean status verified. The
 owner commands below re-sync the latest committed repository and perform all
 root-only copies/cutover.
 
+### Gate 1 execution findings and corrections (1 January 2027)
+
+- Root-staged release tools/inventory/identity, 32 historical research copies,
+  repository copy, owner-only preservation and admin inputs were verified.
+- Repository, OpenCode config/data/state/cache, SQLite database/attachments and
+  temporary attachments were migrated to `/srv/geocities`; SQLite integrity
+  returned `ok`, temporary attachments are accessible through both the Samsung
+  path and the original `/tmp/opencode` compatibility path, and the service
+  starts explicitly on `127.0.0.1:49374` with existing config authentication.
+- **Direct research ACL correction:** initial direct-source preflight failed
+  because original research permissions restricted the `geocities` account.
+  The owner applied targeted POSIX ACLs granting `geocities` read/traverse on
+  directories and read-only access on files. Original ownership was retained,
+  write restrictions remain enforced, and a permission metadata backup exists
+  in the root-only staging area.
+- **Historical dangling symlink finding:** independent inspection confirmed
+  exactly two historical dangling symlinks. Both exist as symbolic links in the
+  original and migrated research trees, have identical relative targets, resolve
+  within their respective trees, and have nonexistent targets in both locations.
+  They are preserved unchanged; do not delete, repair or rewrite them. Preflight
+  now permits only relative, lexically internal, non-escaping, non-cyclic,
+  non-special-target dangling links and reports
+  `research_dangling_symlinks_permitted` (expected `2` here); absolute,
+  escaping, cyclic, overlong-chain and special-file-target links remain
+  rejected. This is a validator policy correction, not a migration alteration.
+- Gate 1 remains pending final Block 6 independent verification; Gate 2 remains
+  HOLD. Originals are retained; Mainframe is untouched.
+
 Run blocks **one at a time from an independent root/owner console or SSH shell**
 (not inside the OpenCode session being stopped); verify the printed markers
 before proceeding. Every block is wrapped in `bash -euo pipefail` or a fail-fast
@@ -417,7 +445,7 @@ for path in /srv/geocities/work/GeoCities \
 done
 test "$(readlink -f /tmp/opencode)" = "/srv/geocities/work/tmp/opencode"
 test "$(stat -Lc '%d:%i' /tmp/opencode)" = "$(stat -Lc '%d:%i' /srv/geocities/work/tmp/opencode)"
-sudo -u geocities env -C /srv/geocities/work/GeoCities \
+preflight_json=$(sudo -u geocities env -C /srv/geocities/work/GeoCities \
   /usr/bin/python3 -B -m geocities_rebuild.geo49.preflight \
   --inventory /srv/geocities/work/geo49/research-mounts.tsv \
   --expected-count 32 \
@@ -429,7 +457,10 @@ sudo -u geocities env -C /srv/geocities/work/GeoCities \
   --data-dir /srv/geocities/work/opencode/xdg-data/opencode \
   --state-dir /srv/geocities/work/opencode/xdg-state/opencode \
   --home /home/geocities \
-  --opencode-bin /home/geocities/.opencode/bin/opencode --json
+  --opencode-bin /home/geocities/.opencode/bin/opencode --json)
+printf '%s\n' "$preflight_json"
+printf '%s' "$preflight_json" | /usr/bin/python3 -I -P -B -c \
+  'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS"; assert d["research_dangling_symlinks_permitted"]==2'
 sudo -u geocities env -C /srv/geocities/work/GeoCities \
   HOME=/home/geocities \
   XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config \
