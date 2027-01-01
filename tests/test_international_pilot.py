@@ -771,6 +771,52 @@ class InternationalPilotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_workspace(broken)
 
+    def test_temporal_versions_remain_distinct_and_dependencies_are_not_mixed(self):
+        """Same-path captures with changed payloads must not silently flatten or mix."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"
+            sources.mkdir()
+            source = sources / "temporal.tar.gz"
+            entries = [
+                ("example.com/site/index.html", b'<link rel="stylesheet" href="style.css"><img src="banner.gif"><p>2004 page</p>', 1073000000),
+                ("example.com/site/style.css", b"body { color: black; }", 1073000001),
+                ("example.com/site/banner.gif", b"GIF89a-2004", 1073000002),
+                ("example.com/site/index.html", b'<link rel="stylesheet" href="style.css"><img src="banner.gif"><p>2007 page</p>', 1173000000),
+                ("example.com/site/style.css", b"body { color: blue; }", 1173000001),
+                ("example.com/site/banner.gif", b"GIF89a-2007", 1173000002),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data, mtime in entries:
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    info.mtime = mtime
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            summary = build(source, output, pin)
+            self.assertEqual(summary["entries"], 6)
+            self.assertEqual(summary["distinct_payloads"], 6)
+            self.assertEqual(summary["conflicting_keys"], 3)
+            manifest = json.loads((output / "manifest.json").read_text())
+            pages = [r for r in manifest["records"]
+                     if r.get("path_hex") == b"/site/index.html".hex()]
+            self.assertEqual(len(pages), 2)
+            self.assertEqual({r["sha256"] for r in pages}, {sha256(entries[0][1]).hexdigest(),
+                                                            sha256(entries[3][1]).hexdigest()})
+            self.assertEqual({r["mtime"] for r in pages}, {1073000000, 1173000000})
+            self.assertEqual(len(manifest["missing"]), 4)
+            self.assertTrue(all(m["reason"] == "conflicting-candidates" for m in manifest["missing"]))
+            self.assertEqual({m["role"] for m in manifest["missing"]}, {"href", "src"})
+            first = (output / "site/r/0/page.html").read_text()
+            second = (output / "site/r/3/page.html").read_text()
+            self.assertIn("2004 page", first)
+            self.assertIn("2007 page", second)
+            self.assertNotIn("2007 page", first)
+            self.assertNotIn("2004 page", second)
+            self.assertNotIn("style.css", first)
+            self.assertNotIn("style.css", second)
+
     def test_dependency_observation_covers_resolved_and_unresolved(self):
         from geocities_rebuild.catalogue_queries import AddedReferenceKeys
         from collections import Counter
