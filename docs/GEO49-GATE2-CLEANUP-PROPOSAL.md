@@ -60,6 +60,18 @@ helper interface and the exact embedded validation block passed against the
 live 32-mount inventory (`entries=32`, `present_mounts=32`,
 `already_absent=0`); no deletion or unmount occurred.
 
+The second owner dry-run stopped safely before any mutation at pre-unmount
+legacy-source validation: read-only topology inspection confirmed the flagged
+path is the exact `SOURCE` of its inventoried `fuse.bindfs` mount, with 32/32
+exact source-to-target pairings, no nested mounts and no unexpected mounts using
+any expected legacy source or target. The pre-unmount check now allows only the
+exact inventoried source-to-target read-only pairing while rejecting any
+mountpoint on/inside a source, any other mount using a source or its
+descendants, and any unexpected mount using a target; helper validation also
+checks nested mounts explicitly. Post-unmount deletion retains the strict
+generic no-mount-at-or-below guard. Live topology and negative guard regressions
+passed; no deletion or unmount occurred.
+
 | Category | Paths / entries | Allocated bytes | Expected reclaim |
 | --- | ---: | ---: | --- |
 | 32 legacy `/home/n100` source trees | 32 dirs | 27,986,767,872 (26.07 GiB) | Ubuntu SSD |
