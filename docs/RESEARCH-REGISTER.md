@@ -40,7 +40,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
 | R14 | Which upstream replay/indexing components are worth bounded comparative trials? | Metadata/licence review completed for pywb, ReplayWeb.page/wabac.js, warcio, OutbackCDX, oldweb-today, Internet Archive warc, ArchiveBox; no adoption decision; bounded synthetic comparison open if WARC/CDX archives are introduced |
-| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49.1 release candidate `geo49-1.1.0` frozen with root-staged manifest-verified package/imports, transactional unit-state rollback, owned-vs-manual mount separation, approved storage UUID/device identity fail-closed, recursive direct-source protection, ACL/xattr/hardlink/nanosecond manifests, isolated OpenCode v2.7.0 continuation research/harness. Owner-reported Gate 1 Blocks 1–5 cutover to Samsung complete; direct-source POSIX ACL correction and verified internal historical dangling-symlink preflight policy (26 synthetic tests, live read-only direct preflight PASS with 2 permitted dangling links) complete; final Block 6 owner verification, independent off-N100 backups, Gate 2 cleanup and reboot persistence remain open |
+| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49.1 release candidate `geo49-1.1.0` frozen with root-staged manifest-verified package/imports, transactional unit-state rollback, owned-vs-manual mount separation, approved storage UUID/device identity fail-closed, recursive direct-source protection, ACL/xattr/hardlink/nanosecond manifests, isolated OpenCode v2.7.0 continuation research/harness. **Gate 1 owner acceptance: PASS** at `ca8b845` (owner terminal `GEO49_GATE1_VERIFICATION_OK` and `GEO51_OLD_STORAGE_ISOLATION_OK` exit 0; 32/32 research trees read-only, 31/31 populated sampled/hashed plus one legitimately empty, two historical dangling links preserved, Desktop conversations and new Samsung attachment verified, old-state isolation verified). Post-candidate preflight direct-source ACL/dangling-symlink policy: 26 local tests and reported CI `53130811746` success at `5d0145b`, distinct from owner acceptance. Gate 2 HOLD pending verified independent off-N100 backups and separate owner approval; reboot persistence remains untested |
 
 ## 2. Sources and bibliography reviewed or identified
 
@@ -203,6 +203,19 @@ already invested. Historical scripts are evidence, not executable instructions.
   passed; private canonical migration/cleanup plan recorded. No privileged install,
   activation, live mount operation, migration, deletion or reboot validation was
   performed.
+- **GEO51 Gate 1 owner acceptance (1 Jan 2027): PASS.** Independent owner
+  terminal markers `GEO49_GATE1_VERIFICATION_OK` and
+  `GEO51_OLD_STORAGE_ISOLATION_OK` exited 0 at repository `ca8b845`; 32/32
+  research trees readable/traversable/read-only, 31/31 populated trees sampled
+  and hashed with the remaining tree legitimately empty, and both historical
+  dangling symlinks preserved. Existing Desktop conversations/responses and a
+  new Samsung-stored attachment verified; all five retained old-state
+  directories had zero entries newer than the migrated service PID file.
+  Historical attachments were not individually identified, but original
+  temporary storage passed checksum-based migration verification. Frozen
+  `geo49-1.1.0` package unchanged; hosted CI `53130811746` success at `5d0145b`
+  is reported automated validation distinct from owner acceptance. Gate 2 remains
+  HOLD pending independent off-N100 backups and separate approval.
 - **Meta-refresh evidence (1 Jan 2027):** read-only `redirect-audit` on Geo24-JCN
   (55.06 s, 926,008 KiB peak RSS) scanned 30,959 pages and found 192 meta-refresh
   elements on 191 pages: 190 extractable targets and 2 delay-only/no-target; 4
@@ -228,13 +241,15 @@ already invested. Historical scripts are evidence, not executable instructions.
   independently quantified in this test subset.
 - Current test bed is a small non-probability subset; counts do not extrapolate to
   the full collection. No full main-collection ingestion or capacity forecast.
-- GEO49 privileged installation, systemd live apply/stop, reboot recovery of the
-  new units, OpenCode authentication persistence across systemd restarts, XDG/
-  OPENCODE_DB state relocation and actual 25 GiB migration are untested; synthetic
-  bindfs/rsync tests do not prove native deployment. Independent off-N100 backup
-  custody and LUKS recovery copy remain unverified/outstanding; Samsung is not an
-  independent backup. `/srv/geocities/preservation` contents and underlying
-  `/home/n100` metadata require owner/root inventory.
+- GEO49/GEO51 Gate 1 migration and cutover are owner-accepted on Samsung, but
+  privileged systemd installation, live bindfs apply/stop, reboot auto-recovery
+  of managed units, OpenCode authentication persistence across systemd restarts
+  and synthetic isolated-v2.7.0 interruption qualification remain separate
+  untested gates; the accepted Gate 1 service start is not reboot-persistence
+  proof. Independent off-N100 backup custody for restricted supplements and
+  LUKS recovery copy remain outstanding; Samsung is not an independent backup.
+  Gate 2 cleanup/removal is HOLD. `/srv/geocities/preservation` contents and
+  underlying `/home/n100` metadata require owner/root inventory.
 - Planned 1 TB/2 TB drives are not installed; capacity estimates use nominal
   decimal units, estimated filesystem overhead and rounded historical counts.
 - Local non-root test environment shows one pre-existing root-only permission error
@@ -321,19 +336,24 @@ inventory/migration-plan maps.
 
 ## 9. Prioritised next actions
 
-1. **Preservation blockers:** prioritise independent off-N100 verified backups of
-   the four supplement originals (17.52 GB), private package and LUKS header/recovery
-   materials; complete owner diagnostics for `/srv/geocities/preservation` and
-   `/home/n100` metadata. GEO49 privileged install/activation and controlled
-   cutover await explicit owner approval; afterward validate reboot persistence,
-   native service auth/sessions and then execute staged migration with separate
-   cleanup approval. Mainframe remains independent.
-2. **Missing-reference population study:** aggregate unique/repeat/source-site/
-   platform census is now reproducible via `missing-audit`; next investigate the
-   high-spread and high-repeat candidate targets in private detail, define bounded
-   recovery experiments and false-positive/precision baselines (for example
-   `/pictures/`, `/clipart/`, `/images/`, yimg/visit hosts and shared filenames),
-   and keep aggregate-only publication.
+1. **Preservation and Gate 2 blockers:** Gate 1 migration is owner-accepted (1
+   January 2027); originals and rollback materials remain retained. Gate 2 stays
+   HOLD pending independent off-N100 verified backups of the four supplement
+   originals (17.52 GB), private package and LUKS header/recovery materials, plus
+   verified OpenCode state backup and separate owner approval; complete owner
+   diagnostics for `/srv/geocities/preservation` and `/home/n100` metadata. Do not
+   delete originals or begin cleanup. Reboot persistence remains to be validated
+   separately. Mainframe remains independent and untouched.
+2. **Next substantive reconstruction task — missing-reference and shared-resource
+   recovery study:** the aggregate unique/repeat/source-site/platform census is
+   reproducible via `missing-audit`; investigate the high-spread and high-repeat
+   unresolved targets in private detail, build an evidence-graded shared-resource
+   candidate catalogue from exact URL, content-hash and temporal/capture evidence,
+   define bounded recovery experiments with false-positive/precision and temporal
+   validity baselines (for example `/pictures/`, `/clipart/`, `/images/`,
+   yimg/visit hosts and shared filenames), and add sanitised/synthetic regression
+   fixtures for observed quirks. Keep aggregate-only publication and no automatic
+   substitution.
 3. **Evidence-based reference/redirect/identity ledger:** meta-refresh extraction/
    classification and an optional private JSONL observation sidecar are now
    implemented read-only; next extend to bounded link/directory/profile/list and

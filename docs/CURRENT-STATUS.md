@@ -1,15 +1,18 @@
-## GEO51 — owner-confirmed storage migration checkpoint (1 January 2027)
+## GEO51 — Gate 1 owner acceptance: PASS (1 January 2027)
 
-**Current action: complete Gate 1 Block 6 post-cutover verification in [GEO49.2 immediate storage migration](GEO49.2-STORAGE-MIGRATION.md).** Owner-reported Blocks 1–5 are complete; the read-only local state and preflight correction are recorded below. Owner confirmed:
+**Current action: resume the actual GeoCities reconstruction project. Gate 1 is independently accepted by the owner; Gate 2 remains HOLD.** The frozen `geo49-1.1.0` release package and all original/rollback materials remain unchanged.
 
-- `/srv/geocities` mounted on Samsung ext4 with `rw,nosuid,nodev,noexec`.
-- **Gate 1 Block 1 PASS (exit 0):** root-staged pinned GEO49.1 tools, validated 32-entry inventory/storage identity and prepared Samsung directories.
-- **Gate 1 corrected Block 2 PASS (exit 0):** all 32 historical research trees copied and verified at `/srv/geocities/sources/research/<name>`; final marker `GEO49_GATE1_SOURCES_OK`. A prior failed attempt placed no final destination; incomplete staging was removed before successful retry. Originals retained.
-- **Blocks 3–5 complete (owner-reported; local read-only state checked):** repository resynchronised on Samsung with owner-only preservation and admin inputs; OpenCode stopped gracefully and quiescent state/database/attachments copied with SQLite integrity `ok`; repository compatibility symlink and shell environment point to Samsung; `/tmp/opencode` compatibility symlink resolves to Samsung with matching device/inode; OpenCode restarted with existing authentication and explicit loopback binding on port 49374. Complete per-file logs were not independently examined by the agent.
+Independent owner terminal and OpenCode Desktop verification completed successfully; this owner acceptance is separate from hosted CI and agent-run local checks:
 
-**Pending:** Gate 1 Block 6 final independent verification (live Desktop/Tailscale, session/attachment access, research read-only and physical storage verification). Direct-source POSIX ACL correction and the verified historical dangling-symlink preflight policy are complete locally with regression tests; corrected Block 6 command is in the runbook. Work one block at a time from an independent owner shell; avoid competing agent edits.
+- Owner terminal receipts: `GEO49_GATE1_VERIFICATION_OK` (exit 0) and `GEO51_OLD_STORAGE_ISOLATION_OK` (exit 0). Active repository at acceptance: `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`.
+- Research storage: **32/32** trees readable, traversable and read-only; **31/31** populated trees sampled and hashed, with the remaining tree confirmed legitimately empty; both historical dangling symbolic links preserved.
+- OpenCode/Desktop: existing Desktop conversations and DeepSeek responses verified. A new attachment was uploaded, read correctly and physically stored on Samsung ext4. All five retained old-state directories reported zero entries newer than the migrated service PID file. Historical attachments were not individually identified, but original temporary storage passed checksum-based migration verification.
+- Reported CI is distinct from owner verification: the post-candidate Ubuntu 26.04 compatibility run [53130811746](https://github.com/NixMcRetro/GeoCities/actions/runs/53130811746) completed success for all six jobs at code commit `5d0145b` (synthetic/automated validation); the later docs-only commit `ca8b845` did not trigger CI. The frozen release package remains at manifest SHA-256 `5a034c35666c0cf78871ba3141eefa62053f90ebae935e70edada60f7659c15d`; no new release candidate was created.
+- Gate 1 process details and receipts: [GEO49.2 storage migration](GEO49.2-STORAGE-MIGRATION.md), [GEO49 synthetic test results](GEO49-TEST-RESULTS.md) and [handover](HANDOVER.md).
 
-**Gate 2 HOLD:** no removal of original research, old working data or mounts before validated cutover, verified independent encrypted off-N100 backups of restricted materials, preservation/LUKS recovery and OpenCode state, and separate owner approval. Never publish private inventories, UUID, credentials or captured archive data. Mainframe untouched. Reboot automation/further infrastructure engineering deferred. Resume actual GeoCities reconstruction after migration validation.
+**Gate 2 HOLD:** no removal of original research, old working data, rollback materials or mounts before independent encrypted off-N100 backup verification of restricted materials, preservation/LUKS recovery and OpenCode state, plus separate owner approval. Never publish private inventories, UUID, credentials or captured archive data. Mainframe untouched. Reboot automation/further infrastructure work remains deferred.
+
+**Next substantive reconstruction task:** bounded evidence-led missing-reference and shared-resource recovery study from the existing test-bed aggregate baseline (R10/R3): inspect high-repeat/high-spread unresolved targets in private detail, build an evidence-graded candidate catalogue and sanitised/synthetic regression fixtures, and measure precision/false-positive and temporal-validity limits without automatic merging, live fallback, original mutation or bulk downloads. Existing backlog: [roadmap](ROADMAP.md), [research register](RESEARCH-REGISTER.md) and [historical addressing requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
 
 ---
 ## GEO51 Gate 1 Block 6a — ACL correction and historical dangling symlinks (1 January 2027)
@@ -18,7 +21,7 @@ The Samsung storage cutover has succeeded (repository, OpenCode config/session
 database/attachments/persistent data, temporary attachments and environment
 configuration on `/srv/geocities`; SQLite integrity verified; service explicitly
 started on loopback `127.0.0.1:49374` with existing authentication). Gate 1
-remains pending final Block 6 verification; Gate 2 remains **HOLD** until
+was subsequently owner-accepted (see top section); Gate 2 remains **HOLD** until
 independent off-N100 backup verification and separate owner approval. No
 original data or historical links were removed or rewritten; Mainframe untouched.
 
@@ -29,8 +32,8 @@ original data or historical links were removed or rewritten; Mainframe untouched
   and a permission metadata backup exists in the root-only staging area.
 - **Historical dangling symlinks:** independent inspection confirmed exactly two
   historical dangling symlinks, present identically as symbolic links in the
-  original and migrated trees with identical relative targets, resolving within
-  their respective trees, and nonexistent targets in both locations. They are
+  original and migrated trees with relative targets resolving within their
+  respective trees, and nonexistent targets in both locations. They are
   preserved unchanged; they are not migration defects and must not be deleted,
   repaired or rewritten.
 - **Preflight policy correction:** `geocities_rebuild/geo49/preflight.py` now

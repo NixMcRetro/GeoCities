@@ -10,14 +10,26 @@ development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
-**Immediate priority — storage migration (1 Jan 2027):** follow the single
-owner-operated [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
-to move existing sources, repository, OpenCode config/sessions/attachments and
-preservation materials to `/srv/geocities`, validate, and resume GeoCities
-development. Do not add infrastructure/recovery scope or new release candidates
-until migration is complete; automatic reboot recovery and interrupted-work
-orchestration are deferred. Mainframe untouched; privileged/destructive commands
-only with owner approval.
+**Storage migration status (1 Jan 2027):** Gate 1 is **owner-accepted PASS**
+under the [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
+(existing sources, repository, OpenCode config/sessions/attachments and
+preservation materials are on `/srv/geocities`; owner terminal and Desktop
+receipts recorded in [Current Project Status](CURRENT-STATUS.md) and
+[GEO49 test results](GEO49-TEST-RESULTS.md)). The frozen `geo49-1.1.0` release
+package is unchanged. **Gate 2 remains HOLD** pending verified independent
+off-N100 backups and separate owner approval; originals and rollback materials
+remain retained. Automatic reboot recovery and interrupted-work orchestration
+are deferred. Mainframe untouched; privileged/destructive commands only with
+owner approval.
+
+**Next substantive reconstruction task:** conduct a bounded, evidence-led
+missing-reference and shared-resource recovery study from the existing test-bed
+aggregate baseline (R10/R3). Inspect high-repeat/high-spread unresolved targets
+in private detail, build an evidence-graded candidate catalogue using exact URLs,
+content hashes and temporal/capture evidence, create sanitised/synthetic
+regression fixtures for observed quirks, and measure precision, false positives
+and temporal validity on bounded subsets. Do not auto-merge, follow live links,
+mutate originals, publish private identities or start unrestricted processing.
 
 **GEO49 infrastructure workstream (unprivileged preparation only):** see
 [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md), the

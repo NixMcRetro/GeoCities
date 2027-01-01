@@ -1,6 +1,36 @@
 # Current development handover
 
-**Current restart point (1st January 2027):** read [Current Project Status](CURRENT-STATUS.md), then the **immediate storage migration runbook** [GEO49.2 storage migration](GEO49.2-STORAGE-MIGRATION.md) (owner priority changed to moving files to `/srv/geocities` and resuming development; infrastructure expansion deferred). Current migration state: owner-reported Gate 1 Blocks 1–5 complete on Samsung with originals retained; direct-source POSIX ACL correction and historical dangling-symlink preflight policy now pass locally with 26 GEO49 tests and read-only live preflight (`research_dangling_symlinks_permitted: 2`); final Block 6 owner verification and Gate 2 independent-backup approval remain pending. Then read the [GEO49 recovery and migration plan](GEO49-RECOVERY-AND-MIGRATION.md), [GEO49.1 security review](GEO49-SECURITY-REVIEW.md), [owner runbook](GEO49-OWNER-RUNBOOK.md), [synthetic test results](GEO49-TEST-RESULTS.md), [production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md), the [research register](RESEARCH-REGISTER.md), the [preservation and reproducibility audit](PRESERVATION-AUDIT.md), the [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md), the [historical addressing, URL resolution and shared-resource requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md), then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The ultimate objective is a historically faithful, practically browsable private GeoCities reconstruction potentially incorporating the full Archive Team collection and complementary sources; the current ~18 GB collection is a research, development and validation test bed, and successful current browsing is an interim milestone, not completion. The preservation audit records the reconstructed research chronology, accessible and inaccessible artifacts, source recoverability split, experimental reproducibility evidence, clean-install instructions, owner read-only diagnostics and the outstanding requirements before the N100 can be treated as disposable. The private preservation package is not in Git and must be copied off the N100; the four supplement source archives are not verified as publicly recoverable. The planned 1 TB source + 2 TB working drives are future capacity, not installed; see current-versus-future feasibility in the scope assessment. The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
+**Current restart point (1st January 2027):** read [Current Project Status](CURRENT-STATUS.md), then the **storage migration runbook and acceptance record** [GEO49.2 storage migration](GEO49.2-STORAGE-MIGRATION.md). **Gate 1 owner acceptance: PASS** (independent terminal and OpenCode Desktop checks; active repository `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`); originals and rollback materials remain retained and **Gate 2 remains HOLD** pending independent off-N100 backup verification and separate owner approval. The frozen `geo49-1.1.0` release package is unchanged. The hosted CI run `53130811746` success at `5d0145b` is reported automated validation, distinct from owner acceptance. Resume the actual GeoCities reconstruction project with the next substantive task: a bounded evidence-led missing-reference/shared-resource recovery study from the existing aggregate baseline, with synthetic/sanitised regression fixtures and false-positive/temporal-validity measurements, without automatic merging or live fallback. Then read the [GEO49 recovery and migration plan](GEO49-RECOVERY-AND-MIGRATION.md), [GEO49.1 security review](GEO49-SECURITY-REVIEW.md), [owner runbook](GEO49-OWNER-RUNBOOK.md), [synthetic test results](GEO49-TEST-RESULTS.md), [production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md), the [research register](RESEARCH-REGISTER.md), [roadmap](ROADMAP.md), the [preservation and reproducibility audit](PRESERVATION-AUDIT.md), the [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md), the [historical addressing, URL resolution and shared-resource requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md), then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The ultimate objective is a historically faithful, practically browsable private GeoCities reconstruction potentially incorporating the full Archive Team collection and complementary sources; the current ~18 GB collection is a research, development and validation test bed, and successful current browsing is an interim milestone, not completion. The preservation audit records the reconstructed research chronology, accessible and inaccessible artifacts, source recoverability split, experimental reproducibility evidence, clean-install instructions, owner read-only diagnostics and the outstanding requirements before the N100 can be treated as disposable. The private preservation package is not in Git and must be copied off the N100; the four supplement source archives are not verified as publicly recoverable. The planned 1 TB source + 2 TB working drives are future capacity, not installed; see current-versus-future feasibility in the scope assessment. The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
+
+## GEO51 Gate 1 owner acceptance — 1 January 2027
+
+**Gate 1 independently accepted by the owner: PASS.** Owner terminal receipts
+`GEO49_GATE1_VERIFICATION_OK` and `GEO51_OLD_STORAGE_ISOLATION_OK` exited 0 at
+active repository `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`. 32/32 research
+trees were readable, traversable and read-only; 31/31 populated trees were
+sampled and hashed; the remaining tree was confirmed legitimately empty (0
+entries, no access/traversal error), resolving the earlier 31/32 sampling result
+as a test assumption rather than an access defect. Both historical dangling
+symbolic links were preserved. Existing Desktop conversations and DeepSeek
+responses were verified; a new attachment was uploaded, read and stored on
+Samsung ext4. All five retained old-state directories reported zero entries
+newer than the migrated service PID file; historical attachments were not
+individually identified, but original temporary storage passed checksum-based
+migration verification.
+
+The frozen `geo49-1.1.0` release package remains at manifest SHA-256
+`5a034c35666c0cf78871ba3141eefa62053f90ebae935e70edada60f7659c15d`; no new
+release candidate was created. Hosted CI run `53130811746` succeeded for all
+six jobs at code commit `5d0145b`; that is reported automated/synthetic
+validation, separate from independent owner acceptance at `ca8b845` (docs-only
+commit, no CI trigger).
+
+**Gate 2 remains HOLD** pending verified independent off-N100 backups and
+separate owner approval. Do not delete originals, remove rollback materials or
+modify Mainframe. **Next substantive reconstruction task:** bounded evidence-led
+missing-reference/shared-resource recovery study from the existing aggregate
+baseline, with sanitised/synthetic regression fixtures and false-positive and
+temporal-validity measurements; no automatic merging or live fallback.
 
 ## Controlling alpha checkpoint - 14th December 2026
 

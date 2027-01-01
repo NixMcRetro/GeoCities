@@ -34,8 +34,8 @@ root-only copies/cutover.
   in the root-only staging area.
 - **Historical dangling symlink finding:** independent inspection confirmed
   exactly two historical dangling symlinks. Both exist as symbolic links in the
-  original and migrated research trees, have identical relative targets, resolve
-  within their respective trees, and have nonexistent targets in both locations.
+  original and migrated research trees, have relative targets resolving within
+  their respective trees, and have nonexistent targets in both locations.
   They are preserved unchanged; do not delete, repair or rewrite them. Preflight
   now permits only relative, lexically internal, non-escaping, non-cyclic,
   non-special-target dangling links and reports
@@ -45,8 +45,41 @@ root-only copies/cutover.
   The pinned `geo49-1.1.0` release package remains frozen for Gate 1 staging;
   Block 6 runs the corrected repository preflight directly. No new release
   candidate was built.
-- Gate 1 remains pending final Block 6 independent verification; Gate 2 remains
-  HOLD. Originals are retained; Mainframe is untouched.
+- Gate 1 was owner-accepted on 1 January 2027 (see below); Gate 2 remains HOLD.
+  Originals are retained; Mainframe is untouched.
+
+### Gate 1 owner acceptance (1 January 2027)
+
+**Gate 1 result: PASS — independently accepted by the owner.**
+
+Independent owner terminal checks and OpenCode Desktop functional checks
+completed successfully:
+
+- `GEO49_GATE1_VERIFICATION_OK` — exit 0.
+- `GEO51_OLD_STORAGE_ISOLATION_OK` — exit 0.
+- Active repository at acceptance:
+  `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`.
+- Research access: 32/32 trees readable, traversable and read-only; 31/31
+  populated trees sampled and hashed, with the remaining tree confirmed
+  legitimately empty (not an access or traversal defect); both historical
+  dangling symbolic links preserved.
+- OpenCode Desktop: existing conversations and DeepSeek responses verified.
+- Attachment path: a new attachment was uploaded, read correctly and physically
+  stored on Samsung ext4.
+- Old-state isolation: all five retained old-state directories reported zero
+  entries newer than the migrated service PID file. Historical attachments were
+  not individually identified, but original temporary storage passed checksum-
+  based migration verification.
+
+Owner acceptance is independent evidence from the hosted synthetic CI run
+`53130811746` (success for all six jobs at code commit `5d0145b`; the later
+docs-only commit `ca8b845` did not trigger CI) and from agent local checks. The
+frozen `geo49-1.1.0` release package remains unchanged.
+
+The blocks below are retained as the auditable Gate 1 procedure and rollback
+reference; do not rerun migration blocks after acceptance. Gate 2 remains
+**HOLD** pending verified independent off-N100 backups and separate owner
+approval; do not delete originals or rollback materials.
 
 Run blocks **one at a time from an independent root/owner console or SSH shell**
 (not inside the OpenCode session being stopped); verify the printed markers
@@ -427,7 +460,7 @@ under `/srv/geocities/work/opencode/...` and tmp under
 authentication remains from copied `~/.config/opencode/service.json`; do not
 print or paste secrets.
 
-## Block 6 — Post-cutover verification
+## Block 6 — Post-cutover verification (owner-accepted 1 January 2027)
 
 ```sh
 sudo bash -euo pipefail -s <<'GEO49_GATE1_VERIFY'
@@ -551,7 +584,8 @@ GEO49_GATE1_ROLLBACK_START
 
 ## Gate 2 — independent backups and deferred cleanup
 
-Gate 2 is separate and requires new owner approval. Do not remove originals yet.
+**Gate 2 remains HOLD after Gate 1 acceptance.** It is separate and requires new
+owner approval. Do not remove originals, rollback copies or old mounts yet.
 Before any cleanup, establish verified off-N100 copies of:
 
 1. Four restricted supplement archives (`17,523,763,033` bytes total) from

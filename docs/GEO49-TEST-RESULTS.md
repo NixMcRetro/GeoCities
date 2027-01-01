@@ -140,3 +140,43 @@ Block 6 verification remains owner-operated.
   frozen package with current sources and therefore reports expected drift
   after this post-candidate preflight fix; its PASS applies to candidate commit
   `abfa5f2`. Block 6 runs the corrected repository module directly.
+
+## GEO51 independent owner acceptance (1 January 2027)
+
+**Independent owner terminal and OpenCode Desktop verification: PASS.** This is
+owner-operated acceptance evidence, distinct from hosted CI and agent local
+checks, which cannot substitute for it.
+
+Owner-supplied final receipts:
+
+- `GEO49_GATE1_VERIFICATION_OK` — exit 0; `GEO51_OLD_STORAGE_ISOLATION_OK` —
+  exit 0.
+- Active repository at acceptance:
+  `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`.
+- 32/32 research trees readable, traversable and read-only. All 31 populated
+  trees were successfully sampled and hashed; the remaining tree was confirmed
+  legitimately empty (0 entries, no access/traversal error), so the earlier
+  **31/32** sampling result was an inappropriate assumption that every tree was
+  populated, not an access defect.
+- Both historical dangling symbolic links were preserved.
+- Existing OpenCode Desktop conversations and DeepSeek responses were verified.
+- A new attachment was uploaded, read correctly and physically stored on
+  Samsung ext4.
+- All five retained old-state directories reported zero entries newer than the
+  migrated service PID file. Historical attachments were not individually
+  identified, but original temporary storage passed checksum-based migration
+  verification.
+
+**CI versus independent verification:** the post-candidate Ubuntu 26.04
+compatibility run
+[53130811746](https://github.com/NixMcRetro/GeoCities/actions/runs/53130811746)
+completed success for all six jobs at code commit `5d0145b`; that is hosted
+automated/synthetic validation. The later docs-only commit `ca8b845` did not
+trigger CI. Independent owner acceptance above was performed on the live
+migrated environment at `ca8b845`.
+
+**Frozen release and gate status:** `geo49-1.1.0` remains frozen at manifest
+SHA-256 `5a034c35666c0cf78871ba3141eefa62053f90ebae935e70edada60f7659c15d`;
+no new release candidate was created. **Gate 2 remains HOLD** pending verified
+independent off-N100 backups and separate owner approval; originals and rollback
+materials remain untouched.
