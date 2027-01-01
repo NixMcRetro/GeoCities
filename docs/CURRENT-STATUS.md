@@ -6,6 +6,35 @@
 
 # Current Project Status
 
+## Preservation and reproducibility audit - 1 January 2027
+
+All 32 accessible read-only research mounts were inventoried (229,816 files,
+26.99 GB / 25.14 GiB), the public repository was verified from a fresh GitHub clone
+at `25da882e0a75fad683572cf0f2f8dfdd2c8de4b9` (42 targeted tests passed in
+28.327 s), and a private preservation package was checksum-verified. Full findings,
+chronology, artifact classification, missing material, clean-install instructions
+and tested reproduction commands are in [Preservation audit](PRESERVATION-AUDIT.md).
+
+Experimental reproducibility verified byte-identical rebuilds of the Geo22-Pilot
+reconstruction (7,134 files, 464 MiB, historical commit `b9f6649`) and the Geo26C
+catalogue (535,449,600 bytes, historical builder commit `748ab93`). All eight Geo21
+source archives (18.13 GB) match published Archive.org MD5/SHA-1 metadata, though
+direct HTTP retrieval returned an anti-bot/403 challenge and was not attempted as a
+download. Historical Git code blobs and source snapshots were reconciled; 513
+non-Git research file instances (10.3 MB) exist only on the N100 and are retained
+in the private package.
+
+**The N100 is not yet declared safe to erase.** Before erasure: copy the private
+package off-device and verify it; obtain inventory or confirmation for the
+inaccessible `/home/n100` entries (its link count suggests additional unmounted
+entries), the external SSD and private Drive handover; and confirm reliable access
+to or preserve the original archives. The eight originals, private streams/evidence
+and scripts are not in Git; only a sanitised inventory and findings are published.
+The 1 January 2027 owner checkpoint remains controlling: preserve and decouple from
+the N100 first, then deliver the smallest useful private browsing outcome; Geo41D2B,
+Geo41D2C, Geo41E, further storage optimisation and extra synthetic capacity work
+remain deferred optional engineering, not prerequisites.
+
 16th December 2026 AEDT - Geo38 activation following Geo37 representative metadata studies and Geo36 synthetic capacity acceptance. This is the public, concise operational index. Earlier dated entries in other documents are retained as historical evidence; their branch names, pending results, approval statements, and next actions are not necessarily current. The [technical catalogue log](SQLITE-CATALOGUE.md) and independently inspected CI logs govern detailed engineering claims. The permanent private handover remains the separate continuity and evidence record; do not publish private links, original archive material, or inventories here.
 
 ## Operational Position
@@ -60,6 +89,7 @@ Corrected near-ceiling verified: 13,824 / 14,000 sources, 223,488 / 225,000 refe
 | --- | --- |
 | [README](../README.md), [agent instructions](../AGENTS.md) | Public overview, contributor and safety contract |
 | [Current handover](HANDOVER.md), [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) | Restart, decisions, direction; earlier sections historical |
+| [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artifact inventory, reproducibility evidence, clean-install instructions and N100-erasure requirements |
 | [Alpha](ALPHA.md), [SQLite catalogue](SQLITE-CATALOGUE.md), [benchmark plan](BENCHMARK-PLAN.md) | Pilot scope, current detailed engineering log and experimental methodology |
 | [Phase 3](PHASE-3.md), [Phase 4](PHASE-4.md), [Phase 5](PHASE-5.md) | Historical implementation and assurance evidence; not current activation |
 | [Phase 5E acceptance](PHASE-5E-ACCEPTANCE.md), [7z gate](7Z-DECODER-GATE.md) | Suspended specialist diagnostics and outstanding assurance requirements |

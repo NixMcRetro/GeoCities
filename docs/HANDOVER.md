@@ -1,6 +1,6 @@
 # Current development handover
 
-**Current restart point (15th December 2026 AEDT):** read [Current Project Status](CURRENT-STATUS.md) first, then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
+**Current restart point (1st January 2027):** read [Current Project Status](CURRENT-STATUS.md), then the [preservation and reproducibility audit](PRESERVATION-AUDIT.md), then the latest [SQLite catalogue engineering log](SQLITE-CATALOGUE.md). The preservation audit records the reconstructed research chronology, accessible and inaccessible artifacts, experimental reproducibility evidence, clean-install instructions and the outstanding requirements before the N100 can be treated as disposable. The private preservation package is not in Git and must be copied off the N100. The dated entries below are preserved history, not current branch, pending-run, or machine approval instructions. Main is the active branch; do not change historical refs. The private permanent handover is maintained separately.
 
 ## Controlling alpha checkpoint - 14th December 2026
 

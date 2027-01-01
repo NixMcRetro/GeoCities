@@ -1,6 +1,25 @@
 # Reconstruction roadmap
 
-**Current priorities (15th December 2026 AEDT):** [Current Project Status](CURRENT-STATUS.md) supersedes earlier operational checkpoints. Reconcile corrected near-ceiling CI, validate opt-in physical dependency format v2 independently, then consider evidence-led synthetic capacity increases. Preserve all previous regression coverage. Native ingestion, production selection, Stage D, Phase 5F, and deployment remain gated.
+**Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint in
+[Current Project Status](CURRENT-STATUS.md) and the
+[preservation audit](PRESERVATION-AUDIT.md) supersede earlier roadmaps.
+
+1. **Preservation independence first:** copy the 29 MB private preservation package
+   off the N100 and verify it; resolve access to the unlisted `/home/n100` entries,
+   the external SSD and the private handover; confirm reliable access to or preserve
+   the eight verified Archive.org source archives. Do not treat the N100 as
+   disposable until these are explicitly closed.
+2. **Smallest useful private browsing outcome:** validate the existing bounded
+   `international_pilot` build and private browsing path end-to-end from preserved
+   sources on a replacement host, fix concrete blocking defects, and record what is
+   must-have versus optional fidelity/scale enhancement.
+3. **Deferred optional engineering:** Geo41D2B exact/folded union, Geo41D2C
+   missing-ID shifts, Geo41E integration, further V3 storage optimisation/default
+   promotion, extra synthetic capacity profiles and collection-scale packaging are
+   not required for a scoped useful result. Retain their evidence and code, but
+   revisit only for a concrete need and with approval.
+4. Existing preservation, source-authority, private-only and approval gates remain
+   unchanged. Preserve all previous regression coverage.
 
 ## Scope of this branch
 

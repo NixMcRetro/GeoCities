@@ -1,0 +1,398 @@
+# Preservation, reproducibility and research chronology audit
+
+1 January 2027. This document is the authoritative preservation and reproducibility
+record following the 1 January 2027 owner scope checkpoint. It records what exists,
+what is only on the N100, what was experimentally verified, and what remains before
+the N100 can safely be erased. Sensitive contents, private paths and raw historical
+manifests stay outside Git; only sanitised technical findings are published here.
+
+**Status: the N100 is not yet declared safe to erase.** The public repository is
+recoverable from GitHub and a small private preservation package has been produced
+and checksum-verified, but that package must be copied off the N100 and verified
+there, the eight original source archives are only verified as downloadable metadata
+(not re-downloaded), and part of `/home/n100` remains unreadable to the `geocities`
+account.
+
+## 1. Method and scope
+
+Read-only inventory of all 32 mounted research directories, the public Git repository
+and user-accessible locations on the intended Ubuntu Server 26.04.1 LTS x86-64 N100.
+Inventory used filenames, sizes, permissions, timestamps, content hashes, archive
+structure and sanitised aggregate results. No original research mount was modified.
+Synthetic and reproducibility tests ran in disposable `/tmp/opencode` directories.
+One private preservation archive was written to the account's local, Git-ignored
+`.geocities-private/` directory; it is not part of the public repository and must be
+copied off-device.
+
+Observed software environment: Ubuntu 26.04.1 LTS, kernel 7.0.0-56-generic, 4 CPUs,
+14 GiB visible RAM (16 GB physical), Python 3.14.4, SQLite 3.46.1, Git 2.53.0,
+GNU tar 1.35, XZ Utils 5.8.3, 7-Zip 26.00, GCC 15.2.0, no system `sqlite3` CLI and
+no `/usr/include/lzma.h`. No system packages were installed.
+
+## 2. Accessible research inventory
+
+All 32 entries under the read-only research mount tree were inventoried: 229,816
+regular files, 26,992,259,290 bytes (25.14 GiB). Logical stage names below omit the
+mount-specific random suffixes. Static reconstruction outputs and payloads account
+for most files; source archives account for most bytes.
+
+| Logical stage / directory | Files | Bytes | Nature |
+| --- | ---: | ---: | --- |
+| Geo21-Archives | 8 | 18,130,666,987 | Eight original source archives |
+| Geo22-Pilot | 7,135 | 470,759,459 | Real single-archive pilot reconstruction |
+| Geo22-Combined | 25,237 | 1,253,220,519 | Two-archive combined reconstruction |
+| Geo22-Affinity | 25,237 | 1,250,323,034 | Source-affine variant |
+| Geo22-Objects | 22,394 | 1,028,721,393 | Content-addressed payload variant |
+| Geo22-Browse | 1 | 32,998 | Historical pilot script only |
+| Geo23-Browse (two mounts) | 2 | 65,996 | Historical pilot scripts only |
+| Geo23-Replay | 1 | 36,897 | Historical pilot script only |
+| Geo24-JCN | 147,834 | 3,845,513,543 | Three-archive reconstruction (largest output) |
+| Geo24-Chronology | 1 | 57,348 | Historical pilot script only |
+| Geo24-Missing | 1 | 47,182 | Historical pilot script only |
+| Geo25-Browse | 1 | 62,782 | Historical pilot script only |
+| Geo25-Cases | 1 | 79,983 | Historical pilot script only |
+| Geo25-Dates | 1 | 93,447 | Historical pilot script only |
+| Geo25-Verify | 1 | 69,914 | Historical pilot script only |
+| Geo26C | 3 | 535,465,744 | SQLite catalogue and completion report |
+| Geo26D | 0 | 0 | Empty directory |
+| Geo36-Native | 364 | 4,979,024 | Source snapshot plus native benchmark logs |
+| Geo36-Adaptive | 361 | 4,947,419 | Source snapshot plus adaptive benchmark logs |
+| Geo37-Distribution | 1 | 1,211 | Aggregate distribution log |
+| Geo37-Probes | 2 | 87,934,620 | Aggregate log plus probe scratch SQLite database |
+| Geo38-Selection | 31 | 1,248,508 | Selection log, private binding, code snapshot |
+| Geo39-Batches | 6 | 67,278 | Batch plan logs, private plans, planner source |
+| Geo39B-Synthetic | 344 | 2,939,924 | Synthetic qualification fixture, logs, receipts |
+| Geo39C-Batch1 | 40 | 3,519,361 | Batch 1 evidence, receipts, two streams |
+| Geo39D-Representative2-6 | 72 | 18,911,764 | Batches 2-6 evidence and two streams each |
+| Geo39E-Challenge7-13-15 | 96 | 76,528,855 | Batches 7-13 and 15 evidence and two streams each |
+| Geo40-Batch14 | 42 | 1,354,991 | Malformed singleton refusal evidence |
+| Geo40D-SyntheticCapacity | 72 | 6,650,371 | Synthetic capacity qualification |
+| Geo40E-HistoricalCapacity | 52 | 258,054,816 | Nine historical capacity databases and reports |
+| geocities-native | 475 | 9,903,922 | Geo14-20 native diagnostics, scripts, logs, source |
+
+Inaccessible or unverified locations:
+
+- `/home/n100` is owned by another account with mode `0750`; the `geocities` account
+  cannot read its top level. Its directory link count is 49, while 32 child
+  directories are bind-mounted. Up to about 15 additional entries may exist under
+  `/home/n100`; their names and contents cannot be determined without access.
+- `/root`, `/var/lib/docker` contents and other users' homes are not readable.
+- No external SSD or archive disk is mounted under `/media` or `/mnt` at audit time.
+- The permanent private Google Drive handover and any N100-account private evidence
+  were not accessible from this session.
+- Mainframe infrastructure was neither inspected nor modified.
+
+## 3. Research chronology reconstructed from mounts and Git
+
+Private `GeoXX` directory labels and public commit labels overlap but are not always
+one-to-one; mapping below uses file contents, blob identity, commits and dates.
+
+- **Geo14-20 native validation (13th-14th December 2026).** N100 capability and
+  containment work: delegated cgroup lifecycle, scalar LZMA1EXT ABI, independent
+  7zz oracle, disk/virtual cursor trials, watchdog and two-stage decoder receipts.
+  `geocities-native` contains 475 files, including 334 non-Git file instances not
+  present in commit trees: C launchers, supervisors, experiment pins, captured
+  receipts and logs. Its `source` snapshot matches commit
+  `7f18020ba960f9bc9b1442dc85b0f96fcf94aa9a` file-for-file (141 files) and is
+  redundant. Live fs-verity and delegated cgroup limits remained unavailable or
+  restricted; the specialist containment campaign was suspended, not waived.
+- **Geo21 source acquisition and synthetic demo (14th December 2026).** The private
+  `Geo21-Archives` directory holds eight source files (18.13 GB) from Archive.org
+  items, including both SpindleyQ archives, the JCN grab, Latecomer, both Santiago
+  files and two single-volume 7z extracts of `geocities/YAHOOIDS` TAR data. Public
+  commits `54d7ae5` and `70e510f` use the same Geo21 label for the synthetic browsable
+  demo; they are a separate line of work from the private archive staging directory.
+- **Geo22 real bounded pilot and storage variants (14th December 2026).** The first
+  script (`pilot.py` blob `7837696b...`, commit `b9f6649`) reconstructed the
+  208,422,572-byte mirrors-SpindleyQ archive into 7,134 files: 3,694 entries, 3,565
+  regular files, 3,486 distinct payloads, 231,670,740 payload bytes, 48 sites and
+  14,305 missing references. Later iterations added two-archive combination
+  (`46ca599`), source-affine resolution (9,362 affine references, 81 conflicts),
+  content-addressed payload storage (605,839,517 logical bytes reduced to
+  382,923,796 stored bytes) and browsing aliases. All historical `pilot.py` blobs
+  exist in Git history.
+- **Geo23-25 browsing, chronology and acceptance scripts (14th December 2026).**
+  Mounts contain historical pilot scripts for browse/replay, case groups, date
+  evidence, missing reports and verifier automation, without retained full outputs.
+  Public commits `4acdbca` through `f058f31` implement the corresponding features.
+- **Geo24 three-archive reconstruction (14th December 2026).** The JCN-inclusive
+  three-archive run produced 82,071 entries, 77,521 regular files, 70,310 distinct
+  payloads, 1,899,893,106 logical payload bytes, 31,019 HTML pages, 604,346 missing
+  references, 483 conflicts and 9,362 source-affine references. Its 259,799,730-byte
+  manifest (SHA-256 `c8b853c365689facdd7bb1ec1ded0dffb0cfed58dfba01b89641a3812579033e`)
+  is the base for later catalogue and metadata studies.
+- **Geo26 catalogue and missing stage records (14th December 2026).** `Geo26C`
+  imported the Geo24 manifest into a 535,449,600-byte SQLite catalogue: 82,071
+  records, 604,346 missing rows and 9,362 source-affine rows. `Geo26D` is empty;
+  Geo26A/B and the reason for the empty D directory are not present in accessible
+  mounts. Public documentation does not record Geo22-26 private outputs in detail;
+  this audit reconstructs them from mounts and Git history.
+- **Geo27-35 (14th-15th December 2026).** Public GitHub documentation, commits and
+  CI record catalogue queries, resumable staging/publication, synthetic capacity
+  profiles, adaptive storage v1/v2/v3 and cumulative CI. No dedicated Geo27-35
+  directories exist in the accessible research mounts; raw native logs for those
+  stages are absent here and may exist only in private off-mount records.
+- **Geo36 adaptive/native synthetic capacity (15th December 2026).** Two mounts hold
+  source snapshots matching commits `746575d8...` and `ed9ea60e...` plus benchmark
+  logs. Earlier raw `source.tar.gz` and `code.tar` copies are redundant with Git.
+- **Geo37 metadata distribution and probe multiplicity (15th December 2026).** The
+  aggregate logs record 604,346 missing occurrences, 550,757 not-captured
+  occurrences classified into 3,669,327 postings and 1,388,668 distinct keys;
+  multiplicity groups 1/2/3+ are 994,214/226,984/167,470 keys and
+  994,214/453,968/2,221,145 postings. The 87,932,928-byte scratch database holds
+  only mode/host/path/count rows. The generating script was not found on the mounts
+  or in Git.
+- **Geo38 representative selection (15th December 2026).** A metadata-only selection
+  chose 192 representative and 64 challenge sources from 31,019 text sources,
+  41,438 historical missing occurrences, 97 conflicts and two malformed occurrences,
+  totalling 10,066,868 logical payload bytes. The private selection binding is
+  183,297 bytes; code snapshots match commit `7e311fcc...`.
+- **Geo39 batches (15th December 2026).** Geo39A planned 15 whole-source batches.
+  Geo39B qualified the integration on an invented fixture. Geo39C accepted batch 1,
+  Geo39D accepted batches 2-6 (all 192 representative sources), and Geo39E accepted
+  batches 7-13 and 15 (63 challenge sources). Combined accepted totals are 255
+  sources, 46,225 references, 303,351 postings, 47,821,017 canonical event bytes and
+  9,996,035 logical payload bytes. The non-Git planner, reader and qualification
+  scripts exist only on the N100 mounts.
+- **Geo40 refusal and physical capacity (15th-16th December 2026).** Batch 14 was
+  adjudicated by strict refusal at reference ordinal 120: 119 prefix references,
+  720 postings and 126,789 partial event bytes; it is retained as partial evidence,
+  not an accepted complete reparse. Geo40D qualified the synthetic diagnostic on
+  nine layouts. Geo40E measured the 255 accepted sources across nine V1/V2/V3
+  databases (combined main bytes 51,113,984 / 44,064,768 / 33,120,256) and retained
+  reports and databases.
+- **Geo41-43 (16th December 2026).** Bounded dependency collection code and
+  documentation are in Git only. The 1 January 2027 owner checkpoint explicitly
+  makes these proposed stages optional rather than prerequisites for a useful
+  scoped private browsing result.
+
+Documented unsuccessful or rejected approaches remain valid evidence: the initial
+native Geo14 oracle pin mismatch was a permissions/umask issue and was corrected; the
+first Geo16 B6 external preparation STOP was corrected with inherited read-only null
+stdin; the Geo36 distribution fixture initially failed because source and output
+directories overlapped and was fixed in fixture-only commit `746575d`; the first
+Geo39B launcher checksum parser consumed build-summary output and was corrected;
+live fs-verity returned ENOTTY and delegated cgroup capability remained unavailable
+in hosted CI; Stage D, Phase 5F and production deployment were never activated.
+These items are not reopened by this audit.
+
+## 4. Reconciliation with GitHub and missing artifacts
+
+- The public repository is authoritative for code, documentation, tests and CI
+  history. All five public refs (`main`, `2022-archived`, `WIP-Ubuntu-22.04`,
+  `archive/main-pre-geo22-alpha` and `pull/1`, `pull/2` refs) are reachable. A fresh
+  clone of `https://github.com/NixMcRetro/GeoCities.git` at
+  `25da882e0a75fad683572cf0f2f8dfdd2c8de4b9` compiled and passed 42 targeted tests.
+- All 15 historical `pilot.py` snapshots in Geo22-25 match Git blobs; they are not
+  unique losses. The Geo38 and Geo39B `code` directories and `code.tar` copies match
+  their stated commits file-for-file. The Geo36 and `geocities-native` source trees
+  match Git commits exactly.
+- **513 non-Git file instances (10,319,296 bytes; 307 unique contents,
+  6,643,216 bytes) were found outside Git**, concentrated in Geo36-40 and
+  `geocities-native`. They include private batch/selection bindings, receipts,
+  observation streams, logs, synthetic fixtures, native experiment scripts, C
+  launchers and captured native evidence. They are the main knowledge that exists
+  only on the N100.
+- Some accepted findings depend on these private artifacts: Geo39/40 evidence
+  pins and streams, Geo37 probe aggregate derivation (generator script missing),
+  Geo38 selection binding, and Geo14-20 native evidence. Public summaries alone are
+  not sufficient to reconstruct or verify those exact historical runs without
+  private evidence or fresh execution.
+- Missing or unverified items: Geo26D is empty and Geo26A/B are absent; Geo27-35 raw
+  native logs are absent from mounts; the Geo37 probe database generator is absent;
+  the large Archive Team main collection is not present on accessible mounts (only
+  the eight bounded source files); the permanent private Drive handover and the
+  inaccessible `/home/n100` entries were not inspected.
+- Hypothesis to test later: whether regenerating Geo39/40 from preserved original
+  archives plus corrected path adapters and retained scripts reproduces the exact
+  streams independently. This has not been attempted because it requires original
+  archive access/ingestion approval and potentially long runs.
+
+## 5. Artifact classification
+
+| Artifact | Classification | Evidence / disposition |
+| --- | --- | --- |
+| Public repository and all refs | Reproducible from GitHub; offline copy retained | Fresh clone verified at `25da882e`; Git bundle in private package |
+| Eight Geo21 source archives (18.13 GB) | Downloadable from verified sources, not re-downloaded | MD5 and SHA-1 match Archive.org published metadata for the eight item paths; direct HTTP retrieval returned an anti-bot/403 challenge from this host; local copy is still the only local one |
+| Geo22-Pilot reconstruction | Reproducible from originals and historical Git code; verified experimentally | Full 7,134-file, 464 MiB tree byte-identical on rebuild |
+| Geo22-Combined/Affinity/Objects, Geo24-JCN outputs | Reproducible from originals and pinned Git code; not all re-run at full scale | Historical code blobs present; Geo22-Pilot mechanism validated; Geo24 4 GiB output not recreated |
+| Geo26C catalogue | Reproducible from Geo24 manifest and historical builder; verified experimentally | Byte-identical 535,449,600-byte SQLite rebuild; not copied to private package |
+| Geo26D | Temporary/empty or missing evidence | Zero files; stage explanation unresolved |
+| Geo38 selection binding, Geo39 plans/receipts/streams, Geo40 refusal | Irreplaceable private evidence in practice; retained only on N100 | Streams and receipts independently hash-verified; two passes byte-identical; one copy retained in private package |
+| Geo37 probe-counts database and aggregates | Derived metadata evidence; generator missing | Aggregate log retained; scratch database retained privately to avoid loss of method details |
+| Geo36-40 logs, scripts, synthetic fixtures | Irreplaceable historical evidence or private procedure; retained | 513 non-Git instances; large generated DBs/sites omitted where reproducible |
+| Geo40E nine historical capacity databases | Reproducible from retained streams, catalogue, scripts and pinned environment; reports retained | Report sizes, page counts and integrity independently checked against databases; databases not copied |
+| Geo40D synthetic outputs and databases | Reproducible synthetic fixtures | Scripts, logs and checksums retained; large generated outputs omitted |
+| Geo36/Geo39B code snapshots, `source.tar.gz`, `code.tar` | Redundant | Exact Git commit trees verified |
+| `geocities-native` source snapshot | Redundant | Exact 141-file match to commit `7f18020b` |
+| `7zz` copies, liblzma development package | Downloadable/pinned or redundant | One copy of 7zz and headers are in package as convenience; upstream pins recorded in existing decoder gate |
+| `/home/n100` unlisted entries, external SSD, private Drive | Uncertain/inaccessible | Must be inventoried or explicitly accounted for before erasure |
+
+## 6. Private preservation package
+
+A private archive was created at the local ignored path
+`.geocities-private/preservation-2027-01-01.tar.xz` (28,980,552 bytes), with a
+sidecar SHA-256 file. It is outside Git and must be copied off the N100 and verified
+before erasure. It contains:
+
+- all 513 unmatched non-Git research files, preserving relative directory structure;
+- one copy of each of the 14 accepted private observation streams plus the batch-14
+  partial refusal stream; the excluded second passes are byte-identical and their
+  paths/hashes are recorded;
+- the Geo37 probe database;
+- the Geo24 base manifest, all derived summaries, checksum pins, the historical
+  catalogue builder and the Geo26C completion report;
+- a verified all-refs Git bundle of the public repository;
+- Archive.org source provenance and checksums (originals not duplicated);
+- `MANIFEST.tsv`, `CHECKSUMS.sha256` and validation records.
+
+Package validation: extraction verified all 553 checksum entries with zero failures
+and 554 extracted files. The package deliberately excludes the 18.13 GB originals
+(downloadable), the 535 MB Geo26C catalogue (experimentally reproducible), the
+259 MB reconstructed sites/payloads and the 216 MB Geo40E databases (reproducible
+outputs); exact rebuild instructions and pins are retained.
+
+## 7. Experimentally verified reproducibility
+
+| Experiment | Result |
+| --- | --- |
+| Fresh public clone from GitHub | HEAD `25da882e0a75fad683572cf0f2f8dfdd2c8de4b9`; compile all succeeded; 42 targeted tests passed in 28.327 s |
+| Geo22-Pilot rebuild from `geocities-mirrors-SpindleyQ.tar.gz` using historical commit `b9f6649` code | 7,134 files, 464 MiB; manifest SHA-256 `cb87b62a...`, summary `e7476c26...` and full tree digest `3806b9b7e806e9acba2b3029c845fce04cf7775596e19ccd5774a80560a9d068` all identical; 11.06 s wall, 60,552 KiB peak RSS |
+| Geo26C catalogue rebuild from Geo24 manifest using historical builder blob `10bc1f22...` | 535,449,600 bytes; SHA-256 `64e781d2c5b8f159d0836ec8c04eefca2851482e0053b9b76b89d0310676c014` byte-identical; 32.33 s wall, 30,332 KiB peak RSS |
+| Geo39/40 evidence hashes | All 14 accepted observation streams and batch-14 partial stream match receipt digests; pass pairs byte-identical; totals match public gate values; all receipts self-consistent |
+| Geo40E report-to-database consistency | All nine SQLite databases match reported main bytes, page counts and zero freelist; integrity check `ok` |
+| Archive.org source integrity | All eight Geo21 files match published MD5 and SHA-1 metadata for the mapped items/paths |
+| Git tree identity | Geo36 sources, Geo38/Geo39B code snapshots and native `source` match stated Git commits file-for-file |
+
+Theoretical but not experimentally revalidated here: Geo22-Combined/Affinity/Objects
+and Geo24-JCN full reconstructions, Geo40E regeneration from streams, and Geo14-20
+native capability experiments requiring cgroup/fs-verity facilities. They retain
+exact code/input pins but should be rechecked on the replacement host when needed.
+
+## 8. Clean-install reconstruction instructions
+
+Target: Ubuntu Server 26.04.1 LTS x86-64, dedicated unprivileged account, case-sensitive
+ext4 workspace, read-only source archives, at least 4 GiB free scratch for the
+bounded pilot and additional space for full multi-archive work.
+
+1. Install a current Python 3.12+ (host had 3.14.4), Git, `ca-certificates`, `tar`
+   and `unzip`. The alpha software itself needs only the Python standard library and
+   SQLite 3.46.1; it does not need PostgreSQL or third-party Python packages.
+2. Optional decoder/containment reproduction installs the reviewed CI packages:
+   `libarchive13t64` (3.8.5-1ubuntu2.x floor `3.8.5-1ubuntu2.4`),
+   `libseccomp2` (2.6.0 floor `2.6.0-2ubuntu5`), `liblzma5` (5.8.3 floor
+   `5.8.3-1ubuntu0.1`), and optionally a C compiler with liblzma headers for the
+   scalar ABI trial. Independent synthetic 7z tests use the pinned upstream `7zz`
+   26.06 asset by `scripts/fetch_7z_oracle.py`; do not install the ESM-only distro
+   package as a substitute.
+3. Clone the public repository and configure the human identity:
+   `git clone https://github.com/NixMcRetro/GeoCities.git`, then set
+   `user.name "Nix McRetro"` and
+   `user.email "15711297+NixMcRetro@users.noreply.github.com"` locally. The N100
+   deploy key is a machine credential and was intentionally not copied; add a new
+   deploy key to GitHub for a replacement host if pushing is required.
+4. Compile and test:
+
+   ```sh
+   python3 -m compileall -q geocities_rebuild scripts tests
+   PYTHONPATH=tests python3 -m unittest -v test_international_pilot test_catalogue \
+     test_dependency_collection test_dependency_coverage \
+     test_dependency_catalogue_coverage test_dependency_shard_observations \
+     test_dependency_shard_store test_dependency_collection_queries \
+     test_representative_dependency_trial test_geo21_demo
+   ```
+
+   The verified fresh-clone run passed 42 tests in 28.327 s. Full discovery is
+   `python3 -m unittest discover -s tests -v`; the hosted suite partitions scale
+   fixtures separately and is resource-intensive.
+5. Restore the original source archives to a read-only directory using the
+   Archive.org items below (require owner approval for downloads over 100 MB),
+   verifying published checksums. Then restore the private package from an
+   off-N100 copy with `sha256sum -c CHECKSUMS.sha256` before unpacking into a
+   private directory outside the public repository.
+6. Reproduce the bounded pilot from a verified archive:
+
+   ```sh
+   git show b9f6649:geocities_rebuild/international_pilot.py > /tmp/pilot.py
+   python3 /tmp/pilot.py build /path/to/geocities-mirrors-SpindleyQ.tar.gz \
+     /tmp/pilot-rebuild --sha256 \
+     06d5c0e0074911d0978381f35c72918bac84c3e6dc5be416bf58045e89ba7131
+   ```
+
+   Expected manifest SHA-256 `cb87b62a2fd15849c956eaa12da9144c4fe67374ad358443ba7e0d838c016685`,
+   summary `e7476c26c13aa54a7a6cb0b1d94c46a715b4b83d549d7f4ec89ed7370d2d45d2`,
+   and full-tree digest given in Section 7. Serve privately with the same script's
+   `serve` subcommand on loopback; do not expose archived content publicly.
+7. Rebuild the Geo24-derived catalogue when needed using the historical builder:
+
+   ```sh
+   git show 748ab93:geocities_rebuild/catalogue.py > /tmp/catalogue.py
+   python3 /tmp/catalogue.py /path/to/Geo24-JCN/reconstruction /tmp/catalogue
+   ```
+
+   The verified result was 535,449,600 bytes with SHA-256
+   `64e781d2c5b8f159d0836ec8c04eefca2851482e0053b9b76b89d0310676c014`.
+8. For historical Geo37-40 audits, adapt the preserved private scripts' hard-coded
+   `/home/n100/...` paths to the replacement layout, preserve independent pins and
+   private permissions, and re-verify stream/receipt hashes before accepting output.
+   Do not weaken refusal or coverage checks to force a pass.
+9. Original sources used by the bounded three-archive studies (all checksums matched
+   Archive.org metadata at audit time):
+
+| Archive file | Bytes | SHA-256 | Archive.org item / path |
+| --- | ---: | --- | --- |
+| `geocities-mirrors-SpindleyQ.tar.gz` | 208,422,572 | `06d5c0e0074911d0978381f35c72918bac84c3e6dc5be416bf58045e89ba7131` | `2009-archiveteam-geocities-part1` / `ARCHIVES/geocities-mirrors-SpindleyQ.tar.gz` |
+| `geocities-unmangled-SpindleyQ.tar.gz` | 337,243,769 | `1cc1d12ac99b698468738b3d7a758296f690ad00b70511ab345425f48382ffa3` | `2009-archiveteam-geocities-part1` / `ARCHIVES/geocities-unmangled-SpindleyQ.tar.gz` |
+| `geocities.jcn-grab.tar.bz2` | 941,507,126 | `a71c706c38a6d7e59bdfa7514e608066139d01d927cf4e727af717b97873f4e9` | `geocities-jcn-pack` / `geocities.jcn-grab.tar.bz2` |
+| `gc.tar.xz` | 9,124,340,888 | `df73641cbbf31f77484e9b0fad34f6720ba3b0ac3a50245386372dce399de1b6` | `archiveteam-geocities-latecomer` / `gc.tar.xz` |
+| `2012-06-geocities-catchup.zip` | 6,941,621,798 | `2041015755d5bedf3d5c1252218fed78cbcdd2089f1281fcc0893018ff9255dc` | `archiveteam-geocities-santiago` / `2012-06-geocities-catchup.zip` |
+| `archived_geocities_stuff_by_lord_nightmare.tar.gz` | 516,293,221 | `20b71c47abfa57f2fbff09ef7f187706e471e0164b42a7eda7c402d2d3ca8cd1` | `archiveteam-geocities-santiago` / `archived_geocities_stuff_by_lord_nightmare.tar.gz` |
+| `geocities-d-n.7z.001` | 29,638,873 | `0ca5662463dac88a808b2beb9d87b1224dc80029a94ee100eeb2d12d2318fd5e` | `2009-archiveteam-geocities-part2` / `geocities-d-n.7z.001` |
+| `geocities-G-e.7z.001` | 31,598,740 | `d75cb33049f7b8de82672a462b3694cc7806b907545ab1be5f9156a8560b862a` | `2009-archiveteam-geocities-part6` / `geocities-G-e.7z.001` |
+
+## 9. Outstanding preservation and reproducibility work
+
+Priority before declaring the N100 disposable:
+
+1. Copy the private package off the N100 to at least one durable, access-controlled
+   location and verify its SHA-256 and internal checksums from the copy.
+2. Obtain owner/root inventory or explicit confirmation for the unlisted entries
+   under `/home/n100`, the external SSD and the private Drive handover; determine
+   whether any further unique research artifacts exist.
+3. Confirm reliable access to the eight Archive.org source files (or copy them to
+   durable media). Direct HTTP retrieval showed an anti-bot challenge/403 in this
+   session, so published checksum metadata alone is not proof of immediate
+   re-downloadability.
+4. Confirm whether the larger Archive Team main collection is needed for planned
+   research; it is not present on accessible mounts and is much larger than the
+   eight files retained here.
+5. On a replacement host, repeat the clean-install reproduction and, when approved,
+   revalidate the un-rerun Geo22/Geo24 and Geo40E paths and native capability gates.
+6. Keep all private evidence outside Git; never commit original archives, raw
+   manifests, streams or credentials.
+
+## 10. Roadmap revision after the owner checkpoint
+
+The 1 January 2027 owner checkpoint remains controlling. Preservation independence
+and a useful, private, preservation-safe browsing result take precedence over
+additional storage or collection architecture.
+
+- **P0 — preserve and decouple from the N100:** complete the checklist in Section 9;
+  maintain this audit and the private package; keep tested reconstruction
+  instructions current.
+- **P1 — smallest useful private browsing outcome:** the existing
+  `international_pilot` already builds and serves a private static site, retains raw
+  payloads and occurrences, reports missing/conflicting references and supports
+  browse/replay/case/date views from clean-install stdlib software. Next work should
+  validate that outcome end-to-end from preserved sources on a replacement host and
+  address concrete blocking browsing defects found there, rather than adding
+  speculative architecture.
+- **Deferred optional engineering:** Geo41D2B exact/folded union, Geo41D2C missing-ID
+  shifts, Geo41E integration, further V3 storage optimisation/default promotion,
+  additional large synthetic capacity profiles and collection-scale packaging are
+  not required to deliver a scoped browsing result. Retain their code and evidence,
+  but do not treat them as prerequisites. Revisit only with a concrete user-facing
+  need and explicit approval.
+- **Unchanged gates:** original-data reprocessing, downloads over 100 MB, service or
+  host changes, production deployment, archived-code execution and public exposure
+  still require separate approval. V3 remains opt-in; V1 remains default.
