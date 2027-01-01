@@ -680,8 +680,13 @@ test ! -L "$repo"
 test -d "$repo"
 test "$(findmnt -T /srv/geocities -no TARGET)" = "/srv/geocities"
 test "$(findmnt -T /srv/geocities -no FSTYPE)" = "ext4"
-install -d -o root -g root -m 0700 "$stage"
-test ! -L "$stage"
+if [ -e "$stage" ] || [ -L "$stage" ]; then
+  test ! -L "$stage"
+  test -d "$stage"
+  test "$(stat -c '%U:%G:%a' "$stage")" = "root:root:700"
+else
+  install -d -o root -g root -m 0700 "$stage"
+fi
 install -o root -g root -m 0644 "$repo/deploy/geo51/geocities-opencode.service" "$stage/geocities-opencode.service"
 install -o root -g root -m 0755 "$repo/deploy/geo51/geo51_service_guard.py" "$stage/geo51_service_guard.py"
 install -o root -g root -m 0755 "$repo/geocities_rebuild/geo49/preflight.py" "$stage/geo49_preflight.py"
@@ -725,17 +730,35 @@ check_hash 82aa83ecefe873bee180d198cf42986d3129a965d07fb2f8f18899a8348bf092 /etc
 check_hash 5492e898ebd330b0b10d9bb3ad02ac0c16a6f9e64fa92351833380a598d8e1b7 /usr/local/libexec/geocities/geo51_service_guard.py
 check_hash 183f99eb76a78f41fdf3ab860354b833f4a34d60d22a335673aef39ac210b22f /usr/local/libexec/geocities/geo49_preflight.py
 check_hash 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87 /usr/local/libexec/geocities/geo49_mounts.py
-preflight_json=$(sudo -u geocities env   HOME=/home/geocities   XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config   XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data   XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state   XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache   TMPDIR=/srv/geocities/work/tmp   OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db   /usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo49_preflight.py   --inventory /etc/geocities/research-mounts.tsv   --expected-count 32   --storage-identity /etc/geocities/storage-identity.json   --research-mode direct   --direct-source-root /srv/geocities/sources/research   --workdir /srv/geocities/work/GeoCities   --config-dir /srv/geocities/work/opencode/xdg-config/opencode   --data-dir /srv/geocities/work/opencode/xdg-data/opencode   --state-dir /srv/geocities/work/opencode/xdg-state/opencode   --home /home/geocities   --opencode-bin /home/geocities/.opencode/bin/opencode --json)
-printf '%s' "$preflight_json" | /usr/bin/python3 -I -P -B -c   'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS" and d["research_mode"]=="direct" and d["research_entries"]==32 and d["research_mounts"]==32 and d["research_dangling_symlinks_permitted"]==2 and d["srv_mount"]=="verified" and d["storage_identity"]=="verified" and d["access_matrix"]=="verified" and d["runtime_metadata"]=="verified"'
-if ! verify_out=$(systemd-analyze verify --man=no     /etc/systemd/system/geocities-opencode.service /run/systemd/generator/srv-geocities.mount 2>&1); then
-  printf '%s
-' "$verify_out" >&2
+preflight_json=$(sudo -u geocities env \
+  HOME=/home/geocities \
+  XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config \
+  XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data \
+  XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state \
+  XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache \
+  TMPDIR=/srv/geocities/work/tmp \
+  OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db \
+  /usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo49_preflight.py \
+  --inventory /etc/geocities/research-mounts.tsv \
+  --expected-count 32 \
+  --storage-identity /etc/geocities/storage-identity.json \
+  --research-mode direct \
+  --direct-source-root /srv/geocities/sources/research \
+  --workdir /srv/geocities/work/GeoCities \
+  --config-dir /srv/geocities/work/opencode/xdg-config/opencode \
+  --data-dir /srv/geocities/work/opencode/xdg-data/opencode \
+  --state-dir /srv/geocities/work/opencode/xdg-state/opencode \
+  --home /home/geocities \
+  --opencode-bin /home/geocities/.opencode/bin/opencode --json)
+printf '%s' "$preflight_json" | /usr/bin/python3 -I -P -B -c \
+  'import json,sys; d=json.load(sys.stdin); assert d["result"]=="PASS" and d["research_mode"]=="direct" and d["research_entries"]==32 and d["research_mounts"]==32 and d["research_dangling_symlinks_permitted"]==2 and d["srv_mount"]=="verified" and d["storage_identity"]=="verified" and d["access_matrix"]=="verified" and d["runtime_metadata"]=="verified"'
+if ! verify_out=$(systemd-analyze verify --man=no \
+    /etc/systemd/system/geocities-opencode.service /run/systemd/generator/srv-geocities.mount 2>&1); then
+  printf '%s\n' "$verify_out" >&2
   exit 1
 fi
-if printf '%s
-' "$verify_out" | grep -q 'geocities-opencode.service'; then
-  printf '%s
-' "$verify_out" >&2
+if printf '%s\n' "$verify_out" | grep -q 'geocities-opencode.service'; then
+  printf '%s\n' "$verify_out" >&2
   exit 1
 fi
 systemctl daemon-reload
@@ -750,18 +773,76 @@ fallback() {
   trap - EXIT
   if [ "$rc" -ne 0 ]; then
     echo "GEO51_REPAIR_ACTIVATION_FAILED; attempting manual availability fallback" >&2
-    systemctl stop geocities-opencode.service 2>/dev/null || true
-    if [ -z "$(pgrep -u geocities -f "$pattern" || true)" ]        && [ -z "$(ss -H -ltn '( sport = :49374 )')" ]; then
-      sudo -u geocities env         HOME=/home/geocities         XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config         XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data         XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state         XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache         TMPDIR=/srv/geocities/work/tmp         OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db         bash -c 'cd /srv/geocities/work/GeoCities; nohup /home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374 >> /srv/geocities/work/opencode/service.log 2>&1 & echo $! > /srv/geocities/work/opencode/service.pid'
-      for _ in $(seq 1 30); do
-        if [ -n "$(ss -H -ltn '( sport = :49374 )')" ]; then break; fi
-        sleep 1
-      done
-      if [ -n "$(ss -H -ltn '( sport = :49374 )')" ]; then
-        echo "GEO51_MANUAL_FALLBACK_RESTORED" >&2
-      else
-        echo "GEO51_MANUAL_FALLBACK_FAILED" >&2
+    systemctl disable geocities-opencode.service >/dev/null 2>&1 || true
+    systemctl stop geocities-opencode.service >/dev/null 2>&1 || true
+    stop_deadline=$((SECONDS + 30))
+    while systemctl --no-pager is-active --quiet geocities-opencode.service 2>/dev/null; do
+      if [ "$SECONDS" -ge "$stop_deadline" ]; then break; fi
+      sleep 1
+    done
+    systemctl --no-pager reset-failed geocities-opencode.service 2>/dev/null || true
+    active_state=$(systemctl --no-pager show geocities-opencode.service -p ActiveState --value 2>/dev/null || true)
+    unit_state=$(systemctl --no-pager show geocities-opencode.service -p UnitFileState --value 2>/dev/null || true)
+    main_pid=$(systemctl --no-pager show geocities-opencode.service -p MainPID --value 2>/dev/null || true)
+    if [ "$active_state" = "active" ] || [ "$unit_state" = "enabled" ] \
+       || [ "${main_pid:-1}" != "0" ]; then
+      echo "GEO51_MANUAL_FALLBACK_FAILED: systemd service not stopped/disabled" >&2
+      exit "$rc"
+    fi
+    test ! -L /etc/systemd/system/srv-geocities.mount.wants/geocities-opencode.service
+    if [ "$(findmnt -T /srv/geocities -no TARGET || true)" != "/srv/geocities" ] \
+       || [ "$(findmnt -T /srv/geocities -no FSTYPE || true)" != "ext4" ]; then
+      echo "GEO51_MANUAL_FALLBACK_FAILED: Samsung mount revalidation failed" >&2
+      exit "$rc"
+    fi
+    mount_options=$(findmnt -T /srv/geocities -no OPTIONS || true)
+    for required in rw nosuid nodev noexec; do
+      case ",$mount_options," in
+        *",$required,"*) ;;
+        *) echo "GEO51_MANUAL_FALLBACK_FAILED: Samsung mount options mismatch" >&2
+           exit "$rc" ;;
+      esac
+    done
+    if [ -n "$(pgrep -u geocities -f "$pattern" || true)" ] \
+       || [ -n "$(ss -H -ltn '( sport = :49374 )')" ]; then
+      echo "GEO51_MANUAL_FALLBACK_FAILED: existing process or listener blocks fallback" >&2
+      exit "$rc"
+    fi
+    sudo -u geocities env \
+      HOME=/home/geocities \
+      XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config \
+      XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data \
+      XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state \
+      XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache \
+      TMPDIR=/srv/geocities/work/tmp \
+      OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db \
+      bash -c 'cd /srv/geocities/work/GeoCities; nohup /home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374 >> /srv/geocities/work/opencode/service.log 2>&1 & echo $! > /srv/geocities/work/opencode/service.pid'
+    fallback_deadline=$((SECONDS + 30))
+    manual_ok=0
+    manual_pid=""
+    while [ "$SECONDS" -lt "$fallback_deadline" ]; do
+      manual_pid=$(cat /srv/geocities/work/opencode/service.pid 2>/dev/null || true)
+      manual_pids=$(pgrep -u geocities -f "$pattern" || true)
+      manual_listeners=$(ss -H -ltn '( sport = :49374 )')
+      if [ -n "$manual_pid" ] && [ "$manual_pids" = "$manual_pid" ] \
+         && [ "$(ps -ww -p "$manual_pid" -o user= | tr -d ' ')" = "geocities" ] \
+         && [ "$(ps -ww -p "$manual_pid" -o group= | tr -d ' ')" = "geocities" ] \
+         && [ "$(ps -ww -p "$manual_pid" -o args=)" = "/home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374" ] \
+         && [ "$(printf '%s\n' "$manual_listeners" | sed '/^$/d' | wc -l)" -eq 1 ] \
+         && printf '%s\n' "$manual_listeners" | grep -q '127\.0\.0\.1:49374'; then
+        manual_ok=1
+        break
       fi
+      sleep 1
+    done
+    active_state=$(systemctl --no-pager show geocities-opencode.service -p ActiveState --value 2>/dev/null || true)
+    unit_state=$(systemctl --no-pager show geocities-opencode.service -p UnitFileState --value 2>/dev/null || true)
+    if [ "$manual_ok" -eq 1 ] && [ "$active_state" != "active" ] \
+       && [ "$unit_state" = "disabled" ] \
+       && [ "$(pgrep -u geocities -f "$pattern" || true)" = "$manual_pid" ]; then
+      echo "GEO51_MANUAL_FALLBACK_RESTORED pid=$manual_pid" >&2
+    else
+      echo "GEO51_MANUAL_FALLBACK_FAILED: manual identity/listener/duplicate verification failed" >&2
     fi
   fi
   exit "$rc"
@@ -805,10 +886,8 @@ test "$(ps -ww -p "$main_pid" -o group= | tr -d ' ')" = "geocities"
 test "$(ps -ww -p "$main_pid" -o args=)" = "/home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374"
 grep -q '/system.slice/geocities-opencode.service$' "/proc/$main_pid/cgroup"
 listeners=$(ss -H -ltn '( sport = :49374 )')
-test "$(printf '%s
-' "$listeners" | sed '/^$/d' | wc -l)" -eq 1
-printf '%s
-' "$listeners" | grep -q '127\.0\.0\.1:49374'
+test "$(printf '%s\n' "$listeners" | sed '/^$/d' | wc -l)" -eq 1
+printf '%s\n' "$listeners" | grep -q '127\.0\.0\.1:49374'
 mapfile -t service_pids < <(pgrep -u geocities -f "$pattern" || true)
 test "${#service_pids[@]}" -eq 1
 test "${service_pids[0]}" = "$main_pid"
