@@ -33,6 +33,7 @@ EXTEND_PAYLOAD = 2 * 1024**3
 EXTEND_STREAM = 2 * 1024**3
 MAX_CATALOGUE = 100000
 MAX_REFERENCES = 2000000
+REDIRECT_EVIDENCE_LIMIT = 100000
 MISSING_PAGE_SIZE = 50
 CONFLICT_PREVIEW_SIZE = 8
 HOST = re.compile(rb"[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,63}\Z")
@@ -811,6 +812,351 @@ def verify_workspace(root):
                 summary_sha256=digest_file(summary_path))
 
 
+def reference_form(value):
+    text = value.strip()
+    if not text: return "empty"
+    if text.startswith("#"): return "fragment"
+    if text.startswith("//"): return "protocol_relative"
+    scheme = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", text)
+    if scheme:
+        name = scheme.group(1).lower()
+        if name == "http": return "absolute_http"
+        if name == "https": return "absolute_https"
+        return "other_scheme"
+    if "\\" in text: return "backslash_path"
+    if text.startswith("/"): return "root_relative"
+    if text.startswith(("./", "../")) or text in (".", ".."):
+        return "dot_relative"
+    if text.startswith("?"): return "query_only"
+    return "relative"
+
+
+def address_path_shape(path):
+    parts = path.lstrip(b"/").split(b"/")
+    if len(parts) >= 3 and re.fullmatch(rb"[0-9]{4}", parts[1]):
+        return "neighbourhood_two_part"
+    if len(parts) >= 4 and re.fullmatch(rb"[0-9]{4}", parts[2]):
+        return "neighbourhood_three_part"
+    if len(parts) == 1 or not path.strip(b"/"):
+        return "host_root"
+    return "username_or_directory"
+
+
+def reference_host_relation(source_host, target_host):
+    if not target_host:
+        return "invalid"
+    if target_host == source_host:
+        return "same_host"
+    if source_host and (target_host == "www." + source_host or
+                        source_host == "www." + target_host):
+        return "bare_www_swap"
+    def geocities(host):
+        return host == "geocities.com" or host.endswith(".geocities.com")
+    if target_host and source_host and geocities(target_host) and geocities(source_host):
+        return "geocities_family_other"
+    if bool(target_host and geocities(target_host)) != bool(
+            source_host and geocities(source_host)):
+        return "geocities_vs_external"
+    return "external_other"
+
+
+def parse_meta_refresh(content):
+    """Parse a meta refresh content attribute without applying or following it.
+
+    Deliberately records non-standard delay separators (missing, colon, comma)
+    and leading-dot delays rather than silently normalising them into browser
+    equivalence. Syntax labels are parser-dependent observations.
+    """
+    if content is None:
+        return dict(delay=None, separator="missing", syntax="missing-content", target=None)
+    text = content.strip()
+    if not text:
+        return dict(delay=None, separator="missing", syntax="empty-content", target=None)
+    delay_match = re.match(r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)", text)
+    if not delay_match:
+        return dict(delay=None, separator="missing", syntax="unparsed-content", target=None)
+    delay = delay_match.group(1)
+    rest = text[delay_match.end():]
+    separator_match = re.match(r"\s*([;:,]?)", rest)
+    separator = separator_match.group(1) or "missing"
+    rest = rest[separator_match.end():].lstrip()
+    if not rest:
+        if separator == ";":
+            syntax = "delay-only"
+        elif separator == "missing":
+            syntax = "delay-only-no-separator"
+        else:
+            syntax = "delay-only-nonstandard-separator"
+        return dict(delay=delay, separator=separator, syntax=syntax, target=None)
+    url_match = re.match(r"(?i)url\s*=\s*", rest)
+    if not url_match:
+        return dict(delay=delay, separator=separator, syntax="unparsed-trailing", target=None)
+    after = rest[url_match.end():]
+    if not after:
+        return dict(delay=delay, separator=separator, syntax="empty-target", target=None)
+    if after[0] in "'\"":
+        quote = after[0]
+        end = after.find(quote, 1)
+        if end < 0:
+            target, syntax = after[1:].strip(), "quoted-unterminated"
+        else:
+            target, syntax = after[1:end].strip(), "quoted"
+            if after[end + 1:].strip():
+                syntax = "quoted-trailing"
+    else:
+        target = re.split(r"[\s;]", after.strip(), maxsplit=1)[0]
+        syntax = "unquoted"
+    variants = []
+    if separator != ";":
+        variants.append("separator-" + separator)
+    if delay.startswith("."):
+        variants.append("leading-dot-delay")
+    if variants:
+        syntax = "nonstandard-" + "+".join(variants) + "-" + syntax
+    if not target:
+        return dict(delay=delay, separator=separator, syntax="empty-target", target=None)
+    return dict(delay=delay, separator=separator, syntax=syntax, target=target)
+
+
+class MetaRefreshParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.base = None
+        self.events = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "base" and self.base is None and values.get("href") is not None:
+            self.base = values.get("href")
+        if tag == "meta" and (values.get("http-equiv") or "").strip().lower() == "refresh":
+            self.events.append(dict(content_present="content" in values,
+                                    content=values.get("content")))
+
+
+def redirect_audit(root, evidence_path=None):
+    """Read-only observation of authored HTML meta-refresh evidence.
+
+    Never follows targets, changes presentation or fetches the network. Emits
+    aggregate counts only on stdout; optional JSONL evidence is written outside
+    the workspace with exclusive creation and contains private historical data.
+    """
+    root = Path(root).resolve()
+    manifest_path = root / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("Incomplete reconstruction metadata")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    records = manifest.get("records")
+    if not isinstance(records, list):
+        raise ValueError("Invalid reconstruction metadata")
+    target_path = None
+    if evidence_path is not None:
+        target_path = Path(evidence_path).resolve(strict=False)
+        if target_path == root or root in target_path.parents:
+            raise ValueError("Evidence file must be outside the reconstruction workspace")
+        if not target_path.parent.is_dir():
+            raise ValueError("Evidence output directory does not exist")
+    index, folded = defaultdict(list), defaultdict(list)
+    for row in records:
+        if not isinstance(row, dict) or "host" not in row or "path_hex" not in row:
+            continue
+        try:
+            path = bytes.fromhex(row["path_hex"])
+        except (TypeError, ValueError) as error:
+            raise ValueError("Invalid record path") from error
+        index[(row["host"], path)].append(row)
+        if b"?" not in path:
+            folded[(row["host"], path.lower())].append(row)
+    summary = dict(
+        scope="aggregate-meta-refresh-evidence", result="PASS",
+        note=("Read-only parser-dependent observation of authored HTML meta-refresh "
+              "elements. Targets are not followed or applied; HTTP Location headers "
+              "are absent; archive mtime is metadata, not capture time."),
+        records=len(records), pages_scanned=0, pages_skipped_text_limit=0,
+        pages_parser_error=0, pages_with_refresh=0, meta_refresh_elements=0,
+        target_elements=0, no_target_elements=0, syntax={}, separators={},
+        delay_buckets={}, target_forms={}, statuses={}, host_relations={},
+        source_path_shapes={}, target_path_shapes={}, identity_transitions={},
+        identity_shape_change_targets=0, evidence_records=0)
+    counters = {key: Counter() for key in (
+        "syntax", "separators", "delay_buckets", "target_forms", "statuses",
+        "host_relations", "source_path_shapes", "target_path_shapes",
+        "identity_transitions")}
+    evidence_handle = None
+    evidence_created = False
+    try:
+        if target_path is not None:
+            fd = os.open(str(target_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            evidence_created = True
+            evidence_handle = os.fdopen(fd, "w", encoding="utf-8")
+        for row in records:
+            if not isinstance(row, dict) or not row.get("presentation", "").endswith("/page.html"):
+                continue
+            if row.get("presentation_skipped"):
+                summary["pages_skipped_text_limit"] += 1
+                continue
+            payload = row.get("payload")
+            digest = row.get("sha256")
+            if not isinstance(payload, str):
+                raise ValueError("Missing presentation payload")
+            parts = Path(payload).parts
+            if (len(parts) != 4 or parts[:2] != ("payloads", "sha256") or
+                    not isinstance(digest, str) or len(digest) != 64 or
+                    parts[2] != digest[:2] or parts[3] != digest):
+                raise ValueError("Invalid presentation payload path")
+            data_path = root / payload
+            if any(p.is_symlink() for p in (data_path, *data_path.parents)):
+                raise ValueError("Invalid payload path")
+            data = data_path.read_bytes()
+            if len(data) > MAX_TEXT:
+                raise ValueError("Redirect audit text size limit")
+            summary["pages_scanned"] += 1
+            if not re.search(rb"http-equiv", data, re.I):
+                continue
+            text, encoding, _, _ = decode_text(data, row["host"], css=False)
+            parser = MetaRefreshParser()
+            try:
+                parser.feed(text)
+                parser.close()
+            except Exception:
+                summary["pages_parser_error"] += 1
+            if not parser.events:
+                continue
+            summary["pages_with_refresh"] += 1
+            base = row["url"]
+            if parser.base:
+                try:
+                    base = urljoin(base, parser.base)
+                except ValueError:
+                    pass
+            source_shape = address_path_shape(bytes.fromhex(row["path_hex"]))
+            source_identity = row["archive_sha256"] + ":" + str(row["member_ordinal"])
+            for event in parser.events:
+                summary["meta_refresh_elements"] += 1
+                parsed = parse_meta_refresh(
+                    event["content"] if event["content_present"] else None)
+                syntax = parsed["syntax"]
+                counters["syntax"][syntax] += 1
+                counters["separators"][parsed["separator"]] += 1
+                if parsed["delay"] is None:
+                    counters["delay_buckets"]["invalid"] += 1
+                elif "." in parsed["delay"]:
+                    counters["delay_buckets"]["fractional"] += 1
+                elif re.fullmatch(r"0+(?:\.0+)?", parsed["delay"]):
+                    counters["delay_buckets"]["zero"] += 1
+                else:
+                    counters["delay_buckets"]["positive"] += 1
+                target_ref = parsed["target"]
+                if target_ref is None:
+                    summary["no_target_elements"] += 1
+                    record = dict(
+                        evidence_version=1, evidence_type="html-meta-refresh",
+                        source_id=row["id"], source_identity=source_identity,
+                        source_archive_sha256=row["archive_sha256"],
+                        source_url=row["url"], source_mtime=row.get("mtime"),
+                        source_payload_sha256=digest,
+                        raw_content=event["content"] if event["content_present"] else None,
+                        delay=parsed["delay"], separator=parsed["separator"],
+                        syntax=syntax, target_ref=None, base_url=base,
+                        resolved_url=None, status="no-target", method="no-target",
+                        candidate_count=0, selected_id=None, selected_identity=None,
+                        selected_sha256=None, selected_url=None, target_mtime=None,
+                        host_relation=None, source_path_shape=source_shape,
+                        target_path_shape=None, identity_transition=None,
+                        followed=False, decision_effect="observation-only",
+                        evidence_time_basis="unknown-capture-time; archive mtime is metadata only")
+                    status = "no-target"
+                else:
+                    summary["target_elements"] += 1
+                    form = reference_form(target_ref)
+                    counters["target_forms"][form] += 1
+                    matches = []
+                    selected = None
+                    resolved_url = None
+                    method = "malformed-url"
+                    target_host = ""
+                    target_shape = "invalid"
+                    if form == "fragment":
+                        method = "local-fragment"
+                        try:
+                            resolved_url = urljoin(base, target_ref)
+                        except ValueError:
+                            resolved_url = target_ref
+                    else:
+                        try:
+                            resolved_url = urljoin(base, target_ref)
+                            matches, tier = reference_candidates(
+                                resolved_url, encoding, index, folded)
+                            selected, method = choose_reference(
+                                matches, tier, row["archive_sha256"])
+                            parsed_url = urlsplit(resolved_url)
+                            target_host = (parsed_url.hostname or "").lower()
+                            target_shape = address_path_shape(
+                                unquote_to_bytes(parsed_url.path or "/"))
+                        except (ValueError, UnicodeError):
+                            method = "malformed-url"
+                    status = method
+                    counters["statuses"][method] += 1
+                    if target_host:
+                        relation = reference_host_relation(row["host"], target_host)
+                    else:
+                        relation = "invalid"
+                    counters["host_relations"][relation] += 1
+                    counters["source_path_shapes"][source_shape] += 1
+                    counters["target_path_shapes"][target_shape] += 1
+                    if source_shape == target_shape:
+                        transition = "same:" + source_shape
+                    else:
+                        transition = source_shape + "->" + target_shape
+                        summary["identity_shape_change_targets"] += 1
+                    counters["identity_transitions"][transition] += 1
+                    record = dict(
+                        evidence_version=1, evidence_type="html-meta-refresh",
+                        source_id=row["id"], source_identity=source_identity,
+                        source_archive_sha256=row["archive_sha256"],
+                        source_url=row["url"], source_mtime=row.get("mtime"),
+                        source_payload_sha256=digest,
+                        raw_content=event["content"] if event["content_present"] else None,
+                        delay=parsed["delay"], separator=parsed["separator"],
+                        syntax=syntax, target_ref=target_ref, base_url=base,
+                        resolved_url=resolved_url, status=status, method=method,
+                        candidate_count=len(matches),
+                        selected_id=selected["id"] if selected else None,
+                        selected_identity=(selected["archive_sha256"] + ":" +
+                                           str(selected["member_ordinal"])) if selected else None,
+                        selected_sha256=selected["sha256"] if selected else None,
+                        selected_url=selected["url"] if selected else None,
+                        target_mtime=selected.get("mtime") if selected else None,
+                        host_relation=relation, source_path_shape=source_shape,
+                        target_path_shape=target_shape,
+                        identity_transition=transition,
+                        followed=False, decision_effect="observation-only",
+                        evidence_time_basis="unknown-capture-time; archive mtime is metadata only")
+                summary["evidence_records"] += 1
+                if evidence_handle is not None:
+                    if summary["evidence_records"] > REDIRECT_EVIDENCE_LIMIT:
+                        raise ValueError("Redirect evidence record limit exceeded")
+                    evidence_handle.write(json.dumps(record, ensure_ascii=True,
+                                                     sort_keys=True) + "\n")
+        if evidence_handle is not None:
+            evidence_handle.flush()
+            os.fsync(evidence_handle.fileno())
+            evidence_handle.close()
+            evidence_handle = None
+            summary["evidence_file_sha256"] = digest_file(target_path)
+    except Exception:
+        if evidence_handle is not None:
+            try:
+                evidence_handle.close()
+            finally:
+                pass
+        if evidence_created and target_path is not None and target_path.exists():
+            target_path.unlink()
+        raise
+    for key, counter in counters.items():
+        summary[key] = dict(sorted(counter.items()))
+    return summary
+
+
 def reference_audit(root):
     """Read-only aggregate census of reference syntax and identity evidence.
 
@@ -985,17 +1331,22 @@ def reference_audit(root):
                  "manifest")
         def __init__(self):
             super().__init__(convert_charrefs=True)
-            self.refs, self.base, self.styles, self.scripts, self.meta = [], None, 0, 0, 0
+            self.refs, self.base, self.styles, self.scripts = [], None, 0, 0
+            self.meta = self.meta_targets = 0
         def handle_starttag(self, tag, attrs):
             values = dict(attrs)
             if tag == "base" and values.get("href") and self.base is None:
                 self.base = values["href"]
             if tag == "script":
                 self.scripts += 1
-            if tag == "meta" and (values.get("http-equiv") or "").lower() == "refresh" and values.get("content"):
+            if (tag == "meta" and
+                    (values.get("http-equiv") or "").strip().lower() == "refresh" and
+                    "content" in values):
                 self.meta += 1
-                match = re.search(r"url\s*=\s*['\"]?([^'\";\s]+)", values["content"], re.I)
+                match = re.search(r"url\s*=\s*['\"]?([^'\";\s]+)",
+                                  values.get("content") or "", re.I)
                 if match:
+                    self.meta_targets += 1
                     self.refs.append(("meta-refresh", match.group(1)))
             for key, value in attrs:
                 if key in self.ATTRS and value is not None:
@@ -1064,7 +1415,8 @@ def reference_audit(root):
                 stats["base_elements"] += bool(parser.base)
                 stats["style_attributes"] += parser.styles
                 stats["script_elements"] += parser.scripts
-                stats["meta_refresh_targets"] += parser.meta
+                stats["meta_refresh_elements"] += parser.meta
+                stats["meta_refresh_targets"] += parser.meta_targets
                 if parser.base:
                     try:
                         base_host = (urlsplit(urljoin(row["url"], parser.base)).hostname or "").lower()
@@ -1100,7 +1452,7 @@ def reference_audit(root):
         stats = parsed_cache[cache_key]
         if kind_name == "html":
             pages_scanned += 1
-            if stats.get("meta_refresh_targets", 0): meta_pages += 1
+            if stats.get("meta_refresh_elements", 0): meta_pages += 1
         else:
             styles_scanned += 1
         for key, value in stats.items():
@@ -1177,6 +1529,7 @@ def reference_audit(root):
         },
         "redirects": {
             "pages_with_meta_refresh": meta_pages,
+            "meta_refresh_elements": structure.get("meta_refresh_elements", 0),
             "meta_refresh_targets": structure.get("meta_refresh_targets", 0),
         },
     }
@@ -2361,6 +2714,9 @@ def main():
     p.add_argument("output", type=Path)
     p = sub.add_parser("reference-audit", help="read-only aggregate reference and identity census")
     p.add_argument("output", type=Path)
+    p = sub.add_parser("redirect-audit", help="read-only meta-refresh evidence classification")
+    p.add_argument("output", type=Path)
+    p.add_argument("--evidence", type=Path, help="optional private JSONL evidence outside workspace")
     p = sub.add_parser("verify-workspace", help="read-only manifest, payload and presentation integrity check")
     p.add_argument("output", type=Path)
     p = sub.add_parser("verify-browse", help="automated read-only HTTP report acceptance")
@@ -2384,6 +2740,8 @@ def main():
         print(json.dumps(report, indent=2))
     elif args.command == "reference-audit":
         print(json.dumps(reference_audit(args.output.resolve()), indent=2))
+    elif args.command == "redirect-audit":
+        print(json.dumps(redirect_audit(args.output.resolve(), args.evidence), indent=2))
     elif args.command == "verify-workspace":
         print(json.dumps(verify_workspace(args.output.resolve()), indent=2))
     elif args.command == "verify-browse":

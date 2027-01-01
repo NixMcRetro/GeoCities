@@ -86,9 +86,12 @@ payload/kind parses; private URLs and identities are not output):
   6,968 contain percent escapes (6,958 percent-hex, 627 encoded separators), 9,996
   contain spaces, 354 contain non-ASCII and 416 contain backslashes. Structure:
   617 pages use `<base>` (574 same-host, 43 other-host), 3,426 style blocks and
-  190,816 style attributes, 102,489 script elements and 192 meta-refresh targets
-  across 191 pages. These counts are parser-dependent observations, not complete
-  browser-equivalence claims.
+  190,816 style attributes, 102,489 script elements and 192 meta-refresh elements
+  across 191 pages (190 with extractable URL targets, 2 delay-only/no-target).
+  These counts are parser-dependent observations, not complete browser-equivalence
+  claims. The reproducible `reference-audit` count was re-verified after
+  distinguishing meta-refresh elements from extractable targets (108.65 s, 926,508
+  KiB peak RSS).
 - **Missing reference reasons**: 604,346 total — 550,757 not-captured, 53,090
   unsupported URL schemes (including mailto, ftp, javascript and other schemes),
   483 conflicting candidates and 16 malformed. HTTP is the dominant scheme (about
@@ -134,10 +137,29 @@ payload/kind parses; private URLs and identities are not output):
   username/directory-to-neighbourhood candidates and 29,581
   neighbourhood-to-username candidates. These are overlap candidates, not proof
   that the URLs represent one site or capture period.
-- **Redirect-like evidence**: 191 page occurrences contain 192 HTML meta-refresh
-  targets. HTTP status/Location redirect headers are not present in the raw TAR
-  manifest, and current derived presentation strips meta refresh without following
-  it while raw payloads retain it.
+- **Redirect/meta-refresh evidence**: a new read-only `redirect-audit` (55.06 s,
+  926,008 KiB peak RSS; 30,959 pages scanned with a byte prefilter) found 191 pages
+  containing 192 HTML meta-refresh elements: 190 with extractable targets and 2
+  delay-only/no-target (`180`, `0;`). Four non-standard syntax cases were preserved
+  rather than normalised: missing separator (`15 URL=...`), colon, comma and a
+  leading-dot delay (`.5; url=...`); 186 were standard unquoted and none were
+  quoted in this test bed. Target forms: 170 absolute HTTP, 19 relative, 1
+  root-relative. Against captured URLs, 37 targets resolve (34 exact, 2 unique-case,
+  1 directory-index) and 153 are not captured; 55 are same-host, 2 bare/www swaps
+  and 133 GeoCities-vs-external links. 143 targets change path shape (for example
+  46 neighbourhood-three-part to host-root, 20 neighbourhood-three-part to
+  username/directory, 28 neighbourhood-two-part to host-root and 28 to
+  username/directory), and 47 keep the same shape. These are direct authored
+  observations with unknown validity dates, not proof of applied redirects or site
+  identity: targets were not followed, HTTP status/Location headers are absent from
+  raw TAR payloads, and presentation still strips meta refresh while raw payloads
+  retain it. `redirect-audit --evidence` can write a private JSONL observation file
+  outside the workspace (192 records in the local Geo24 run, SHA-256
+  `e24d62f36e794a6d5593cdabd682ba1b4bb546a722286b412c4b046534ad185d`) with source
+  identity, raw content/target, resolved target, method/candidate count, selected
+  target identity/hash, TAR-mtime metadata, host relation, path-shape transition
+  and `followed=false`/`decision-effect=observation-only`; that file is private and
+  not committed.
 
 ## 4. Current implementation status and gaps
 
@@ -153,6 +175,9 @@ Implemented and verified:
 - `missing` and `source_affine` decision records now preserve the original
   reference (`ref`) used for the decision; missing detail pages display the
   original reference alongside the resolved target;
+- read-only `redirect-audit` extracts/classifies raw HTML meta-refresh evidence
+  without following or applying it, with optional private bounded JSONL sidecar and
+  aggregate-only stdout; non-standard refresh syntax is recorded explicitly;
 - temporal/version distinctions remain explicit: identical URLs with distinct
   payloads remain conflicts and multiple page versions remain separate;
 - regression fixtures cover reference forms, base/CSS/frame/script/query/fragment,
@@ -174,10 +199,12 @@ Outstanding gaps to address through bounded experimentation:
    separators; the current resolver unquotes percent-encoded path bytes including
    potential `%2F`/`%5C`. These must be classified and tested rather than blindly
    normalised or collapsed.
-3. **Redirect/mapping recovery**: no extraction/yield of meta-refresh, hyperlink,
-   directory-listing, profile/account or HTTP header redirect evidence exists yet;
-   evidence sources are time-dependent and require confidence/validity-period
-   records before use.
+3. **Redirect/mapping recovery**: read-only meta-refresh extraction/classification
+   now exists (aggregate plus optional private observation sidecar), but hyperlink,
+   directory-listing, profile/account and HTTP status/Location evidence are not yet
+   extracted or linked into time-bounded candidate mappings. Evidence sources are
+   time-dependent and require confidence/validity-period records before use; no
+   meta-refresh target is followed or applied.
 4. **Shared-resource catalogue**: platform hosts/paths and shared byte-identical
    assets are observed and stored content-addressed, but there is no evidence-based
    shared-resource mapping with temporal scope; do not equate `/images/...`,
@@ -198,11 +225,12 @@ Outstanding gaps to address through bounded experimentation:
    shared bytes with distinct URLs, temporal changed URLs, neighbourhood/username
    and regional host collisions, meta refresh evidence). Keep fixtures synthetic
    and deterministic; do not commit real historical URLs/content.
-2. Add read-only extraction/classification of redirect and linkage evidence without
-   executing or following it: meta refresh, HTML links, directory/profile/list
-   evidence, and (when future header/WARC sources exist) HTTP status/Location; store
-   candidate mappings with source, date/time evidence, confidence and an explicit
-   reversal/revision path.
+2. Extend read-only extraction/classification of redirect and linkage evidence
+   without executing or following it: meta refresh is implemented at observation
+   level; next add HTML links, directory/profile/list evidence and (when future
+   header/WARC sources exist) HTTP status/Location; link candidate mappings with
+   source, date/time evidence, confidence and an explicit reversal/revision path,
+   without automatically applying them.
 3. Persist a bounded reference-decision sidecar/ledger for reviewed reconstructions
    containing original reference, standards-resolved URL, selected occurrence or
    unresolved/conflict status, method/reason, confidence, time basis and target

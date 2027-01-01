@@ -12,7 +12,8 @@ import unittest
 
 from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
                                                   ArchiveDirectory, BrowseHandler, kind, verify_browse,
-                                                  verify_workspace, reference_audit)
+                                                  verify_workspace, reference_audit,
+                                                  redirect_audit, parse_meta_refresh)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -1035,11 +1036,138 @@ class InternationalPilotTest(unittest.TestCase):
                 report["content"]["same_digest_basename_across_neighbourhood_and_username"], 1)
             self.assertGreaterEqual(report["content"]["multi_host_payload_digests"], 1)
             self.assertEqual(report["redirects"]["meta_refresh_targets"], 1)
+            self.assertEqual(report["redirects"]["meta_refresh_elements"], 1)
             self.assertEqual(report["redirects"]["pages_with_meta_refresh"], 1)
             text = json.dumps(report)
             self.assertNotIn("www.example.com", text)
             self.assertNotIn("missing.gif", text)
             self.assertEqual(verify_workspace(output)["result"], "PASS")
+
+    def test_redirect_audit_classifies_meta_refresh_without_following(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "redirects.tar.gz"
+            page = (
+                b'<html><head><base href="/site/">'
+                b'<meta http-equiv="Refresh" content="0; URL=neighbourhood/1234/">'
+                b'<meta http-equiv="refresh" content="5;url=\'alice/moved.html\'">'
+                b'<meta http-equiv="REFRESH" content="15 URL=http://other.example/missing.html">'
+                b'<meta http-equiv="refresh" content="1800, URL=/site/alice/page.html?x=1">'
+                b'<meta http-equiv="refresh" content=".5; url=alice/plain.html">'
+                b'<meta http-equiv="refresh" content="180">'
+                b'<meta http-equiv="refresh" content="0;">'
+                b'<meta http-equiv="refresh" content="0;url=javascript:alert(1)">'
+                b'<meta http-equiv="refresh" content="0;url=http://[broken">'
+                b'<meta http-equiv="refresh" content="">'
+                b'<meta http-equiv="refresh" content="0;url=#frag">'
+                b'<meta http-equiv="refresh" content="0;url=Ambiguous.gif">'
+                b'</head><body>refresh evidence</body></html>'
+            )
+            entries = [
+                ("www.example.com/site/page.html", page),
+                ("www.example.com/site/neighbourhood/1234/index.html", b"<p>neighbour</p>"),
+                ("www.example.com/site/alice/moved.html", b"<p>moved</p>"),
+                ("www.example.com/site/alice/page.html?x=1", b"<p>query</p>"),
+                ("www.example.com/site/alice/plain.html", b"<p>plain</p>"),
+                ("www.example.com/site/ambiguous.gif", b"one"),
+                ("www.example.com/site/AMBIGUOUS.GIF", b"two"),
+                ("www.example.com/site/plain.html", b"<p>no refresh</p>"),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data in entries:
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    info.mtime = 123456789
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            build(source, output, pin)
+            evidence = base / "evidence.jsonl"
+            report = redirect_audit(output, evidence)
+            self.assertEqual(report["result"], "PASS")
+            self.assertEqual(report["pages_scanned"], 6)
+            self.assertEqual(report["pages_with_refresh"], 1)
+            self.assertEqual(report["meta_refresh_elements"], 12)
+            self.assertEqual(report["target_elements"], 9)
+            self.assertEqual(report["no_target_elements"], 3)
+            self.assertEqual(report["statuses"]["directory-index"], 1)
+            self.assertEqual(report["statuses"]["exact"], 3)
+            self.assertEqual(report["statuses"]["conflicting-candidates"], 1)
+            self.assertEqual(report["statuses"]["not-captured"], 1)
+            self.assertEqual(report["statuses"]["unsupported-url"], 1)
+            self.assertEqual(report["statuses"]["malformed-url"], 1)
+            self.assertEqual(report["statuses"]["local-fragment"], 1)
+            self.assertEqual(report["target_forms"]["relative"], 4)
+            self.assertEqual(report["target_forms"]["root_relative"], 1)
+            self.assertEqual(report["target_forms"]["absolute_http"], 2)
+            self.assertEqual(report["target_forms"]["other_scheme"], 1)
+            self.assertEqual(report["target_forms"]["fragment"], 1)
+            self.assertEqual(report["syntax"]["unquoted"], 5)
+            self.assertEqual(report["syntax"]["quoted"], 1)
+            self.assertEqual(report["syntax"]["delay-only"], 1)
+            self.assertEqual(report["syntax"]["delay-only-no-separator"], 1)
+            self.assertEqual(report["syntax"]["empty-content"], 1)
+            self.assertEqual(report["syntax"]["nonstandard-separator-missing-unquoted"], 1)
+            self.assertEqual(report["syntax"]["nonstandard-separator-,-unquoted"], 1)
+            self.assertEqual(report["syntax"]["nonstandard-leading-dot-delay-unquoted"], 1)
+            self.assertIn("username_or_directory->neighbourhood_three_part",
+                          report["identity_transitions"])
+            self.assertEqual(report["evidence_records"], 12)
+            lines = evidence.read_text().splitlines()
+            self.assertEqual(len(lines), 12)
+            records = [json.loads(line) for line in lines]
+            self.assertTrue(all(r["followed"] is False for r in records))
+            self.assertTrue(all(r["decision_effect"] == "observation-only" for r in records))
+            first = records[0]
+            self.assertEqual(first["raw_content"], "0; URL=neighbourhood/1234/")
+            self.assertEqual(first["target_ref"], "neighbourhood/1234/")
+            self.assertEqual(first["status"], "directory-index")
+            self.assertEqual(first["source_url"], "http://www.example.com/site/page.html")
+            self.assertEqual(first["resolved_url"],
+                             "http://www.example.com/site/neighbourhood/1234/")
+            self.assertEqual(first["host_relation"], "same_host")
+            self.assertEqual(first["source_mtime"], 123456789)
+            self.assertEqual(first["evidence_time_basis"],
+                             "unknown-capture-time; archive mtime is metadata only")
+            self.assertIsNotNone(first["selected_sha256"])
+            quoted = records[1]
+            self.assertEqual(quoted["target_ref"], "alice/moved.html")
+            missing = records[2]
+            self.assertEqual(missing["resolved_url"], "http://other.example/missing.html")
+            self.assertEqual(missing["host_relation"], "external_other")
+            self.assertEqual(missing["status"], "not-captured")
+            self.assertEqual(records[4]["syntax"], "nonstandard-leading-dot-delay-unquoted")
+            self.assertEqual(records[5]["status"], "no-target")
+            self.assertEqual(records[6]["status"], "no-target")
+            self.assertEqual(records[10]["status"], "local-fragment")
+            ambiguous = records[11]
+            self.assertEqual(ambiguous["status"], "conflicting-candidates")
+            self.assertIsNone(ambiguous["selected_id"])
+            self.assertEqual(ambiguous["candidate_count"], 2)
+            text = json.dumps(report)
+            for private in ("www.example.com", "other.example", "alice",
+                            "moved.html", "page.html", "Ambiguous.gif", "1234"):
+                self.assertNotIn(private, text)
+            # Presentation still strips meta refresh and raw payloads retain it.
+            presentation = (output / "site/r/0/page.html").read_text()
+            self.assertNotIn("http-equiv", presentation)
+            raw = json.loads((output / "manifest.json").read_text())
+            self.assertIn(b"http-equiv", (output / raw["records"][0]["payload"]).read_bytes())
+            self.assertEqual(verify_workspace(output)["result"], "PASS")
+            with self.assertRaises(FileExistsError):
+                redirect_audit(output, evidence)
+            with self.assertRaises(ValueError):
+                redirect_audit(output, output / "inside.jsonl")
+            self.assertFalse((output / "inside.jsonl").exists())
+            self.assertEqual(parse_meta_refresh("0;url='a b.html'")["target"], "a b.html")
+            self.assertIsNone(parse_meta_refresh("not a refresh")["target"])
+            with tempfile.TemporaryDirectory() as tmp2:
+                bad = Path(tmp2) / "bad.jsonl"
+                from unittest.mock import patch
+                with patch("geocities_rebuild.international_pilot.REDIRECT_EVIDENCE_LIMIT", 3):
+                    with self.assertRaisesRegex(ValueError, "record limit"):
+                        redirect_audit(output, bad)
+                self.assertFalse(bad.exists())
 
     def test_dependency_observation_covers_resolved_and_unresolved(self):
         from geocities_rebuild.catalogue_queries import AddedReferenceKeys

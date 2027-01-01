@@ -26,10 +26,10 @@ already invested. Historical scripts are evidence, not executable instructions.
 
 | ID | Research question | Current status / evidence needed |
 | --- | --- | --- |
-| R1 | How should original URL identity, standards-compliant resolution, demonstrated aliases/redirects, byte-identical content, contextual inference and unresolved ambiguity be kept distinct? | Requirements and six-layer model recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION; baseline resolver + regression fixtures exist; complete per-edge decision ledger and evidence policies remain open |
+| R1 | How should original URL identity, standards-compliant resolution, demonstrated aliases/redirects, byte-identical content, contextual inference and unresolved ambiguity be kept distinct? | Requirements and six-layer model recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION; baseline resolver + regression fixtures exist; read-only meta-refresh evidence observation added; complete per-edge decision ledger and applied-evidence policies remain open |
 | R2 | Which reference syntax and host/path variants actually occur, and which resolve/recover without false positives? | Aggregate test-bed census completed (HISTORICAL-ADDRESSING-AND-RESOLUTION); synthetic matrix added; real representative case inspection and false-positive measurements remain open |
 | R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
-| R4 | How do neighbourhood, suburb, YAHOOID/vanity, username, regional host and multi-account identities relate over time? | Historical context and aggregate overlap candidates gathered; no automatic mapping; dated redirect/listing/profile evidence extraction and time-validity model open |
+| R4 | How do neighbourhood, suburb, YAHOOID/vanity, username, regional host and multi-account identities relate over time? | Historical context and aggregate overlap candidates gathered; meta-refresh observations now classified read-only (192 elements/190 targets, 143 shape changes in Geo24) without time validity or automatic mapping; link/listing/profile/header evidence and time-validity model open |
 | R5 | How should temporal reconstruction select coherent pages/resources without flattening versions or creating impossible composites? | Existing synthetic temporal-coherence policies/tests in HISTORICAL-COHERENCE and `tests/storage_*`; real-data review and browsable policy/UX remain open; time is a core requirement |
 | R6 | Which timestamp evidence is reliable (capture, Last-Modified, TAR mtime, author/page claims, archive dates) and what systematic anomalies exist? | Local mtime/year audit exists; 1TB-reported ~50,000 shutdown-period timestamp anomalies not independently verified in the local subset; temporal evidence model open |
 | R7 | How should overlapping archives, repeated observations, revisions, conflicts, archive-generated modifications and error pages be merged or kept separate? | Conflict/occurrence retention and source-affine policy implemented/tested; semantic equivalence (e.g. Yahoo tracking injection) remains separate from byte identity; destructive legacy merges rejected |
@@ -107,7 +107,10 @@ already invested. Historical scripts are evidence, not executable instructions.
   personal web content, ethics, raw WARC access and reconstruction limits.
 - RFC 3986 URL syntax/resolution; WHATWG URL behaviour differences (browser
   tolerance of backslashes, spaces, encoding) require measured treatment;
-  Memento RFC 7089 datetime negotiation/TimeMap concepts for future temporal UX.
+  WHATWG HTML shared declarative refresh/meta-refresh parsing semantics (treated as
+  parser-dependent, with non-standard historical syntax preserved explicitly rather
+  than normalised); Memento RFC 7089 datetime negotiation/TimeMap concepts for
+  future temporal UX.
 - Existing project citations in HISTORICAL-COHERENCE/ARCHITECTURE (pywb, Wayback,
   Archive-It patch crawls, SolrWayback navigation tracking, tentcities) remain part
   of the evidence base; cited claims are not all independently re-verified.
@@ -139,6 +142,18 @@ already invested. Historical scripts are evidence, not executable instructions.
   tests and CI recorded in CURRENT-STATUS/PRESERVATION-AUDIT.
 - **URL/identity evidence:** census and temporal/shared-resource/identity findings
   in HISTORICAL-ADDRESSING-AND-RESOLUTION; new fixture tests pass.
+- **Meta-refresh evidence (1 Jan 2027):** read-only `redirect-audit` on Geo24-JCN
+  (55.06 s, 926,008 KiB peak RSS) scanned 30,959 pages and found 192 meta-refresh
+  elements on 191 pages: 190 extractable targets and 2 delay-only/no-target; 4
+  non-standard syntax forms (missing separator, colon, comma, leading-dot delay)
+  preserved rather than normalised; target forms 170 absolute HTTP, 19 relative, 1
+  root-relative; 37 resolve to captured resources (34 exact, 2 unique-case, 1
+  directory-index) and 153 are not captured; 55 same-host, 2 bare/www-swap and 133
+  GeoCities-vs-external host relations; 143 path-shape changes and 47 same-shape.
+  Optional private JSONL observation sidecar outside the workspace held 192 records
+  (SHA-256 `e24d62f36e794a6d5593cdabd682ba1b4bb546a722286b412c4b046534ad185d`), with
+  no target followed or applied. `reference-audit` v2 verified 192 elements/190
+  targets at 108.65 s, 926,508 KiB peak RSS.
 
 ## 4. Unverified claims and limitations
 
@@ -201,7 +216,8 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 | Geo22-Pilot and Geo26C reproducibility rebuilds | Byte-identical results/hashes |
 | `verify-workspace` on Geo22-Objects / Geo24-JCN | PASS; 20.64 s / 146.98 s; exact record/payload/site counts |
 | `verify-browse` on Geo22-Objects | PASS in 1.83 s |
-| Geo24 manifest URL/reference/identity/shared-content census | Reproducible via `reference-audit`; Geo24 run 108.42 s, 926 MiB peak RSS; aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
+| Geo24 manifest URL/reference/identity/shared-content census | Reproducible via `reference-audit`; Geo24 v2 run 108.65 s, 926,508 KiB peak RSS; aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
+| Meta-refresh evidence extraction/classification | `redirect-audit` fixture covers quoted/unquoted/non-standard syntax, base resolution, ambiguous/unique-case/exact/unresolved targets, private evidence sidecar and no-follow guarantees; Geo24 run 55.06 s, 926,008 KiB peak RSS, 192 records; 19 pilot tests pass in ~26.7 s |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
 
 ## 8. Decisions and rationale
@@ -220,6 +236,9 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
    requires it; reuse existing tested primitives.
 7. Add only bounded, evidence-backed improvements with tests; preserve raw evidence
    and original references.
+8. Treat meta-refresh observations as authored evidence only: never follow/apply
+   them automatically, never normalise non-standard syntax silently, and keep TAR
+   mtime distinct from unknown capture/validity time.
 
 ## 9. Prioritised next actions
 
@@ -230,10 +249,12 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
    external/unsupported/malformed/shared-platform/alias candidates; measured recovery
    and false-positive baselines on retained test-bed data (private detail, aggregate
    publication).
-3. **Evidence-based reference/redirect/identity ledger:** implement bounded read-only
-   extraction/classification of meta refresh, links, directory/profile/list evidence
-   and future HTTP status/Location; persist per-edge original reference, resolved
-   target, method, confidence, time validity; preserve revisions.
+3. **Evidence-based reference/redirect/identity ledger:** meta-refresh extraction/
+   classification and an optional private JSONL observation sidecar are now
+   implemented read-only; next extend to bounded link/directory/profile/list and
+   future HTTP status/Location evidence, link candidate mappings with confidence,
+   time validity and revision/reversal records, and pursue the complete per-edge
+   reference decision ledger without automatically applying any inference.
 4. **Shared-resource research:** build candidate catalogue from platform hosts/paths,
    hashes and temporal metadata; test `/pictures/`, `/clipart/`, `/images/`, Yimg/
    visit hosts and shared filenames; reject filename-only matches; measure precision.

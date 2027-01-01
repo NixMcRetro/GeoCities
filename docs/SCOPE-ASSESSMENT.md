@@ -216,21 +216,26 @@ Key implications for the objective and roadmap:
 - Current exact/case/index/charset/source-affine resolution is a conservative
   regression baseline, not a complete historical resolver. It does not yet
   implement evidence-based shared-resource catalogues, temporal alias mappings,
-  username/neighbourhood identity recovery, redirect extraction or a complete
-  per-edge decision ledger. The new read-only `reference-audit` command reproduces
-  the aggregate census on any current-layout workspace (Geo24: 108.42 s, 926 MiB),
-  emitting only aggregate counts and no private URLs or identities.
+  username/neighbourhood identity recovery or a complete per-edge decision ledger,
+  and it does not apply redirects. The new read-only `reference-audit` (Geo24:
+  108.65 s, 926,508 KiB) and `redirect-audit` (Geo24: 55.06 s, 926,008 KiB) commands
+  reproduce aggregate census and meta-refresh evidence observations on current
+  workspaces, emitting aggregate-only stdout; `redirect-audit --evidence` can store
+  private JSONL observation records outside the workspace.
 - The retained three-archive corpus contains all required forms and conflicts in
   measurable quantities: mixed reference syntax (relative, root, absolute,
   protocol-relative, HTTPS, base/CSS/frame/script, percent/space/backslash),
   thousands of byte-identical assets across URLs/sites, hundreds of exact-URL
   conflict groups across archives, substantial missing platform/shared-resource
   paths (`/pictures/`, `/clipart/`, `/images/`, image/visitor hosts), and
-  neighbourhood/username overlaps with meta-refresh evidence but no HTTP redirect
-  headers in raw TAR.
+  neighbourhood/username overlaps with meta-refresh evidence (192 elements on 191
+  pages; 190 extractable targets, 37 resolving to captured URLs, 153 not captured)
+  but no HTTP redirect headers in raw TAR. A read-only `redirect-audit` now
+  extracts/classifies this meta-refresh evidence without following it.
 - New synthetic regression fixtures now pin URL form resolution, original-reference
   retention, shared bytes versus URL identity, temporal version separation,
-  neighbourhood/username/regional non-merging and raw meta-refresh preservation.
+  neighbourhood/username/regional non-merging, raw meta-refresh preservation and
+  meta-refresh syntax/classification/evidence-sidecar behaviour.
 - Remaining URL/identity work is a core long-term research priority, not a reason
   to flatten or auto-merge historical identities. Any inferred substitution must
   preserve the original reference, provenance, confidence, reason and temporal
@@ -368,6 +373,14 @@ Local verification results:
   in the private package. Ubuntu 26.04 reconstruction-fast (run 53077892721) and
   catalogue-fast (run 53077892686) both completed success at `fd87fc4`; docs commit
   `afab136` updates the recorded results.
+- The next read-only meta-refresh evidence command (`redirect-audit`) adds parsing
+  for standard/quoted/non-standard refresh syntax, target-form/host-relation/
+  path-shape classification without following targets, optional exclusive private
+  JSONL evidence outside the workspace, and aggregate-only stdout. Local 19 pilot
+  tests pass; Geo24-JCN run: 55.06 s, 926,008 KiB, 192 elements/190 targets/37
+  resolved targets; reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/
+  190 targets. CI for this change is recorded with its commit in the status/audit
+  logs.
 
 ## 6. Upstream projects and existing solutions review
 

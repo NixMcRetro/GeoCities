@@ -42,8 +42,8 @@ The controlling internal/homestead/regional identity and historical URL/shared-r
 requirements are persisted in [AGENTS.md](../AGENTS.md) and
 [Historical addressing, URL resolution and shared resources](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
 
-The new reproducible `reference-audit` command on the retained three-archive
-`Geo24-JCN` reconstruction (108.42 s, 926 MiB peak RSS) found all major address
+The reproducible `reference-audit` command on the retained three-archive
+`Geo24-JCN` reconstruction (108.65 s, 926,508 KiB peak RSS) found all major address
 quirks in measurable quantities: 1,057,027 parsed reference occurrences across
 relative, root-relative, absolute, protocol-relative, HTTPS, query, fragment, base,
 CSS, script and frame forms; 3,099 payload digests at multiple URLs and 2,793
@@ -52,8 +52,21 @@ spanning source archives; 604,346 missing references including 483 conflicts and
 substantial `/pictures/`, `/clipart/`, `/images/` and Yahoo!/GeoCities
 platform-host gaps; 13,011 same-host username/neighbourhood-shape missing
 candidates in one direction and 29,581 in the other; 191 pages with 192
-meta-refresh targets; and no HTTP redirect headers in raw TAR payloads. These are
-candidate/evidence observations, not automatic identity mappings.
+meta-refresh elements (190 with extractable targets, 2 delay-only/no-target); and
+no HTTP redirect headers in raw TAR payloads. These are candidate/evidence
+observations, not automatic identity mappings.
+
+The new read-only `redirect-audit` command classified all 192 meta-refresh
+elements without following or applying them (55.06 s, 926,008 KiB peak RSS). Four
+non-standard syntaxes were preserved explicitly; 190 targets comprised 170
+absolute HTTP, 19 relative and 1 root-relative; 37 targets resolve to captured
+resources (34 exact, 2 unique-case, 1 directory-index) and 153 are not captured;
+143 target path shapes differ from the source page shape. An optional private JSONL
+evidence sidecar retains original content/targets, resolution candidates, selected
+target hashes, mtime metadata (not capture time), host relation, shape transition
+and observation-only/no-follow flags. This supplies direct authored redirect-like
+evidence for future time-bounded mapping research, not applied redirects or merged
+site identities.
 
 Implemented in commit `4afde63`: `missing` and `source_affine` decision records now
 retain the original reference (`ref`), missing detail pages display it, and
@@ -62,12 +75,12 @@ consistent. New synthetic regression fixtures cover reference forms, base/CSS/
 frame/script/query/fragment, ambiguous and unique case, encoded spaces, shared
 bytes with distinct hosts, temporal version conflicts, and
 neighbourhood/username/regional identities with meta-refresh evidence preserved but
-not executed/followed. Local: 17 pilot tests passed in 26.620 s; 36 of 37 catalogue
-query tests passed with only the pre-existing non-root chmod-0400 tamper test error
-(unrelated to this change). Remaining work is explicitly research-led: standards
-edge cases (encoded separators/backslashes/schemes), full per-edge decision ledger,
-evidence extraction from HTTP/HTML redirects, links, directory/listings and profiles,
-time-bounded mapping confidence, shared-resource catalogue and temporal indexing.
+not executed/followed. Adds 19 local pilot tests (including meta-refresh parsing,
+classification, private evidence sidecar and no-follow checks). Remaining work is
+explicitly research-led: standards edge cases (encoded separators/backslashes/
+schemes), full per-edge decision ledger, further link/directory/profile/HTTP-header
+evidence extraction, time-bounded mapping confidence, shared-resource catalogue and
+temporal indexing.
 
 ## Research register and owner directive - 1 January 2027
 
