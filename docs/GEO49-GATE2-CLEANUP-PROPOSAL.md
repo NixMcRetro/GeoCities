@@ -51,6 +51,15 @@ mount records is retained locally outside Git in a mode-`0600` private JSON file
 under `/srv/geocities/work/geo49-cleanup-private` (directory mode `0700`). The
 following aggregate is sanitised for publication.
 
+The first owner staging/dry-run attempt stopped safely before any mutation:
+`read_mountinfo()` in the installed helper requires an explicit path argument.
+The caller was corrected to pass `mod.DEFAULT_MOUNTINFO`, `verify_entries` now
+also receives that explicit path, and all call sites in both cleanup and
+post-check scripts were rechecked. Targeted regressions against the installed
+helper interface and the exact embedded validation block passed against the
+live 32-mount inventory (`entries=32`, `present_mounts=32`,
+`already_absent=0`); no deletion or unmount occurred.
+
 | Category | Paths / entries | Allocated bytes | Expected reclaim |
 | --- | ---: | ---: | --- |
 | 32 legacy `/home/n100` source trees | 32 dirs | 27,986,767,872 (26.07 GiB) | Ubuntu SSD |
