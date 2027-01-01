@@ -365,9 +365,13 @@ sudo /usr/bin/python3 -I -P -B "$MIG" backup \
 ```
 
 Exact cleanup inventory is `migration-plan.json`; cleanup of superseded
-system-SSD copies requires separate explicit owner approval after validation and
-independent-backup verification; original research source removal is gated on
-independent backup and never inferred from same-host Samsung copy.
+system-SSD copies requires separate explicit owner approval. The owner confirmed
+on 2 January 2027 that independent off-device backups exist and waived further
+backup auditing/checksum verification/creation; the backup gate is satisfied.
+The reconciled cleanup inventory, approval commands and post-cleanup checks are
+in [GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md); no deletion
+has been performed. Original research source removal is never inferred from a
+same-host Samsung copy.
 
 ## 4. Cold-boot recovery runbook (Stage C)
 

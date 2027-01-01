@@ -10,17 +10,20 @@ development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
-**Storage migration status (1 Jan 2027):** Gate 1 is **owner-accepted PASS**
+**Storage migration status (2 Jan 2027):** Gate 1 is **owner-accepted PASS**
 under the [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
 (existing sources, repository, OpenCode config/sessions/attachments and
 preservation materials are on `/srv/geocities`; owner terminal and Desktop
 receipts recorded in [Current Project Status](CURRENT-STATUS.md) and
 [GEO49 test results](GEO49-TEST-RESULTS.md)). The frozen `geo49-1.1.0` release
-package is unchanged. **Gate 2 remains HOLD** pending verified independent
-off-N100 backups and separate owner approval; originals and rollback materials
-remain retained. Automatic reboot recovery and interrupted-work orchestration
-are deferred. Mainframe untouched; privileged/destructive commands only with
-owner approval.
+package is unchanged. **The Gate 2 backup requirement is owner-confirmed
+satisfied (2 Jan 2027, with further backup auditing/checksum verification/creation
+waived); the cleanup proposal and exact private deletion inventory are prepared
+and await explicit owner approval.** No old copy, rollback material, mount or
+source tree has been deleted or unmounted yet. See the
+[GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md). Automatic reboot
+recovery and interrupted-work orchestration are deferred. Mainframe untouched;
+privileged/destructive commands only with owner approval.
 
 **Next substantive reconstruction task:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed
@@ -35,8 +38,10 @@ sampling are also complete** on `Geo24-JCN`: host capacity preflight PASS,
 integrity verification PASS before and after with unchanged private pins,
 aggregate baseline refreshed, and a deterministic 200-target/eight-stratum
 sample frozen in a private registration/sample manifest outside Git; see the
-[aggregate Phase 0 results](R10-R3-PHASE0-RESULTS.md). **Phase 2 candidate
-evaluation has not started** and requires independent approval. It defines
+[aggregate Phase 0 results](R10-R3-PHASE0-RESULTS.md); the independent
+reproducibility verification passed with zero discrepancies
+([verification receipt](R10-R3-PHASE0-VERIFICATION.md)). **Phase 2 candidate
+evaluation has not started** and requires separate approval. It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and
 page-impact metrics, negative controls, experiment boundaries and budgets. On
 approval, inspect high-repeat/high-spread unresolved targets in private detail,

@@ -1,5 +1,13 @@
 # Preservation, reproducibility and research chronology audit
 
+**Gate 2 backup clarification (2 January 2027):** the owner explicitly confirmed
+that independent off-device backups exist and waived further backup auditing,
+backup checksum verification and backup creation for GEO49 Gate 2. The backup
+requirement is treated as satisfied; the historical 1 January backup status
+below is retained as provenance. Exact cleanup inventory and owner-approval
+scripts are prepared, with no deletion or unmount performed; see the
+[GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md).
+
 1 January 2027. This document is the authoritative preservation and reproducibility
 record following the 1 January 2027 owner scope checkpoint. It records what exists,
 what is only on the N100, what was experimentally verified, and what remains before

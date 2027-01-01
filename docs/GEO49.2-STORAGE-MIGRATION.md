@@ -45,8 +45,13 @@ root-only copies/cutover.
   The pinned `geo49-1.1.0` release package remains frozen for Gate 1 staging;
   Block 6 runs the corrected repository preflight directly. No new release
   candidate was built.
-- Gate 1 was owner-accepted on 1 January 2027 (see below); Gate 2 remains HOLD.
-  Originals are retained; Mainframe is untouched.
+- Gate 1 was owner-accepted on 1 January 2027 (see below). The owner confirmed
+  on 2 January 2027 that independent off-device backups exist and waived further
+  backup auditing/checksum verification/creation; the Gate 2 backup requirement
+  is satisfied. The exact cleanup inventory and approval commands are prepared
+  (see [Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md)); **no deletion
+  or unmount has been performed and explicit owner approval is still required.**
+  Originals and rollback materials remain retained; Mainframe is untouched.
 
 ### Gate 1 owner acceptance (1 January 2027)
 
@@ -582,21 +587,20 @@ echo "GEO49_OLD_SERVICE_STARTED pid=$(cat /home/geocities/opencode-rollback.pid)
 GEO49_GATE1_ROLLBACK_START
 ```
 
-## Gate 2 — independent backups and deferred cleanup
+## Gate 2 — owner-confirmed backups and cleanup approval
 
-**Gate 2 remains HOLD after Gate 1 acceptance.** It is separate and requires new
-owner approval. Do not remove originals, rollback copies or old mounts yet.
-Before any cleanup, establish verified off-N100 copies of:
+**Backup requirement satisfied (2 January 2027):** the owner explicitly confirmed
+that independent off-device backups exist and waived further backup auditing,
+backup checksum verification and backup creation for Gate 2. Do not repeat backup
+work; the prior backup list/procedure below is retained only as historical
+provenance.
 
-1. Four restricted supplement archives (`17,523,763,033` bytes total) from
-   `Geo21-Archives.7hQCc9` (not publicly recoverable).
-2. Owner-only preservation package/directive and LUKS header/recovery materials.
-3. OpenCode session DB/config/attachments state.
-
-Use `/root/geo49-staging/geo49-1.1.0/migrate.py backup --apply
---independent-off-n100-confirmed` with an owner-attached encrypted destination
-outside `/srv/geocities`; verify each manifest and restricted-supplement SHA-256
-against the owner-private backup plan.
+**Cleanup proposal prepared, not executed.** Explicit owner approval of the exact
+private inventory and commands is still required. No original, rollback copy,
+old mount or source tree has been removed or unmounted. The owner-review
+inventory, expected reclaimed storage, narrowly scoped script and post-cleanup
+checks are summarised in
+[GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md).
 
 After Gate 2 approval, remove only superseded system-SSD copies: old repository
 rollback `/home/geocities/GeoCities.geo49-rollback`, old OpenCode home state/cache

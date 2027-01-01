@@ -84,9 +84,9 @@ synthetic or read-only results do not satisfy live items.
 
 ## F. Preservation, migration and cleanup
 
-- [ ] Independent off-N100 verified backups established for four restricted
-      supplements (17,523,763,033 bytes), preservation package/directive and LUKS
-      header/recovery materials before any original deletion.
+- [x] Independent off-N100 backups confirmed present by the owner on 2 January
+      2027; further backup auditing, checksum verification and backup creation
+      waived for Gate 2 (backup requirement satisfied). No deletion performed.
 - [ ] Staged migration dry-run/inventory and copy verification (SHA-256 content,
       metadata, ACL/xattrs, hardlinks, nanosecond timestamps) demonstrated on
       bounded subset; source unchanged; no `--delete`.
