@@ -183,6 +183,20 @@ authorised. Keep the historical branches intact.
 
 Run `python3 -m geocities_rebuild.international_pilot verify-browse /path/to/completed-workspace` to validate an existing manifest using a temporary loopback HTTP server with an operating-system-assigned port. The command does not replace any running preview, extract archives, or write to the reconstruction. It checks first, second, and last pages, reason filters, sampled archive/role/scope filters, individual IDs, invalid requests, response byte lengths, CSP, and cache policy. Output is aggregate JSON with manifest load/index times, per-request times and sizes, and Linux process peak RSS (includes validation overhead). The 8 MiB diagnostic response budget is not a production server limit. The regression suite uses a large fictional metadata fixture; real manifest results remain separate.
 
+### Original reference evidence
+
+The raw original payload always remains the authoritative byte evidence for every
+reference, including exact case, query, fragment, whitespace, percent encoding and
+meta-refresh tags. Current missing-reference and source-affine decision records
+also retain the trimmed original reference string (`ref`); the missing detail page
+displays it alongside the resolved target. Derived HTML/CSS rewriting does not
+modify raw payloads and does not follow redirects or execute scripts. Historical
+aliases, shared resources, username/neighbourhood mappings and redirects are
+research topics with explicit provenance/confidence requirements; see
+[Historical addressing and resolution](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
+The pilot does not automatically collapse hosts, paths, protocols, cases or
+versions.
+
 ### Workspace integrity verification
 
 Run `python3 -m geocities_rebuild.international_pilot verify-workspace /path/to/completed-workspace` before or after copying a completed current-layout reconstruction, or after a rebuild. This is a read-only check that does not extract archives, serve content, or write files. It verifies the manifest/summary aggregate relationship, archive identities and entry counts, unique source-member identities, each content-addressed payload object's size and SHA-256 digest, exact payload and presentation file membership (rejecting unexpected files and symlinks), and missing/source-affine reference identities. It reports aggregate counts plus manifest/summary digests, which can be recorded as transfer pins. It validates current `sha256-v1` workspaces only; historical single-archive manifests from early Geo22 experiments lack later fields and are not repaired or migrated. Integrity verification cannot establish historical authenticity, prove capture dates, or replace independent source-axis checks.

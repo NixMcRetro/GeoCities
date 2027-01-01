@@ -72,17 +72,32 @@ reconstruction rules versioned, reversible, and auditable.
 
 ## URL resolution (hypotheses to test)
 
+**Updated 1st January 2027:** the controlling requirements and empirical findings
+are in [Historical addressing, URL resolution and shared resources](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
+The current pilot is a development/validation test bed, not a complete historical
+identity or redirect resolver. Always keep original recorded URL identity,
+standards-compliant resolution, demonstrated historical aliases/redirects,
+byte-identical content, contextual inference and unresolved ambiguity separate;
+never blindly collapse hosts, paths, protocols, case variants or historical
+versions. Preserve original references and any inference provenance/confidence/reason.
+
 - Hostnames are case-insensitive; paths must not be globally lowercased.
 - Exact path/byte match first, then documented neighbourhood and Yahoo ID
   aliases, then evidence-supported case fallback. Multiple distinct candidates
   must produce a deterministic, documented ambiguity result, not a silent guess.
+- Investigate numerator/relative/root/protocol-relative/absolute/base/CSS/frame/
+  script references, HTTP/HTTPS and bare/www/regional/image-host variants,
+  shared platform assets, encoded/space/backslash paths, redirect evidence
+  (HTTP/HTML/meta refresh), and time-dependent username/homestead mappings.
 - Preserve percent-encoding and query semantics; distinguish literal '?' in an
   archived filename from the HTTP query separator. Test encoded separators,
   non-UTF-8 paths, trailing slash/index selection, nested directory case and loops.
 - Treat server-generated indexes and tracking files as classifications, not
   deletion targets. Preserve historic symlink relationships as metadata.
-- Derive golden fixtures from historical worklogs and both legacy branches;
-  validate behaviour rather than blindly translating shell commands.
+- Derive golden fixtures from historical worklogs, observed test-collection quirks
+  and both legacy branches; validate behaviour rather than blindly translating
+  shell commands. Content-addressed equality is not URL/site identity, and
+  temporal mappings require dated evidence and confidence/reason records.
 
 ## Candidate storage design
 

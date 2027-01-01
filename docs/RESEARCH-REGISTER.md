@@ -1,0 +1,252 @@
+# GeoCities research register
+
+1st January 2027. Durable register of research questions, sources, verified
+findings, unverified claims, reusable functionality, candidate approaches,
+experiments, decisions, unresolved questions and prioritised next actions. It
+complements [CURRENT-STATUS.md](CURRENT-STATUS.md), [ROADMAP.md](ROADMAP.md),
+[SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md),
+[HISTORICAL-ADDRESSING-AND-RESOLUTION.md](HISTORICAL-ADDRESSING-AND-RESOLUTION.md),
+[HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and
+[PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md). It is not a competing source of
+truth for historical evidence; dated entries in the existing logs remain evidence.
+
+## Research-first operating rule
+
+Before substantial new functionality, review official specifications, relevant
+upstream repositories/history/issues, academic web-archiving research, historical
+GeoCities projects, the project's own private/public research and the owner's earlier
+McRetro reconstruction work. Distinguish demonstrated capabilities from claims,
+proposals and assumptions. Evaluate licence, maintenance, security, compatibility,
+resource consumption, scalability, operational complexity and preservation fidelity.
+Prefer adopting/adapting proven solutions over bespoke development, but do not adopt
+a tool merely because it is popular or retain a component merely because effort was
+already invested. Historical scripts are evidence, not executable instructions.
+
+## 1. Research questions and current status
+
+| ID | Research question | Current status / evidence needed |
+| --- | --- | --- |
+| R1 | How should original URL identity, standards-compliant resolution, demonstrated aliases/redirects, byte-identical content, contextual inference and unresolved ambiguity be kept distinct? | Requirements and six-layer model recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION; baseline resolver + regression fixtures exist; complete per-edge decision ledger and evidence policies remain open |
+| R2 | Which reference syntax and host/path variants actually occur, and which resolve/recover without false positives? | Aggregate test-bed census completed (HISTORICAL-ADDRESSING-AND-RESOLUTION); synthetic matrix added; real representative case inspection and false-positive measurements remain open |
+| R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
+| R4 | How do neighbourhood, suburb, YAHOOID/vanity, username, regional host and multi-account identities relate over time? | Historical context and aggregate overlap candidates gathered; no automatic mapping; dated redirect/listing/profile evidence extraction and time-validity model open |
+| R5 | How should temporal reconstruction select coherent pages/resources without flattening versions or creating impossible composites? | Existing synthetic temporal-coherence policies/tests in HISTORICAL-COHERENCE and `tests/storage_*`; real-data review and browsable policy/UX remain open; time is a core requirement |
+| R6 | Which timestamp evidence is reliable (capture, Last-Modified, TAR mtime, author/page claims, archive dates) and what systematic anomalies exist? | Local mtime/year audit exists; 1TB-reported ~50,000 shutdown-period timestamp anomalies not independently verified in the local subset; temporal evidence model open |
+| R7 | How should overlapping archives, repeated observations, revisions, conflicts, archive-generated modifications and error pages be merged or kept separate? | Conflict/occurrence retention and source-affine policy implemented/tested; semantic equivalence (e.g. Yahoo tracking injection) remains separate from byte identity; destructive legacy merges rejected |
+| R8 | How do case collisions, Unicode/legacy encodings, archive extraction quirks and Linux/macOS/Windows filesystems affect faithful reconstruction? | Some case/charset/encoded-path tests and observed counts exist; broad real-quirk fixture set, Unicode normalisation/folding study and OS/filesystem matrix remain open |
+| R9 | How can authentic historical content be distinguished from injected ads/tracking, archive banners, shutdown/soft-404/error/placeholder pages, truncation or corrupt files? | Some synthetic framing/quarantine research exists in test-only trials; practical classification rules/evaluation and preservation of excluded originals remain open |
+| R10 | What does the 604,346-missing-reference population consist of, and what are realistic recovery rates? | Aggregate reason/scheme/host/path analyses completed; unique-resource deduplication, external/shared/unsupported/malformed/genuine-missing breakdown and targeted recovery experiments open |
+| R11 | What private browsing/navigation experience should expose these methods without overwhelming users or hiding uncertainty? | Existing host/site/URL/history/replay/missing/conflict/case/date/version views tested; neighbourhood/username browsing, better date/version selection, search, Jump/random exploration, retro-browser compatibility and uncertainty presentation open |
+| R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
+| R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
+| R14 | Which upstream replay/indexing components are worth bounded comparative trials? | Metadata/licence review completed for pywb, ReplayWeb.page/wabac.js, warcio, OutbackCDX, oldweb-today, Internet Archive warc, ArchiveBox; no adoption decision; bounded synthetic comparison open if WARC/CDX archives are introduced |
+
+## 2. Sources and bibliography reviewed or identified
+
+### Owner/project work
+
+- Owner repository `NixMcRetro/GeoCities`, historical branches `2022-archived` and
+  `WIP-Ubuntu-22.04`, and project documents (HISTORICAL-COHERENCE, HISTORICAL-RULES,
+  LEGACY-AUDIT, SCOPE-ASSESSMENT, PRESERVATION-AUDIT, storage trials).
+- McRetro GeoCities Rebuild Worklog (available 1 Jan 2027): notes identical copies
+  can reference different image versions; preserving source occurrences matters;
+  identifies shared image hosts/paths and YAHOOIDS/neighbourhood structure.
+- “Revisiting the GeoCities Archive” (mcretro.net, available 1 Jan 2027):
+  confirms original-data-first design, SHA-256 content sharing with occurrence
+  records, conflicts/versions/missing reports, no live-web fallback, TAR mtime not
+  capture time.
+- `https://mcretro.net/rebuilding-geocities-on-mac-os-12/` returned HTTP 404 on
+  1 Jan 2027; older work remains represented in historical branches and docs.
+
+### GeoCities preservation projects and historical infrastructure
+
+- Archive Team GeoCities wiki/FAQ, patched torrent documentation and Academic
+  Torrents dataset metadata (`2DC18F47AFEE0307E138DAB3015EE7E5154766F6`) —
+  collection provenance, access restriction and torrent availability.
+- `despens/Geocities` (original reconstruction methodology; AGPL per repository;
+  last public push 2019): Perl/Python/SQL/PostgreSQL normalisation, conflict work.
+- One Terabyte of Kilobyte Age blog, especially “Resolving conflicts” (3288) and
+  “Every Missing Image Has its Own Story” (3691): `www`/bare/`YAHOOIDS` copies can
+  differ by Yahoo-injected tracking code and modification dates; `/pictures/` and
+  shared platform image losses; case/URL conflict scale.
+- GeoHoods, GeoCities historical summaries and FTC 1998 homestead application:
+  neighbourhood/suburb/number addressing; 1999 Yahoo! vanity-URL migration;
+  `.geo` suffix for name conflicts; account/identity changes over time.
+- OoCities, Restorativland (`geocities.restorativland.org`), GeoCities.ws,
+  DeletedCity, GifCities, Arquivo.pt GeoCities search, Internet Archive GeoCities
+  special collection/crawl: potential public browsing/recovery leads. They are not
+  assumed independent captures; several likely derive from the same Archive Team or
+  Internet Archive crawl. Access/licence/privacy and durability remain to verify.
+- tentcities methodology/findings: cross-mirror and nested-archive recovery claims
+  are project-reported leads; direct access returned HTTP 403 from this host on
+  1 Jan 2027. Not independently reproduced; no automatic adoption/extraction.
+
+### Web archiving and replay software (public metadata inspected)
+
+| Component | Licence / maintenance observed | Relevance / provisional status |
+| --- | --- | --- |
+| webrecorder/pywb | GPL-3.0; active (2026-12-30) | Established WARC replay/rewriting and URL canonicalization/SURT; candidate reference or future replay component, not adopted for manifest/static pilot |
+| webrecorder/replayweb.page | AGPL-3.0; active (2027-01-01) | Serverless browser replay viewer; requires WARC/WACZ ecosystem; higher active-content surface; not adopted |
+| webrecorder/wabac.js | AGPL-3.0; active (2026-12-30) | Browser archive replay client; same scope; not adopted |
+| webrecorder/warcio | Apache-2.0; active (2026-12-09) | Streaming WARC/ARC library; useful only if WARC support is selected; not adopted |
+| iipc/outbackcdx | Apache-2.0; active (2026-12-01) | CDX index server; candidate for large replay index if WARC/CDX architecture is chosen; not adopted |
+| oldweb-today/oldweb-today | AGPL-3.0; last push 2024-10-31 | Emulated browser/old-web browsing; not compatible with current private safe static objective; not adopted |
+| internetarchive/warc | GPL-2.0; last push 2022-03-07 | Python WARC reader/writer; not needed without WARC pipeline |
+| ArchiveBox | MIT; active (2027-01-01) | Captures live URLs; not reconstruction of raw archived GeoCities collections; not adopted |
+| ArchiveTeam/wpull, grab-site | Crawlers | Capture new sites; not replay/reconstruction; not adopted |
+
+### Academic and standards references identified
+
+- Ainsworth & Nelson, temporal coherence / composite Memento evaluation
+  (arXiv:1402.0928) and sticky versus sliding target policies: temporal coherence is
+  an evidence problem, not timestamp proximity alone.
+- “Hashes are not suitable to verify fixity of the public archived web” (2023):
+  root-page hashes do not prove stable resources or faithful reconstruction.
+- Lin et al., “We Could, but Should We? Ethical Considerations for Providing Access
+  to GeoCities and Other Historical Digital Collections” (CHIIR 2020): historical
+  personal web content, ethics, raw WARC access and reconstruction limits.
+- RFC 3986 URL syntax/resolution; WHATWG URL behaviour differences (browser
+  tolerance of backslashes, spaces, encoding) require measured treatment;
+  Memento RFC 7089 datetime negotiation/TimeMap concepts for future temporal UX.
+- Existing project citations in HISTORICAL-COHERENCE/ARCHITECTURE (pywb, Wayback,
+  Archive-It patch crawls, SolrWayback navigation tracking, tentcities) remain part
+  of the evidence base; cited claims are not all independently re-verified.
+
+## 3. Verified findings and evidence
+
+- **Test-bed aggregate counts verified (1 Jan 2027, Geo24-JCN):** 82,071 entries,
+  77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS
+  (31,019 text sources), 604,346 missing references, 9,362 source-affine
+  references, 978 conflicting URL keys, 27 hosts across all records (26 hosts in
+  the selected text-source frame), and 592 sites in the summary's crude path
+  grouping versus 2,347 candidate site groups using the browser's neighbourhood/
+  username/directory heuristic.
+- **Preservation milestone:** owner verified off-N100 copy of the initial private
+  preservation package on MacBook Air: `GeoCities-preservation-2027-01-01.tar.xz`,
+  SHA-256 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`,
+  tagged GREEN. The local N100 package was later updated with recovery metadata
+  (SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38`);
+  the off-N100 copy establishes preservation of the core audit package, not backup
+  of the original archives or permission to erase the N100.
+- **Source recoverability:** four main-collection files are present in the public
+  patched torrent; four supplement archives (17,523,763,033 bytes) are absent from
+  it, access-restricted on Archive.org and not verified as publicly recoverable.
+- **Reproducibility:** exact byte-identical rebuilds of Geo22-Pilot and Geo26C
+  catalogue; `verify-workspace` validated Geo22-Objects and Geo24-JCN; fresh clone
+  tests and CI recorded in CURRENT-STATUS/PRESERVATION-AUDIT.
+- **URL/identity evidence:** census and temporal/shared-resource/identity findings
+  in HISTORICAL-ADDRESSING-AND-RESOLUTION; new fixture tests pass.
+
+## 4. Unverified claims and limitations
+
+- Archive.org GeoCities items are currently access-restricted; checksum metadata
+  matches local files but public direct download is not verified.
+- Tentcities recovery ratios/methods and independent-source claims are self-reported
+  or inaccessible (403) and not reproduced.
+- Same-content or same-username overlaps are candidate evidence, not proof of site
+  identity; HTTP redirect status/Location headers are absent from raw TAR sources.
+- 1TB reports ~50,000 pages with incorrect 2009 shutdown-period timestamps; not yet
+  independently quantified in this test subset.
+- Current test bed is a small non-probability subset; counts do not extrapolate to
+  the full collection. No full main-collection ingestion or capacity forecast.
+- Planned 1 TB/2 TB drives are not installed; capacity estimates use nominal
+  decimal units, estimated filesystem overhead and rounded historical counts.
+- Local non-root test environment shows one pre-existing root-only permission error
+  in catalogue-query tamper testing; hosted Ubuntu containers pass CI; unrelated to
+  the latest reference-field changes.
+- No private historical identities/URLs are reproduced in public research records;
+  detailed evidence stays private and sanitised aggregates/methodology are public.
+
+## 5. Reusable existing functionality
+
+Content-addressed SHA-256 payload objects; stable source-member identity
+(archive SHA-256 + member ordinal); occurrence/raw-name/manifest preservation;
+`ArchiveDirectory` host/site/history/replay/missing/conflict/case/date/version
+views; `verify-workspace` and `verify-browse`; SQLite catalogue/query adapter;
+temporal/historical-coherence test-only policy/manifest/revision/redirect research;
+dependency/shard collection trials; existing synthetic CI and regression fixtures;
+legacy audit/rules evidence for case, host, merge and conflict warnings.
+
+## 6. Candidate approaches (not premature commitments)
+
+- Evidence-tier reference resolver: exact temporally appropriate match > demonstrated
+  dated alias/redirect > source-affine duplicate > shared-resource catalogue with
+  corroboration > explicit contextual inference > unresolved; every decision carries
+  original reference, resolved target, method, evidence, confidence, time validity
+  and reversal/revision record.
+- Separate metadata layers/indexes: URL identity + capture/time + content hash +
+  shared-resource catalogue + redirect/identity evidence + reconstruction decisions,
+  rather than one flattened manifest.
+- On-demand/streaming presentation and compact SQLite/sharded indexes for scale;
+  avoid simultaneous full compressed source + extracted raw + duplicated static tree
+  on the planned working drive.
+- Hybrid architecture option: keep GeoCities-specific evidence/decision layer and
+  compare/potentially integrate upstream replay/index components (pywb/outbackcdx/
+  warcio/WARC-Memento) only after bounded evaluation; no automatic WARC conversion,
+  new database/web server or rewrite.
+- Browsing UX candidates: neighbourhood/suburb and username navigation, historical
+  URL entry, linked-site navigation, explicit date/version selection with
+  uncertainty, random/Jump exploration, search, retro-browser presentation modes
+  with security preserved and archived scripts disabled by default.
+
+## 7. Experiment and result log (1 January 2027 checkpoint)
+
+| Experiment | Result |
+| --- | --- |
+| Research mounts/preservation inventory, hashes and package | Completed; package copy off N100 verified by owner (PASS) |
+| Fresh public clone and targeted tests | 42 tests passed (28.327 s); later expanded pilot tests |
+| Geo22-Pilot and Geo26C reproducibility rebuilds | Byte-identical results/hashes |
+| `verify-workspace` on Geo22-Objects / Geo24-JCN | PASS; 20.64 s / 146.98 s; exact record/payload/site counts |
+| `verify-browse` on Geo22-Objects | PASS in 1.83 s |
+| Geo24 manifest URL/reference/identity/shared-content census | Aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
+| Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
+
+## 8. Decisions and rationale
+
+1. Test-bed vs completion: current collection/pilot is a development/validation
+   test bed; final success requires historically faithful, scalable reconstruction
+   and preservation-safe private browsing, not merely current links working.
+2. Preserve six layers and no blind collapsing/merging; content-identical bytes are
+   not URL/site identity; current conservative ambiguity refusal stays baseline.
+3. No live fallback, no archived script execution, no automatic destructive merge.
+4. Keep private preservation package/audit as accepted milestone; do not rerun audit
+   or recreate unnecessarily; off-N100 copy confirmed but originals remain unprotected.
+5. Do not acquire full main collection now; planned drives make future expansion
+   feasible with partitioned/streaming/on-demand architecture; require approval.
+6. Defer unproven Geo41/collection/storage architecture unless concrete evidence/need
+   requires it; reuse existing tested primitives.
+7. Add only bounded, evidence-backed improvements with tests; preserve raw evidence
+   and original references.
+
+## 9. Prioritised next actions
+
+1. **Preservation blockers:** back up the four supplement originals (17.52 GB);
+   complete owner read-only diagnostics for unlisted `/home/n100` entries, external
+   storage and the private handover; retain updated recovery metadata/package note.
+2. **Missing-reference population study:** unique targets vs repeated references,
+   external/unsupported/malformed/shared-platform/alias candidates; measured recovery
+   and false-positive baselines on retained test-bed data (private detail, aggregate
+   publication).
+3. **Evidence-based reference/redirect/identity ledger:** implement bounded read-only
+   extraction/classification of meta refresh, links, directory/profile/list evidence
+   and future HTTP status/Location; persist per-edge original reference, resolved
+   target, method, confidence, time validity; preserve revisions.
+4. **Shared-resource research:** build candidate catalogue from platform hosts/paths,
+   hashes and temporal metadata; test `/pictures/`, `/clipart/`, `/images/`, Yimg/
+   visit hosts and shared filenames; reject filename-only matches; measure precision.
+5. **Temporal reconstruction:** investigate timestamp anomaly/evidence classes,
+   extend synthetic temporal policies with real-quirk sanitised fixtures, define
+   user-visible uncertainty and version selection without flattening.
+6. **Case/encoding/authenticity:** real-derived sanitised case/Unicode/filename
+   fixtures; archive-generated modification and error/placeholder classification
+   preserving originals.
+7. **Browsing UX and evaluation:** date/version selection, neighbourhood/username
+   navigation, search/Jump, uncertainty display, retro-browser mode security review;
+   define precision/recall/coherence/provenance/scalability metrics and compare
+   candidate approaches on bounded subsets.
+8. **Upstream bounded comparisons:** when appropriate, trial pywb/outbackcdx/warcio
+   or WARC/CDX approaches against the GeoCities decision layer; no bulk adoption
+   without licence/security/compatibility/maintenance review and measured benefit.
+9. **Keep the research register current:** append verified experimental results,
+   decisions, limitations and next actions at each meaningful checkpoint, and update
+   CURRENT-STATUS/ROADMAP without duplicating equivalent documentation.

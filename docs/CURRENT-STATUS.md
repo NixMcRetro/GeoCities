@@ -36,6 +36,64 @@ see the current-versus-future feasibility assessment in
 [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md). The current bounded pilot is a working
 interim test-bed baseline, not the final architecture or completion criterion.
 
+## Historical URL resolution and identity research - 1 January 2027
+
+The controlling internal/homestead/regional identity and historical URL/shared-resource
+requirements are persisted in [AGENTS.md](../AGENTS.md) and
+[Historical addressing, URL resolution and shared resources](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
+
+Read-only analysis of the retained three-archive `Geo24-JCN` reconstruction found
+all major address quirks in measurable quantities: ~1.05 million parsed references
+across relative, root-relative, absolute, protocol-relative, HTTPS, query,
+fragment, base, CSS, script and frame forms; 3,099 payload digests at multiple URLs
+and 2,792 payload digests across candidate site prefixes; 978 exact-URL conflict
+groups all spanning source archives; 604,346 missing references including 483
+conflicts and substantial `/pictures/`, `/clipart/`, `/images/` and
+Yahoo!/GeoCities platform-host gaps; 13,011 same-host username/neighbourhood-shape
+missing candidates in one direction and 29,581 in the other; 189 pages with 190
+meta-refresh targets; and no HTTP redirect headers in raw TAR payloads. These are
+candidate/evidence observations, not automatic identity mappings.
+
+Implemented in commit `4afde63`: `missing` and `source_affine` decision records now
+retain the original reference (`ref`), missing detail pages display it, and
+`verify-workspace` validates the optional field; catalogue regeneration remains
+consistent. New synthetic regression fixtures cover reference forms, base/CSS/
+frame/script/query/fragment, ambiguous and unique case, encoded spaces, shared
+bytes with distinct hosts, temporal version conflicts, and
+neighbourhood/username/regional identities with meta-refresh evidence preserved but
+not executed/followed. Local: 17 pilot tests passed in 26.620 s; 36 of 37 catalogue
+query tests passed with only the pre-existing non-root chmod-0400 tamper test error
+(unrelated to this change). Remaining work is explicitly research-led: standards
+edge cases (encoded separators/backslashes/schemes), full per-edge decision ledger,
+evidence extraction from HTTP/HTML redirects, links, directory/listings and profiles,
+time-bounded mapping confidence, shared-resource catalogue and temporal indexing.
+
+## Research register and owner directive - 1 January 2027
+
+The full owner research/engineering directive is persisted through [AGENTS.md](../AGENTS.md),
+[CURRENT-STATUS.md](CURRENT-STATUS.md), [ROADMAP.md](ROADMAP.md),
+[SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md),
+[HISTORICAL-ADDRESSING-AND-RESOLUTION.md](HISTORICAL-ADDRESSING-AND-RESOLUTION.md)
+and the new durable [research register](RESEARCH-REGISTER.md). The register holds
+questions, reviewed sources/upstream projects, verified findings, unverified claims,
+reusable functionality, candidate approaches, experiments, decisions, unresolved
+issues and prioritised actions.
+
+The directive's core distinctions are controlling: the current ~18 GB collection is
+a research/development/validation test bed, not project completion; time and
+historical identity are core requirements, not optional refinements; research-first
+review of existing solutions/specifications/research precedes bespoke development;
+a missing resource is preferable to confidently displaying the wrong one; and
+eventual large-collection/private browsing design must be evaluated against the
+planned 1 TB source + 2 TB working drives (not installed).
+
+Verified test-bed counts were reconciled: 82,071 entries, 77,521 regular files,
+70,310 distinct payloads, **30,959 HTML pages plus 60 CSS** (31,019 text sources),
+592 sites under `summary.json`'s crude grouping versus **2,347 browser candidate
+site groups**, **27 hosts overall** (26 in the selected text-source frame),
+604,346 missing references, 978 exact-URL conflict keys and 9,362 source-affine
+references.
+
 ## Preservation and reproducibility audit - 1 January 2027
 
 All 32 accessible read-only research mounts were inventoried (229,816 files,
@@ -58,18 +116,25 @@ recoverable. Historical Git code blobs and source snapshots were reconciled; 513
 non-Git research file instances (10.3 MB) exist only on the N100 and are retained
 in the private package.
 
-**The N100 is not yet declared safe to erase.** Before erasure: copy the private
-package off-device and verify it; obtain inventory or confirmation for the
-inaccessible `/home/n100` entries (its link count suggests additional unmounted
-entries), the external SSD and private Drive handover (targeted read-only
-diagnostics are in the preservation audit); and establish durable off-N100 backup
-for the four supplement source archives (and ideally all eight). The eight
-originals, private streams/evidence and scripts are not in Git; only a sanitised
-inventory and findings are published. The 1 January 2027 owner checkpoint remains
-controlling: preserve and decouple from the N100 first, then deliver the smallest
-useful private browsing outcome; Geo41D2B, Geo41D2C, Geo41E, further storage
-optimisation, full main-collection acquisition and extra synthetic capacity work
-remain deferred optional engineering, not prerequisites.
+**Preservation package copy PASS:** the owner copied the initial package to MacBook
+Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
+`a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba` (GREEN). Do not
+rerun this completed audit. A local N100 update adding recovery metadata has
+SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38` and is
+not yet separately off-N100.
+
+**The N100 is not yet declared safe to erase.** Before erasure: obtain inventory or
+confirmation for the inaccessible `/home/n100` entries (its link count suggests
+additional unmounted entries), the external SSD and private Drive handover (targeted
+read-only diagnostics are in the preservation audit); and establish durable
+off-N100 backup for the four supplement source archives (and ideally all eight).
+The eight originals, private streams/evidence and scripts are not in Git; only a
+sanitised inventory and findings are published. The 1 January 2027 owner directive
+remains controlling: current browsing is an interim test-bed milestone, not project
+completion; research-first, historical fidelity, temporal reconstruction, addressing/
+identity/shared-resource evidence, authenticity, evaluation and future scalable
+architecture remain active priorities. Geo41D2B/D2C/E and extra synthetic capacity
+work remain evidence-dependent rather than automatic prerequisites.
 
 ## Scope, recoverability and upstream assessment - 1 January 2027
 
@@ -81,14 +146,17 @@ Full assessment is in [Scope, functionality and upstream assessment](SCOPE-ASSES
   mirrors file matched the first 12 full 16 MiB piece hashes), while the four
   supplement archives (17.52 GB) are restricted on Archive.org and absent from the
   torrent, so they must be backed up from the N100 before erasure.
-- The full 688.7 GB main Archive Team collection is **not required now** for a
-  useful scoped private browsing result; the existing three-archive baseline already
-  has 82,071 entries, 31,019 HTML pages, 592 candidate sites and 26 hosts. It remains
-  a **potential future expansion**: the planned dedicated 1 TB source + 2 TB working
-  drives would fit the compressed corpus (~658 GiB with supplements) and raw
-  expansion (~849 GiB apparent plus filesystem overhead) if augmented with
-  partitioned/streaming/on-demand architecture rather than the monolithic pilot.
-  The planned drives are not installed; do not start a substantial download now.
+- The full 688.7 GB main Archive Team collection is **not required now** for the
+  current test-bed milestone; the existing three-archive baseline has 82,071 entries,
+  77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS
+  (31,019 text sources), 592 sites under the summary's crude grouping (2,347 browser
+  candidate site groups), and 27 hosts overall (26 in the selected text-source
+  frame). It remains a **potential future expansion**: the planned dedicated 1 TB
+  source + 2 TB working drives would fit the compressed corpus (~658 GiB with
+  supplements) and raw expansion (~849 GiB apparent plus filesystem overhead) if
+  augmented with partitioned/streaming/on-demand architecture rather than the
+  monolithic pilot. The planned drives are not installed; do not start a
+  substantial download now.
 - The current implementation meets the bounded test-bed browsing milestone; that is
   **not completion of the ultimate historically faithful reconstruction objective**.
   Current blockers include preservation/operational work (off-N100 package/original
@@ -177,6 +245,8 @@ Corrected near-ceiling verified: 13,824 / 14,000 sources, 223,488 / 225,000 refe
 | [Current handover](HANDOVER.md), [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) | Restart, decisions, direction; earlier sections historical |
 | [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artifact inventory, reproducibility evidence, source recovery, clean-install instructions, owner diagnostics and N100-erasure requirements |
 | [Scope assessment](SCOPE-ASSESSMENT.md) | Current functionality versus objective, main-collection necessity, necessary/deferred stages and upstream project review |
+| [Historical addressing and resolution](HISTORICAL-ADDRESSING-AND-RESOLUTION.md) | URL resolution, shared resources, redirects, username/neighbourhood identity evidence and research gaps |
+| [Research register](RESEARCH-REGISTER.md) | Durable register of questions, sources/upstreams, findings, experiments, decisions and next actions |
 | [Alpha](ALPHA.md), [SQLite catalogue](SQLITE-CATALOGUE.md), [benchmark plan](BENCHMARK-PLAN.md) | Pilot scope, current detailed engineering log and experimental methodology |
 | [Phase 3](PHASE-3.md), [Phase 4](PHASE-4.md), [Phase 5](PHASE-5.md) | Historical implementation and assurance evidence; not current activation |
 | [Phase 5E acceptance](PHASE-5E-ACCEPTANCE.md), [7z gate](7Z-DECODER-GATE.md) | Suspended specialist diagnostics and outstanding assurance requirements |

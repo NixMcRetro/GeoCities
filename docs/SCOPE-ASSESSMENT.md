@@ -17,8 +17,10 @@ classification. See the full objective clarification in
 This document also records source-recovery findings, current-versus-future storage
 feasibility for the full Archive Team collection, necessary versus deferrable
 engineering, prior/upstream research review, and the implementation completed this
-checkpoint. It supplements, rather than replaces,
-[CURRENT-STATUS.md](CURRENT-STATUS.md), [PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md),
+checkpoint. The durable questions/sources/findings/decisions/actions register is
+[RESEARCH-REGISTER.md](RESEARCH-REGISTER.md). This document supplements, rather than
+replaces, [CURRENT-STATUS.md](CURRENT-STATUS.md),
+[PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md),
 [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and [ROADMAP.md](ROADMAP.md).
 
 ## 1. Current implementation against the objective
@@ -45,11 +47,15 @@ The bounded `international_pilot` supports:
 
 Measured on the retained real two-archive reconstruction (`Geo22-Objects`):
 13,126 records, 12,616 regular files, 9,773 distinct payloads, 605,839,517 logical
-payload bytes, 52,913 missing references, 9,362 source-affine references. The
-three-archive `Geo24-JCN` reconstruction contains 82,071 entries, 77,521 regular
-files, 70,310 distinct payloads, 31,019 HTML pages, 592 candidate sites and 26
-hosts, with 604,346 missing references. This is a substantive browsable private
-collection for a scoped result, not merely a synthetic demo.
+payload bytes, 52,913 missing references, 9,362 source-affine references. Verified
+from retained evidence, the three-archive `Geo24-JCN` reconstruction contains
+82,071 entries, 77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages
+plus 60 CSS (31,019 text sources), 592 sites under the summary's crude path
+grouping (2,347 candidate site groups under the browser's path-shape heuristic),
+and 27 hosts overall (26 hosts in the selected text-source frame), with 604,346
+missing references and 978 conflicting URL keys. This is a substantive browsable
+private test-bed collection for an interim milestone, not merely a synthetic demo
+and not completion of the overall project.
 
 ### Gaps and classification
 
@@ -134,11 +140,12 @@ not run through one monolithic workspace in any case.
   collections. The full main collection is therefore roughly an order-of-magnitude
   expansion in item count and likely adds many more pages, sites, original
   neighbourhoods and international hosts.
-- The current three-archive reconstruction already provides 82,071 entries, 31,019
-  HTML pages, 592 candidate sites and 26 hosts. The four already-local supplement
-  archives total 17.5 GB compressed and have not yet been ingested by the bounded
-  pilot because of format and size limits; they are the natural first expansion
-  before acquiring the main collection.
+- The current three-archive reconstruction already provides 82,071 entries, 30,959
+  HTML pages plus 60 CSS (31,019 text sources), 2,347 browser candidate site groups
+  (592 under the summary's crude grouping) and 27 hosts overall. The four
+  already-local supplement archives total 17.5 GB compressed and have not yet been
+  ingested by the bounded pilot because of format and size limits; they are the
+  natural first expansion before acquiring the main collection.
 - Full main-collection acquisition would improve breadth and the chance that an
   arbitrary historical site is present, but it is not required for a useful scoped
   private browsing result, and historical Archive Team coverage remains incomplete
@@ -199,6 +206,33 @@ browsing result. First back up and use the existing 18 GB sources, then when the
 planned drives exist and are approved, evaluate a selective-first or partitioned
 full-main ingestion with streaming/on-demand architecture and measured capacity,
 rather than attempting a monolithic extraction.
+
+## 2A. Historical URL resolution and identity research
+
+Controlling requirements and empirical test-bed findings are recorded in
+[HISTORICAL-ADDRESSING-AND-RESOLUTION.md](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
+Key implications for the objective and roadmap:
+
+- Current exact/case/index/charset/source-affine resolution is a conservative
+  regression baseline, not a complete historical resolver. It does not yet
+  implement evidence-based shared-resource catalogues, temporal alias mappings,
+  username/neighbourhood identity recovery, redirect extraction or a complete
+  per-edge decision ledger.
+- The retained three-archive corpus contains all required forms and conflicts in
+  measurable quantities: mixed reference syntax (relative, root, absolute,
+  protocol-relative, HTTPS, base/CSS/frame/script, percent/space/backslash),
+  thousands of byte-identical assets across URLs/sites, hundreds of exact-URL
+  conflict groups across archives, substantial missing platform/shared-resource
+  paths (`/pictures/`, `/clipart/`, `/images/`, image/visitor hosts), and
+  neighbourhood/username overlaps with meta-refresh evidence but no HTTP redirect
+  headers in raw TAR.
+- New synthetic regression fixtures now pin URL form resolution, original-reference
+  retention, shared bytes versus URL identity, temporal version separation,
+  neighbourhood/username/regional non-merging and raw meta-refresh preservation.
+- Remaining URL/identity work is a core long-term research priority, not a reason
+  to flatten or auto-merge historical identities. Any inferred substitution must
+  preserve the original reference, provenance, confidence, reason and temporal
+  validity, and remain reversible.
 
 ## 3. Source recoverability (1st January 2027)
 
@@ -318,6 +352,14 @@ Local verification results:
   `catalogue-fast` (run 53074805289) both completed success at exact commit
   `b6298cf`; `reconstruction-fast` run 53075657086 also completed success at test
   commit `e6f38e2`.
+- Commit `4afde63` retains the trimmed original reference in `missing` and
+  `source_affine` decision records, displays it on missing detail pages and keeps
+  catalogue regeneration consistent. New fixtures cover the URL-resolution matrix
+  and neighbourhood/username/regional identity with meta-refresh evidence preserved
+  but not executed. Local: 17 pilot tests passed in 26.620 s; 36/37 catalogue-query
+  tests passed with only the pre-existing non-root chmod-0400 tamper error; Ubuntu
+  26.04 reconstruction-fast (run 53077043563) and catalogue-fast (run 53077042384)
+  both completed success at `4afde63`.
 
 ## 6. Upstream projects and existing solutions review
 

@@ -7,10 +7,15 @@ the N100 can safely be erased. Sensitive contents, private paths and raw histori
 manifests stay outside Git; only sanitised technical findings are published here.
 
 **Status: the N100 is not yet declared safe to erase.** The public repository is
-recoverable from GitHub and a small private preservation package has been produced
-and checksum-verified, but that package must be copied off the N100 and verified
-there, four supplement source archives are not established as publicly recoverable,
-and part of `/home/n100` remains unreadable to the `geocities` account.
+recoverable from GitHub. The owner has copied an initial private preservation
+package off the N100 to MacBook Air and verified its SHA-256
+(`a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`,
+GREEN): **preservation package copy PASS**. Four supplement source archives are
+not established as publicly recoverable, original archives still lack a confirmed
+off-N100 backup, and part of `/home/n100` remains unreadable to the `geocities`
+account. A local package update containing recovery metadata
+(SHA-256 `3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38`)
+was made on the N100 after that copy and is not yet separately off-N100.
 
 **Source-recoverability update (1st January 2027).** Archive.org marks the GeoCities
 items `access-restricted-item: true` and their original files private; direct
@@ -31,8 +36,10 @@ Inventory used filenames, sizes, permissions, timestamps, content hashes, archiv
 structure and sanitised aggregate results. No original research mount was modified.
 Synthetic and reproducibility tests ran in disposable `/tmp/opencode` directories.
 One private preservation archive was written to the account's local, Git-ignored
-`.geocities-private/` directory; it is not part of the public repository and must be
-copied off-device.
+`.geocities-private/` directory; it is not part of the public repository. The owner
+subsequently copied the initial package off-device to MacBook Air and verified its
+SHA-256 as recorded in Section 6 (PASS); a later local N100 update appended recovery
+metadata and remains available on the N100.
 
 Observed software environment: Ubuntu 26.04.1 LTS, kernel 7.0.0-56-generic, 4 CPUs,
 14 GiB visible RAM (16 GB physical), Python 3.14.4, SQLite 3.46.1, Git 2.53.0,
@@ -127,9 +134,12 @@ one-to-one; mapping below uses file contents, blob identity, commits and dates.
   Public commits `4acdbca` through `f058f31` implement the corresponding features.
 - **Geo24 three-archive reconstruction (14th December 2026).** The JCN-inclusive
   three-archive run produced 82,071 entries, 77,521 regular files, 70,310 distinct
-  payloads, 1,899,893,106 logical payload bytes, 31,019 HTML pages, 604,346 missing
-  references, 483 conflicts and 9,362 source-affine references. Its 259,799,730-byte
-  manifest (SHA-256 `c8b853c365689facdd7bb1ec1ded0dffb0cfed58dfba01b89641a3812579033e`)
+  payloads, 1,899,893,106 logical payload bytes, 30,959 HTML pages plus 60 CSS
+  (31,019 text sources), 604,346 missing references, 483 missing-reference
+  conflicts, 978 conflicting URL keys and 9,362 source-affine references across 27
+  hosts (592 sites in the summary's crude grouping; 2,347 candidate site groups
+  under the browser's path-shape heuristic). Its 259,799,730-byte manifest (SHA-256
+  `c8b853c365689facdd7bb1ec1ded0dffb0cfed58dfba01b89641a3812579033e`)
   is the base for later catalogue and metadata studies.
 - **Geo26 catalogue and missing stage records (14th December 2026).** `Geo26C`
   imported the Geo24 manifest into a 535,449,600-byte SQLite catalogue: 82,071
@@ -244,8 +254,16 @@ These items are not reopened by this audit.
 A private archive was created at the local ignored path
 `.geocities-private/preservation-2027-01-01.tar.xz` (about 29.6 MB; updated
 1st January 2027 to add recovery metadata; exact size and SHA-256 are in the
-sidecar file), with a sidecar SHA-256 file. It is outside Git and must be copied
-off the N100 and verified before erasure. It contains:
+sidecar file), with a sidecar SHA-256 file. **Off-N100 copy milestone (1st January
+2027):** the owner copied the initial package to MacBook Air as
+`GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
+`a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`
+(tagged GREEN); this is recorded as PASS and the audit is not repeated. The local
+N100 update with recovery metadata has SHA-256
+`3d4dda6a5d5c6699da92157439f130705b72cac4a05cf76fbf38afc46a22da38` and is not
+yet part of that off-N100 copy.
+
+The initial off-N100 package contains:
 
 - all 513 unmatched non-Git research files, preserving relative directory structure;
 - one copy of each of the 14 accepted private observation streams plus the batch-14
@@ -255,16 +273,16 @@ off the N100 and verified before erasure. It contains:
 - the Geo24 base manifest, all derived summaries, checksum pins, the historical
   catalogue builder and the Geo26C completion report;
 - a verified all-refs Git bundle of the public repository (through commit `b6298cf`);
-- Archive.org source provenance, checksums and the source-recoverability audit
-  (originals not duplicated);
-- the patched GeoCities torrent metadata and its SHA-256;
+- Archive.org source provenance and checksums (originals not duplicated);
 - `MANIFEST.tsv`, `CHECKSUMS.sha256` and validation records.
 
-Package validation: extraction verified all 557 checksum entries with zero failures.
-The package deliberately excludes the 18.13 GB originals, the 535 MB Geo26C
-catalogue (experimentally reproducible), the 259 MB reconstructed sites/payloads
-and the 216 MB Geo40E databases (reproducible outputs); exact rebuild instructions
-and pins are retained.
+The subsequent local N100 update adds the source-recoverability audit, the patched
+GeoCities torrent metadata and its SHA-256, and updated validation notes.
+Extraction of the updated local package verified all 557 checksum entries with zero
+failures. The package deliberately excludes the 18.13 GB originals, the 535 MB
+Geo26C catalogue (experimentally reproducible), the 259 MB reconstructed
+sites/payloads and the 216 MB Geo40E databases (reproducible outputs); exact rebuild
+instructions and pins are retained.
 
 ## 7. Experimentally verified reproducibility
 
@@ -280,6 +298,7 @@ and pins are retained.
 | New `verify-workspace` command | 15 pilot tests passed in 26.394 s including temporal-version regression fixture; retained two-archive Geo22-Objects verified (13,126 records, 9,773 payload objects, 12,616 presentation files, 52,913 missing references) in 20.64 s at 132,224 KiB peak RSS; retained three-archive Geo24-JCN verified (82,071 records, 70,310 payload objects, 77,519 presentation files, 604,346 missing references, manifest SHA-256 `c8b853c3...`, summary `8fd61238...`) in 146.98 s at 926,232 KiB peak RSS |
 | Browser acceptance | `verify-browse` passed on retained Geo22-Objects: 13,126 records, 52,913 missing references, 1.83 s, 132,236 KiB peak RSS |
 | Code CI after `verify-workspace` push | Ubuntu 26.04 reconstruction-fast and catalogue-fast runs both completed success at exact commit `b6298cf`; reconstruction-fast also passed for temporal-fixture commit `e6f38e2` (run 53075657086) |
+| Original-reference retention and addressing fixtures | Commit `4afde63`: `missing`/`source_affine` retain `ref`, missing detail displays it, catalogue regeneration stays consistent; 17 pilot tests pass in ~26.5 s; 36/37 catalogue-query tests pass locally (one pre-existing non-root permission test); reconstruction-fast run 53077043563 and catalogue-fast run 53077042384 both completed success |
 | Git tree identity | Geo36 sources, Geo38/Geo39B code snapshots and native `source` match stated Git commits file-for-file |
 
 Theoretical but not experimentally revalidated here: Geo22-Combined/Affinity/Objects
@@ -379,8 +398,10 @@ bounded pilot and additional space for full multi-archive work.
 
 Priority before declaring the N100 disposable:
 
-1. Copy the private package off the N100 to at least one durable, access-controlled
-   location and verify its SHA-256 and internal checksums from the copy.
+1. Initial private-package off-N100 copy is **PASS** (owner-verified on MacBook Air,
+   SHA-256 `a932a839...`); do not repeat the completed audit. Optionally copy the
+   local recovery-metadata update (SHA-256 `3d4dda6a...`) or retain its small
+   recovery additions separately; confirm the off-N100 copy remains intact.
 2. Obtain owner/root inventory or explicit confirmation for the unlisted entries
    under `/home/n100`, the external SSD and the private Drive handover; determine
    whether any further unique research artifacts exist; run the targeted read-only

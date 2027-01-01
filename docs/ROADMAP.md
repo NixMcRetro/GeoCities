@@ -1,39 +1,50 @@
 # Reconstruction roadmap
 
 **Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint and
-long-term objective clarification in [Current Project Status](CURRENT-STATUS.md), the
-[preservation audit](PRESERVATION-AUDIT.md) and the
-[scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) supersede
-earlier roadmaps. The current bounded source collection is a **research,
+directive in [Current Project Status](CURRENT-STATUS.md), the
+[research register](RESEARCH-REGISTER.md), [preservation audit](PRESERVATION-AUDIT.md),
+[scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) and
+[historical addressing requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md)
+supersede earlier roadmaps. The current bounded source collection is a **research,
 development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
-1. **Preservation independence first:** copy the private preservation package
-   off the N100 and verify it; run the targeted owner read-only diagnostics for
-   unlisted `/home/n100` entries, external storage and the private handover; and
-   establish durable off-N100 backup for the four supplement source archives
-   (17.5 GB) and ideally all eight originals. The four main-collection files are
-   recoverable via the public patched torrent while peers exist, but the four
-   supplement archives are not verified as publicly recoverable. Do not treat the
-   N100 as disposable until these are explicitly closed.
+1. **Preservation independence:** the initial private preservation package has been
+   copied off the N100 to MacBook Air and verified by the owner (PASS; hash recorded
+   in the preservation audit). Do not rerun that audit; optionally copy the local
+   N100 package update carrying recovery metadata. Remaining blockers: run the
+   targeted owner read-only diagnostics for unlisted `/home/n100` entries, external
+   storage and the private handover; and establish durable off-N100 backup for the
+   four supplement source archives (17.5 GB) and ideally all eight originals. The
+   four main-collection files are recoverable via the public patched torrent while
+   peers exist, but the four supplement archives are not verified as publicly
+   recoverable. Do not treat the N100 as disposable until these are explicitly
+   closed.
 2. **Validate the test-bed baseline end-to-end:** reproduce the existing
    three-archive bounded reconstruction on a replacement host and run
    `verify-workspace` and `verify-browse`. This confirms the current working
    milestone and regression baseline; it is **not** completion of the overall
    project.
-3. **Historical fidelity and temporal reconstruction research:** using the current
-   test bed, build representative regression fixtures and bounded experiments for
-   the historical complexities listed in the objective clarification - case and
-   filename/URL collisions, redirects, overlapping archives and merge policy,
-   distinct historical versions versus duplicate captures, temporal dependency
-   changes and coherent page/resource selection, missing-capture recovery,
-   neighbourhood/username aliases and migrations, provenance/decision
-   reversibility, and archive-generated versus authentic content. Extend existing
-   [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and `tests/storage_*` research
-   rather than inventing ungrounded policies. Do not flatten versions or publish
-   misleading cross-period combinations. Research upstream archival methodologies
-   and reuse proven approaches where appropriate.
+3. **Historical fidelity, addressing and temporal reconstruction research:** using
+   the current test bed, build representative regression fixtures and bounded
+   experiments for the historical complexities listed in the objective
+   clarification and [historical addressing requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md) -
+   case and filename/URL collisions, relative/absolute/root/protocol-relative/base/
+   CSS/frame/script references, HTTP/HTTPS and bare/www/regional/shared-host
+   variants, shared platform assets, encoded/missing paths, redirects, overlapping
+   archives and merge policy, distinct historical versions versus duplicate
+   captures, temporal dependency changes and coherent page/resource selection,
+   missing-capture recovery, neighbourhood/username identity, migrations and
+   username changes, provenance/decision reversibility, confidence/reason records
+   and archive-generated versus authentic content. Extend existing
+   [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md), `tests/storage_*` research
+   and the new addressing regression matrix rather than inventing ungrounded
+   policies. Never blindly collapse hosts, paths, protocols, cases or versions;
+   preserve original references and temporal context, and do not publish
+   misleading cross-period combinations or auto-merge sites. Research upstream
+   archival methodologies (pywb/URL canonicalization, Memento, GeoCities history
+   and community research) and reuse proven approaches where appropriate.
 4. **Larger-collection and storage expansion (future):** the full main Archive Team
    collection is not required for the current test-bed milestone, but the planned
    dedicated **1 TB source + 2 TB working** drives make it a worthwhile future
