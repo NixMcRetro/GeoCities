@@ -1,3 +1,17 @@
+## GEO51 — owner-confirmed storage migration checkpoint (1 January 2027)
+
+**Current action: continue Gate 1 at Block 3 of [GEO49.2 immediate storage migration](GEO49.2-STORAGE-MIGRATION.md).** Owner confirmed:
+
+- `/srv/geocities` mounted on Samsung ext4 with `rw,nosuid,nodev,noexec`.
+- **Gate 1 Block 1 PASS (exit 0):** root-staged pinned GEO49.1 tools, validated 32-entry inventory/storage identity and prepared Samsung directories.
+- **Gate 1 corrected Block 2 PASS (exit 0):** all 32 historical research trees copied and verified at `/srv/geocities/sources/research/<name>`; final marker `GEO49_GATE1_SOURCES_OK`. A prior failed attempt placed no final destination; incomplete staging was removed before successful retry. Originals retained.
+- Repository was previously copied to Samsung; **Block 3 re-sync and verification remain pending**, along with owner-only preservation copy and preflight inputs. PASS markers owner-reported; complete per-file logs not independently examined.
+
+**Not completed:** Block 3 repo/preservation/admin inputs; Block 4 graceful OpenCode shutdown and quiescent session/database/attachment copy; Block 5 symlink/environment cutover and restart; Block 6 live Desktop/Tailscale, session/attachment, research read-only and physical storage verification. Do not claim OpenCode moved or persistent recovery installed. Work one block at a time from an independent owner shell; avoid competing agent edits.
+
+**Gate 2 HOLD:** no removal of original research, old working data or mounts before validated cutover, verified independent encrypted off-N100 backups of restricted materials, preservation/LUKS recovery and OpenCode state, and separate owner approval. Never publish private inventories, UUID, credentials or captured archive data. Mainframe untouched. Reboot automation/further infrastructure engineering deferred. Resume actual GeoCities reconstruction after migration validation.
+
+---
 ## Immediate storage migration priority — 1 January 2027
 
 Owner priority change: **stop expanding infrastructure/recovery engineering; move
