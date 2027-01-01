@@ -18,9 +18,10 @@ receipts recorded in [Current Project Status](CURRENT-STATUS.md) and
 [GEO49 test results](GEO49-TEST-RESULTS.md)). The frozen `geo49-1.1.0` release
 package is unchanged. **The Gate 2 backup requirement is owner-confirmed
 satisfied (2 Jan 2027, with further backup auditing/checksum verification/creation
-waived); the cleanup proposal and exact private deletion inventory are prepared
-and await explicit owner approval.** No old copy, rollback material, mount or
-source tree has been deleted or unmounted yet. See the
+waived); the cleanup proposal, hardened staged scripts, exact private deletion
+inventory and root-owned staging/read-only dry-run block are prepared and await
+explicit owner approval of the dry-run inventory.** No old copy, rollback
+material, mount or source tree has been deleted or unmounted yet. See the
 [GEO49 Gate 2 cleanup proposal](GEO49-GATE2-CLEANUP-PROPOSAL.md). Automatic reboot
 recovery and interrupted-work orchestration are deferred. Mainframe untouched;
 privileged/destructive commands only with owner approval.

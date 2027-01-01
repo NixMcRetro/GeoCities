@@ -56,7 +56,7 @@ following aggregate is sanitised for publication.
 | 32 legacy `/home/n100` source trees | 32 dirs | 27,986,767,872 (26.07 GiB) | Ubuntu SSD |
 | Legacy repository rollback `/home/geocities/GeoCities.geo49-rollback` (agent-accessible portion) | 584 files; 775 entries | 12,623,872 (12.04 MiB) | Ubuntu SSD |
 | Old OpenCode home state/cache dirs (`.local/share`, `.local/state`, `.config`, `.cache`) | 4 dirs | 31,952,896 (30.47 MiB) | Ubuntu SSD |
-| Residual Gate 1 shell rollback files (`.bashrc.geo49-rollback`, `.profile.geo49-rollback`) | 2 files | 8,192 (8 KiB) | Ubuntu SSD — owner confirmation requested |
+| Residual Gate 1 shell rollback files (`.bashrc.geo49-rollback`, `.profile.geo49-rollback`) | 2 files | 8,192 (8 KiB) | Ubuntu SSD — obsolete/unreferenced; owner confirmed inclusion |
 | Legacy `/tmp/opencode.geo49-rollback` | 605 files; 815 entries | 447,725,568 (427.0 MiB) | tmpfs memory, **not** SSD |
 | Legacy manual bindfs mounts and mount root `/run/geocities-research` | 32 mounts + empty dir | 0 bytes | mount/namespace cleanup |
 
@@ -82,53 +82,73 @@ separate from SSD storage.
 
 ## 3. Narrow cleanup and post-cleanup commands for owner approval
 
-The private root script `/srv/geocities/work/geo49-cleanup-private/gate2-cleanup.sh`
-is mode `0600`, requires root, defaults to a **read-only dry-run**, and only
-deletes with explicit `--apply`. Run from an independent owner/root console:
+The private root scripts are mode `0600` and must be staged into a root-owned,
+mode-`0700` directory with hash verification before use; they refuse to execute
+from the user-writable private workspace. The owner staging block (provided in
+the handover response) creates a fresh root staging directory, copies the four
+approved files (`gate2-cleanup.sh`, `gate2_safe_delete.py`,
+`gate2-postcheck.sh`, `gate2-deletion-inventory.json`), verifies their hashes,
+runs the **read-only root dry-run**, and writes the root dry-run receipt there.
+No deletion occurs in that block.
 
 ```sh
-# Read-only dry-run: validates everything, prints exact root-measured sizes; no changes.
-sudo bash /srv/geocities/work/geo49-cleanup-private/gate2-cleanup.sh
-
-# ONLY after owner review and approval of the dry-run/inventory:
-sudo bash /srv/geocities/work/geo49-cleanup-private/gate2-cleanup.sh --apply
+# After staging/copying into a root-owned 0700 directory and verifying hashes:
+sudo bash <staged-dir>/gate2-cleanup.sh            # read-only dry-run
+sudo bash <staged-dir>/gate2-cleanup.sh --apply    # ONLY after owner approval
+sudo bash <staged-dir>/gate2-postcheck.sh          # after cleanup, read-only
 ```
 
-The script reuses the installed `geo49_preflight.py` and `geo49_mounts.py`
-validation for direct-source/mount verification. Before any deletion it requires:
-root; active OpenCode service; frozen release manifest unchanged; preserved
-mandatory records (`migration-plan.json`, `inventory-2027-01-01.json`,
-`backup-priority-plan.json`, `preservation-2027-01-01.tar.xz.sha256`) present and
-non-empty; PASS direct preflight; exact 32-entry inventory validation; no
-unexpected/stacked/nested/mismatched legacy mounts; real non-symlink targets; no
-mount at/below deletion paths; no path users; valid Samsung symlinks; and
-unchanged `/home/n100` parent/unlisted entries.
+Script-review hardening applied before staging:
 
-It unmounts only the 32 validated legacy bindfs mounts with ordinary `umount`
-(no lazy/force), removes the empty `/run/geocities-research` root, deletes only
-the inventoried SSD copies with `rm -rf --one-file-system`, deletes the tmpfs
-rollback, and deletes only the 32 inventoried `/home/n100/<name>` trees—never
-`/home/n100` itself. It aborts on the first failure. After deletion it rechecks
-target absence, retained symlinks/runtime, unlisted `/home/n100` entries,
-frozen/preserved records, direct preflight, OpenCode service state/PID and
-Mainframe unit state/PID.
+- deletion now uses a staged `gate2_safe_delete.py` helper that opens every path
+  component from `/` with `O_NOFOLLOW`/directory file descriptors, rejects dot,
+  dot-dot, empty/noncanonical components, refuses symlinks at any component,
+  never follows links inside trees, refuses filesystem boundaries, and verifies
+  directory/file identity around deletion; no `rm -rf` or shell glob deletion;
+- every deletion, mountpoint and dependency path is checked for real
+  non-symlink components; mountpoint cleanup removes only the 32 exact empty
+  legacy mount directories plus empty `/run/geocities-research`;
+- root script refuses to run unless its staging directory is root `0700`, itself
+  and the safe-delete helper are root `0600`, and installed preflight/mount tools
+  and admin inputs are root-owned and non-group/world-writable;
+- legacy mount unmounts revalidate real mountpoint, exact `fuse.bindfs` source,
+  `ro` and `nosuid,nodev,noexec` options immediately before ordinary `umount`
+  (no lazy/force); application also removes only validated empty mountpoint
+  directories;
+- before deletion it requires active OpenCode service; unchanged frozen release
+  manifest; preserved mandatory records (`migration-plan.json`,
+  `inventory-2027-01-01.json`, `backup-priority-plan.json`,
+  `preservation-2027-01-01.tar.xz.sha256`) present/non-empty; PASS direct
+  preflight; exact 32-entry inventory validation; no unexpected/stacked/nested/
+  mismatched legacy mounts; no mount/source at or below deletion paths; no path
+  users after unmount; valid Samsung symlinks; and unchanged `/home/n100`
+  parent/unlisted entries;
+- after deletion it rechecks target absence, retained symlinks/runtime, unlisted
+  `/home/n100` entries, frozen/preserved records, direct preflight, OpenCode
+  service state/PID and Mainframe unit state/PID; it aborts on first failure.
+
+The dry-run prints every exact deletion path and allocated byte count, including
+the separate `GEO49_GATE2_OWNER_ONLY_SUBTREE` measurement for
+`.geocities-private`, and totals; this is the root-measured exact inventory for
+approval.
 
 ### Post-cleanup verification
 
-Run as the unprivileged `geocities` user (read-only):
+Run the staged root-owned post-check script (read-only; workspace/preflight
+commands execute as unprivileged `geocities`, never repository code as root):
 
 ```sh
-bash /srv/geocities/work/geo49-cleanup-private/gate2-postcheck.sh
+sudo bash <staged-dir>/gate2-postcheck.sh
 ```
 
 It verifies: no legacy paths or `/home/n100` mounts remain; retained symlinks,
-runtime and preservation directory remain; 32 Samsung research directories exist;
-frozen manifest and direct-source preflight PASS; fresh `verify-workspace` PASS
-on `Geo24-JCN`; Samsung ext4 mount identity/options unchanged; exactly one
-OpenCode listener on `127.0.0.1:49374` with the same service PID/state and
-Samsung DB fd, without old-copy fds; Mainframe units/PIDs unchanged from the
-pre-cleanup snapshot; and prints post-cleanup `df` for `/`, `/tmp` and
-`/srv/geocities`.
+runtime, installer and preservation records remain; 32 Samsung research
+directories exist; frozen manifest and direct-source preflight PASS; fresh
+`verify-workspace` PASS on `Geo24-JCN`; Samsung ext4 mount identity/options
+unchanged; exactly one OpenCode listener on `127.0.0.1:49374`, active service,
+Samsung DB fd and no old-copy fds; Mainframe expected unit states unchanged and
+root cleanup already asserted exact pre/post PID/state equality; and prints
+post-cleanup `df` for `/`, `/tmp` and `/srv/geocities`.
 
 ## 4. Genuine discrepancies / items requiring owner confirmation
 
@@ -138,16 +158,17 @@ pre-cleanup snapshot; and prints post-cleanup `df` for `/`, `/tmp` and
    `.geocities-private`; the root dry-run provides its exact allocated size
    (documented prior approximate 25,980,000 file bytes) before approval. The
    cleanup script also fails closed unless the preserved Samsung records exist.
-3. **Two residual shell rollback files.** `.bashrc.geo49-rollback` and
-   `.profile.geo49-rollback` are not named in the original Gate 2 prose. They are
-   clearly superseded by the live `.bashrc`/`.profile`; the proposal includes
-   their deletion (8 KiB), flagged for explicit owner confirmation.
+3. **Residual shell rollback files:** verified obsolete and unreferenced (no
+   active users/path references; live `.bashrc`/`.profile` supersede them) and
+   owner-approved for inclusion in the proposed deletion inventory (8 KiB).
 4. **Legacy mounts are manual, not systemd-managed.** `geocities-research-mounts.service`
    is absent/inactive; the existing `geo49_mounts.py stop` intentionally leaves
    pre-existing/manual mounts alone. The owner script therefore validates with
    the existing tool and uses strict validated ordinary `umount` for those 32
-   mounts only.
+   mounts only, then removes the exact empty mountpoint directories.
 5. **Tmpfs vs SSD.** The 427 MiB `/tmp` rollback copy is on tmpfs and is reported
    separately from the Ubuntu SSD reclaim estimate.
 6. No additional backup work is required or proposed; owner confirmation of
    independent off-device backups satisfies the backup gate.
+7. **Exact private-subtree measurement** is produced by the read-only root
+   dry-run before approval; the agent cannot traverse `.geocities-private`.
