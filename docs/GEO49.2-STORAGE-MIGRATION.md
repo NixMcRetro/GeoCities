@@ -118,14 +118,28 @@ Expected output includes `GEO49_MANIFEST_VALID`, `GEO49_INVENTORY_VALID 32`,
 ## Block 2 — Copy/verify historical research sources
 
 Uses root-validated `/root/geo49-staging/research-mounts.tsv`, verifies full tree
-including top-directory metadata/checksums with both `migrate.py verify` and
-rsync checksum/metadata dry-run, and stops on any mismatch. No `rm -rf`.
+including top-directory metadata/xattrs/ACLs/content with `migrate.py verify` +
+rsync checksum/metadata dry-run, and stops on any mismatch. Only incomplete
+`.staging-*` directories under Samsung `sources/research` are cleared first
+(use `rm -r`, never `rm -rf`).
 
 ```sh
 sudo bash -euo pipefail -s <<'GEO49_GATE1_BLOCK2'
 set -euo pipefail
 MIG=/root/geo49-staging/geo49-1.1.0/migrate.py
 INV=/root/geo49-staging/research-mounts.tsv
+
+# Clear only incomplete staging directories from a previous failed attempt.
+for stale in /srv/geocities/sources/research/.staging-*; do
+  [ -e "$stale" ] || continue
+  case "$stale" in
+    /srv/geocities/sources/research/.staging-*) ;;
+    *) echo "Unexpected staging path: $stale" >&2; exit 1 ;;
+  esac
+  echo "Removing incomplete staging: $stale"
+  rm -r -- "$stale"
+done
+
 while IFS=$'\t' read -r name src target; do
   case "$name" in ''|\#*) continue ;; esac
   [ "$src" = "/home/n100/$name" ]
@@ -137,8 +151,6 @@ while IFS=$'\t' read -r name src target; do
   [ ! -e "$stage" ]
   mkdir -m 0750 "$stage"
   rsync -aHAX --numeric-ids --checksum --fsync "$src" "$stage/"
-  /usr/bin/python3 -I -P -B "$MIG" manifest "$src" \
-    --output "/srv/geocities/preservation/geocities-private/source-manifests/$name.json"
   /usr/bin/python3 -I -P -B "$MIG" verify "$src" "$stage/$name" \
     --check-metadata --json
   # Verify top-directory metadata/xattrs/ACLs/content as well (empty output = identical).
@@ -151,6 +163,7 @@ while IFS=$'\t' read -r name src target; do
   mv "$stage/$name" "$dest"
   rmdir "$stage"
 done < <(awk -F '\t' '!/^#/ && NF==3 {print $1 "\t" $2 "\t" $3}' "$INV")
+
 chown -R n100:n100 /srv/geocities/preservation/geocities-private/source-manifests
 chmod -R go-rwx /srv/geocities/preservation/geocities-private/source-manifests
 echo "GEO49_GATE1_SOURCES_OK"
