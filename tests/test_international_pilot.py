@@ -120,6 +120,7 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertEqual(manifest["source_affine"][0]["source_id"], 0)
             self.assertEqual(manifest["source_affine"][0]["target_id"], 1)
             self.assertEqual(manifest["source_affine"][0]["method"], "same-source-exact")
+            self.assertIn("ref", manifest["source_affine"][0])
             self.assertEqual((output / manifest["records"][1]["payload"]).read_bytes(), b"first")
             self.assertEqual((output / manifest["records"][5]["payload"]).read_bytes(), b"second")
             self.assertNotEqual(manifest["records"][1]["payload"], manifest["records"][5]["payload"])
@@ -816,6 +817,159 @@ class InternationalPilotTest(unittest.TestCase):
             self.assertNotIn("2004 page", second)
             self.assertNotIn("style.css", first)
             self.assertNotIn("style.css", second)
+
+    def test_url_resolution_matrix_preserves_identity_forms_and_evidence(self):
+        """Representative URL quirks from the test collection remain evidence-bearing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "urls.tar.gz"
+            page = (
+                b'<base href="/base/">'
+                b'<link rel="stylesheet" href="dir/style.css">'
+                b'<a href="relative.html">rel</a>'
+                b'<a href="/root.html">root</a>'
+                b'<a href="//www.example.com/proto.html">proto</a>'
+                b'<a href="http://www.example.com/http.html">http</a>'
+                b'<a href="https://www.example.com/https.html">https</a>'
+                b'<a href="http://example.com/site/dir/page.html">bare</a>'
+                b'<a href="#fragment">local</a>'
+                b'<a href="#fragment">#fragment</a>'
+                b'<a href="query.html?x=1&amp;y=2">query</a>'
+                b'<img src="images/space%20name.gif">'
+                b'<img src="AMBIGUOUS.GIF">'
+                b'<img src="uniquecase.gif">'
+                b'<img src="//other.example/missing.gif">'
+                b'<script src="scripts/app.js"></script>'
+                b'<iframe src="frame.html"></iframe>'
+                b'<style>body{background:url(cssblock.gif)}</style>'
+                b'<div style="background:url(\'cssattr.gif\')"></div>'
+                b'<img src="Logo.gif">'
+            )
+            entries = [
+                ("www.example.com/site/dir/page.html", page),
+                ("www.example.com/base/relative.html", b"<p>rel</p>"),
+                ("www.example.com/root.html", b"<p>root</p>"),
+                ("www.example.com/proto.html", b"<p>proto</p>"),
+                ("www.example.com/http.html", b"<p>http</p>"),
+                ("www.example.com/https.html", b"<p>https</p>"),
+                ("www.example.com/base/dir/style.css",
+                 b'@import "theme.css";body{background:url(../img/bg.gif)}'),
+                ("www.example.com/base/dir/theme.css", b"p{color:black}"),
+                ("www.example.com/base/img/bg.gif", b"GIF89a-bg"),
+                ("www.example.com/base/query.html?x=1&y=2", b"<p>query</p>"),
+                ("www.example.com/base/images/space name.gif", b"GIF89a-space"),
+                ("www.example.com/base/Ambiguous.gif", b"GIF89a-upper"),
+                ("www.example.com/base/ambiguous.gif", b"GIF89a-lower"),
+                ("www.example.com/base/UniqueCase.GIF", b"GIF89a-unique"),
+                ("www.example.com/base/scripts/app.js", b"var x = 1;"),
+                ("www.example.com/base/frame.html", b"<html>frame</html>"),
+                ("www.example.com/base/cssblock.gif", b"GIF89a-block"),
+                ("www.example.com/base/cssattr.gif", b"GIF89a-attr"),
+                ("www.example.com/base/logo.gif", b"GIF89a-logo"),
+                ("www.example.com/assets/shared.gif", b"GIF89a-shared"),
+                ("pic.example.com/assets/shared.gif", b"GIF89a-shared"),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data in entries:
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            summary = build(source, output, pin)
+            manifest = json.loads((output / "manifest.json").read_text())
+            # Original raw payloads retain every reference spelling exactly.
+            raw = (output / manifest["records"][0]["payload"]).read_bytes()
+            for fragment in (b'href="relative.html"', b'href="/root.html"',
+                             b'href="//www.example.com/proto.html"',
+                             b'href="https://www.example.com/https.html"',
+                             b'src="images/space%20name.gif"', b'src="AMBIGUOUS.GIF"',
+                             b'src="//other.example/missing.gif"', b'href="#fragment"'):
+                self.assertIn(fragment, raw)
+            # Relative, root, protocol-relative, http/https, base-relative, query,
+            # CSS, script and frame references resolved; bare host was not aliased.
+            self.assertEqual(summary["missing_references"], 3)
+            missing = {m["ref"]: m for m in manifest["missing"]}
+            self.assertEqual(set(missing),
+                             {"AMBIGUOUS.GIF", "http://example.com/site/dir/page.html",
+                              "//other.example/missing.gif"})
+            self.assertEqual(missing["AMBIGUOUS.GIF"]["reason"],
+                             "conflicting-candidates")
+            self.assertEqual(missing["http://example.com/site/dir/page.html"]["reason"],
+                             "not-captured")
+            self.assertEqual(missing["//other.example/missing.gif"]["target"],
+                             "http://other.example/missing.gif")
+            self.assertEqual(missing["AMBIGUOUS.GIF"]["source_id"], 0)
+            self.assertEqual(summary["resolution_counts"].get("unique-case"), 2)
+            self.assertGreaterEqual(summary["resolution_counts"].get("directory-index", 0), 0)
+            # Exact content is shared in the content-addressed store, but host/path
+            # identities remain distinct and a missing host is not auto-substituted.
+            rows = {r["name"]: r for r in manifest["records"] if "sha256" in r}
+            self.assertEqual(rows["www.example.com/assets/shared.gif"]["payload"],
+                             rows["pic.example.com/assets/shared.gif"]["payload"])
+            self.assertNotEqual(rows["www.example.com/assets/shared.gif"]["host"],
+                                rows["pic.example.com/assets/shared.gif"]["host"])
+            # Protocol-relative missing target retains the resolved http target and
+            # the raw protocol-relative spelling.
+            self.assertIn(b"//other.example/missing.gif", raw)
+            directory = ArchiveDirectory(manifest["records"], manifest["missing"], root=output)
+            protocol_item = missing["//other.example/missing.gif"]
+            status, detail = directory.route("/missing/" + str(protocol_item["id"]))
+            self.assertEqual(status, 200)
+            self.assertIn("Original reference:", detail)
+            self.assertIn("//other.example/missing.gif", detail)
+            self.assertEqual(verify_workspace(output)["result"], "PASS")
+
+    def test_username_homestead_regional_identities_are_not_automatically_merged(self):
+        """Neighbourhood, username and regional URLs remain distinct evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "identities.tar.gz"
+            shared_page = b'<img src="logo.gif"><p>Shared homestead page</p>'
+            redirect_page = (b'<meta http-equiv="refresh" content="0; url=/Neighborhood/1234/">'
+                             b'<a href="/alice/">Alias link</a><p>Redirect page</p>')
+            entries = [
+                ("www.example.com/Neighborhood/1234/index.html", shared_page),
+                ("www.example.com/Neighborhood/1234/logo.gif", b"GIF89a-neighborhood"),
+                ("www.example.com/alice/index.html", shared_page),
+                ("www.example.com/alice/logo.gif", b"GIF89a-alice"),
+                ("uk.example.com/alice/index.html", b"<p>Regional alice</p>"),
+                ("www.example.com/carol/index.html", redirect_page),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data in entries:
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            summary = build(source, output, pin)
+            manifest = json.loads((output / "manifest.json").read_text())
+            rows = {r["name"]: r for r in manifest["records"] if "sha256" in r}
+            # Identical page bytes share one content object, but URL/site identities
+            # remain separate and each relative asset resolves only in its own path.
+            self.assertEqual(rows["www.example.com/Neighborhood/1234/index.html"]["payload"],
+                             rows["www.example.com/alice/index.html"]["payload"])
+            self.assertNotEqual(rows["www.example.com/Neighborhood/1234/index.html"]["url"],
+                                rows["www.example.com/alice/index.html"]["url"])
+            self.assertEqual(rows["www.example.com/Neighborhood/1234/index.html"]["host"],
+                             "www.example.com")
+            self.assertEqual(rows["uk.example.com/alice/index.html"]["host"],
+                             "uk.example.com")
+            self.assertNotEqual(rows["www.example.com/Neighborhood/1234/logo.gif"]["sha256"],
+                                rows["www.example.com/alice/logo.gif"]["sha256"])
+            # Directory-index resolution is recorded in counts, but meta refresh is
+            # preserved only in raw evidence and never executed or followed.
+            self.assertEqual(summary["resolution_counts"].get("directory-index"), 1)
+            self.assertEqual(summary["missing_references"], 0)
+            raw_redirect = (output / rows["www.example.com/carol/index.html"]["payload"]).read_bytes()
+            self.assertIn(b'http-equiv="refresh"', raw_redirect)
+            self.assertIn(b"url=/Neighborhood/1234/", raw_redirect)
+            rendered = (output / "site" / rows["www.example.com/carol/index.html"]["presentation"]).read_text()
+            self.assertNotIn("http-equiv", rendered)
+            self.assertNotIn("Neighborhood/1234", rendered)
+            self.assertIn("Alias link", rendered)
+            self.assertEqual(verify_workspace(output)["result"], "PASS")
 
     def test_dependency_observation_covers_resolved_and_unresolved(self):
         from geocities_rebuild.catalogue_queries import AddedReferenceKeys

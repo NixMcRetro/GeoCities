@@ -1232,7 +1232,8 @@ class SelectivePlan:
                 record = old_missing.fetchone()
                 expected = dict(id=old_id,source=source["url"],source_id=source["id"],
                                 source_archive_sha256=source["archive_sha256"],
-                                target=ref["target"],role=ref["role"],reason=before["method"])
+                                target=ref["target"],role=ref["role"],reason=before["method"],
+                                ref=ref["ref"])
                 if record is None or json.loads(record[0]) != expected:
                     raise ValueError("Stored missing report differs from observation")
                 old_mid = old_id
@@ -1433,7 +1434,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
             raise ValueError("Regeneration payload fixity mismatch")
         return data
 
-    def audit(row, ref, role, outcome):
+    def audit(row, ref, role, outcome, original_ref):
         nonlocal reference_count
         reference_count += 1
         if reference_count>_capacity_limit("MAX_DEPENDENCY_REFERENCES", MAX_DEPENDENCY_REFERENCES):
@@ -1451,13 +1452,13 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
                 raise ValueError("Regeneration selected member mismatch")
             if method.startswith("same-source-"):
                 affine.append(dict(source_id=row["id"],target_id=target["id"],
-                                   target=ref,role=role,method=method))
+                                   target=ref,role=role,method=method,ref=original_ref))
             fragment=urlsplit(ref).fragment
             return posixpath.relpath(target["presentation"],posixpath.dirname(row["presentation"]))+(
                 "#"+fragment if fragment else "")
         missing.append(dict(id=len(missing)+1,source=row["url"],source_id=row["id"],
                             source_archive_sha256=row["archive_sha256"],target=ref,
-                            role=role,reason=method))
+                            role=role,reason=method,ref=original_ref))
         return "../../missing.html#m"+str(len(missing)) if role=="href" else "../../not-captured"
 
     for (raw,) in plan.expanded.db.execute("SELECT raw FROM occurrences ORDER BY id"):
@@ -1511,7 +1512,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
             directory_pages+=1
         if not dirty:
             for item in projection:
-                audit(row,item["target"],item["role"],item["after"])
+                audit(row,item["target"],item["role"],item["after"],item["ref"])
                 if item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
                     raise ValueError("Retained missing numbering mismatch")
             data=charge(read_retained(row))
@@ -1536,6 +1537,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
         def rewrite(ref,role):
             nonlocal pos
             ref=ref.strip()
+            original_ref=ref
             if ref.startswith("#"):
                 url=ref
                 outcome=dict(tier="local-fragment",method="local-fragment",
@@ -1558,7 +1560,7 @@ def _regenerate_site(plan, read_payload, read_retained, emit, *,
                         ref,role,url,encoding,outcome):
                     raise ValueError("Retained parser projection mismatch")
             pos+=1
-            result=audit(row,url,role,outcome)
+            result=audit(row,url,role,outcome,original_ref)
             if old and item["new_missing_id"] is not None and len(missing)!=item["new_missing_id"]:
                 raise ValueError("Regenerated missing numbering mismatch")
             return result
@@ -1979,13 +1981,14 @@ def _verified_retained_reparse(reconstruction, catalogue_directory, dependency_d
                     if method.startswith("same-source-"):
                         affine_count += 1
                         compare_audit(affine_rows, dict(source_id=row["id"], target_id=target["id"],
-                            target=url, role=role, method=method), "affinity")
+                            target=url, role=role, method=method, ref=ref), "affinity")
                     fragment = urlsplit(url).fragment
                     return posixpath.relpath(target["presentation"], posixpath.dirname(name)) + (
                         "#" + fragment if fragment else "")
                 missing_count += 1
                 compare_audit(missing_rows, dict(id=missing_count, source=row["url"], source_id=row["id"],
-                    source_archive_sha256=row["archive_sha256"], target=url, role=role, reason=method), "missing")
+                    source_archive_sha256=row["archive_sha256"], target=url, role=role, reason=method,
+                    ref=ref), "missing")
                 missing_chunk(('<li id="m%d">%s - %s (%s)</li>' %
                                (missing_count, escape(row["url"]), escape(url), escape(role))).encode("utf-8","replace"))
                 return "../../missing.html#m" + str(missing_count) if role == "href" else "../../not-captured"

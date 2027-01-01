@@ -505,6 +505,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                     pass
         def rewrite(ref, role):
             ref = ref.strip()
+            original_ref = ref
             if ref.startswith("#"):
                 emit_reference(ref, role, ref, "local-fragment", "local-fragment", None, False)
                 return ref
@@ -524,7 +525,8 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                     if len(source_affine) >= reference_limit:
                         raise ValueError("Source-affine audit limit exceeded")
                     source_affine.append(dict(source_id=row["id"], target_id=target["id"],
-                                              target=url, role=role, method=method))
+                                              target=url, role=role, method=method,
+                                              ref=original_ref))
                 # Count only links that require another archive, not duplicates
                 # where an equivalent occurrence also exists in the source.
                 key = (target["host"], bytes.fromhex(target["path_hex"]))
@@ -540,7 +542,7 @@ def build(source, root, expected=None, *, additional=None, additional_expected=N
                 raise ValueError("Missing-reference report limit exceeded")
             missing.append(dict(id=len(missing)+1, source=row["url"], source_id=row["id"],
                                 source_archive_sha256=row["archive_sha256"], target=url,
-                                role=role, reason=method))
+                                role=role, reason=method, ref=original_ref))
             if role == "href":
                 return "../../missing.html#m" + str(len(missing))
             return "../../not-captured"
@@ -752,7 +754,8 @@ def verify_workspace(root):
                 or item.get("reason") not in ("not-captured", "conflicting-candidates",
                                                "unsupported-url", "malformed-url")
                 or not isinstance(item.get("role"), str) or not item["role"]
-                or not isinstance(item.get("target"), str)):
+                or not isinstance(item.get("target"), str)
+                or ("ref" in item and not isinstance(item["ref"], str))):
             raise ValueError("Invalid missing-reference details")
     affine = manifest.get("source_affine")
     if not isinstance(affine, list) or len(affine) > MAX_REFERENCES:
@@ -763,7 +766,8 @@ def verify_workspace(root):
                 or item.get("target_id") not in record_by_id
                 or not isinstance(item.get("role"), str) or not item["role"]
                 or not isinstance(item.get("method"), str) or not item["method"]
-                or not isinstance(item.get("target"), str)):
+                or not isinstance(item.get("target"), str)
+                or ("ref" in item and not isinstance(item["ref"], str))):
             raise ValueError("Invalid source-affine details")
 
     checks = {
@@ -1356,6 +1360,8 @@ class ArchiveDirectory:
                   self.link(self.replay_link(source), source["url"]),
                   escape(m["role"]), escape(self.target_scope(m)),
                   self.link(self.missing_link(m["id"]), "Reference " + str(m["id"])))]
+        if detail and isinstance(m.get("ref"), str):
+            parts.append("<p>Original reference: <code>" + escape(m["ref"]) + "</code></p>")
         if m["reason"] == "conflicting-candidates":
             rows, explanation = self.conflict_details(m)
             parts.append("<p>" + escape(explanation) + ". No automatic selection.</p>")
