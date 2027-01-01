@@ -13,7 +13,8 @@ import unittest
 from geocities_rebuild.international_pilot import (build, historical_key, decode_text, equal_files,
                                                   ArchiveDirectory, BrowseHandler, kind, verify_browse,
                                                   verify_workspace, reference_audit,
-                                                  redirect_audit, parse_meta_refresh)
+                                                  redirect_audit, parse_meta_refresh,
+                                                  missing_audit)
 
 class InternationalPilotTest(unittest.TestCase):
     def test_regional_replay_and_payload_preservation(self):
@@ -1168,6 +1169,68 @@ class InternationalPilotTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "record limit"):
                         redirect_audit(output, bad)
                 self.assertFalse(bad.exists())
+
+    def test_missing_audit_profiles_unique_targets_and_shared_spread(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sources = base / "sources"; sources.mkdir()
+            source = sources / "missing.tar.gz"
+            entries = [
+                ("www.geocities.com/site1/page.html",
+                 b'<a href="missing.html">1</a><img src="/pictures/gc_icon.gif">'
+                 b'<img src="http://visit.geocities.yahoo.com/counter.gif">'
+                 b'<a href="mailto:a@example.com">mail</a>'),
+                ("www.geocities.com/site2/page.html",
+                 b'<a href="/site1/missing.html">1</a><img src="/pictures/gc_icon.gif">'
+                 b'<img src="http://visit.geocities.yahoo.com/counter.gif">'
+                 b'<img src="/other/missing.gif">'),
+            ]
+            with tarfile.open(source, "w:gz") as tar:
+                for name, data in entries:
+                    info = tarfile.TarInfo(name); info.size = len(data)
+                    tar.addfile(info, BytesIO(data))
+            pin = sha256(source.read_bytes()).hexdigest()
+            output = base / "out"
+            summary = build(source, output, pin)
+            self.assertEqual(summary["missing_references"], 8)
+            report = missing_audit(output)
+            self.assertEqual(report["result"], "PASS")
+            self.assertEqual(report["scope"], "aggregate-missing-reference-population")
+            self.assertEqual(report["missing_references"], 8)
+            self.assertEqual(report["unique_targets"], 5)
+            self.assertEqual(report["repeated_targets"], 3)
+            self.assertEqual(report["references_to_repeated_targets"], 6)
+            self.assertEqual(report["max_references_for_one_target"], 2)
+            self.assertEqual(report["targets_by_reference_count"], {"1": 2, "2-4": 3})
+            self.assertEqual(report["references_by_reference_count"], {"1": 2, "2-4": 6})
+            self.assertEqual(report["targets_by_source_site_count"], {"1": 2, "2-4": 3})
+            self.assertEqual(report["references_by_source_site_count"], {"1": 2, "2-4": 6})
+            self.assertEqual(report["max_distinct_source_sites"], 2)
+            self.assertEqual(report["unique_targets_by_reason"],
+                             {"not-captured": 4, "unsupported-url": 1})
+            self.assertEqual(report["references_by_reason"],
+                             {"not-captured": 7, "unsupported-url": 1})
+            self.assertEqual(report["unique_targets_by_scheme"], {"http": 4, "mailto": 1})
+            self.assertEqual(report["unique_targets_by_host_category"],
+                             {"invalid": 1, "visit_geocities": 1, "www_geocities": 3})
+            self.assertEqual(report["references_by_host_category"],
+                             {"invalid": 1, "visit_geocities": 2, "www_geocities": 5})
+            self.assertEqual(report["unique_targets_by_path_prefix"],
+                             {"none": 4, "pictures": 1})
+            self.assertEqual(report["references_by_path_prefix"],
+                             {"none": 6, "pictures": 2})
+            self.assertEqual(report["unique_targets_by_target_path_shape"],
+                             {"host_root": 1, "invalid": 1, "username_or_directory": 3})
+            self.assertEqual(report["unique_targets_referenced_from_multiple_archives"], 0)
+            self.assertEqual(report["unique_targets_referenced_from_multiple_source_hosts"], 0)
+            self.assertEqual(report["unique_targets_referenced_from_multiple_source_sites"], 3)
+            self.assertEqual(report["references_to_multiple_source_site_targets"], 6)
+            text = json.dumps(report)
+            for private in ("www.geocities.com", "visit.geocities.yahoo.com",
+                            "missing.html", "gc_icon", "counter.gif",
+                            "mailto:a@example.com", "example.com"):
+                self.assertNotIn(private, text)
+            self.assertEqual(verify_workspace(output)["result"], "PASS")
 
     def test_dependency_observation_covers_resolved_and_unresolved(self):
         from geocities_rebuild.catalogue_queries import AddedReferenceKeys

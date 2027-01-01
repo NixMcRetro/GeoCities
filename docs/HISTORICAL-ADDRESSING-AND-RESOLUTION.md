@@ -96,6 +96,27 @@ the retained three-archive `Geo24-JCN` reconstruction (v2 re-verification: 108.6
   unsupported URL schemes (including mailto, ftp, javascript and other schemes),
   483 conflicting candidates and 16 malformed. HTTP is the dominant scheme (about
   551,400); HTTPS accounts for 526.
+- **Missing-target population** (new read-only manifest-only `missing-audit`, 9.50 s,
+  1,104,764 KiB peak RSS; exact-string targets, no private target names emitted):
+  604,346 missing occurrences refer to 264,729 unique target strings. 71,779 targets
+  are referenced more than once and account for 411,396 occurrences (192,950 are
+  referenced once; 21 targets have 500+ references, max 29,638). 30,290 unique
+  targets are referenced from multiple candidate source sites (241,213 occurrences;
+  1,310 targets span 5+ sites, 312 span 10+ sites, max 2,233 sites); 4,719 targets
+  span multiple source archives and 137 span multiple source hosts. By target host
+  category (unique targets / occurrences): `yimg` 89/59,644; `visit_geocities`
+  14,623/29,562; `www_geocities` 78,475/169,611; `bare_geocities` 534/955;
+  `pic_geocities` 173/1,442; `geocities_yahoo` 175/637; `regional_geocities`
+  343/1,733; `other_external` 140,325/291,392; `invalid` 29,982/49,349. Shared path
+  prefixes: `/pictures/` 89 targets/15,084 occurrences; `/clipart/` 172/633;
+  `/images/` 1,430/4,188. Target path shapes: host-root 83,361, username/directory
+  95,672, neighbourhood-three-part 38,937, neighbourhood-two-part 16,777, invalid
+  29,982. Unique-target reasons (unique targets/occurrences): not-captured
+  232,464/550,757; unsupported-url 32,207/53,090; conflicting-candidates 44/483;
+  malformed-url 14/16. These quantify candidate shared-resource and recovery
+  populations but do not establish identity, recoverability or authorial intent;
+  repeated references and candidate site spans are evidence for prioritised
+  bounded experiments, not automatic substitutions.
 - **Host/identity relations**: about 170,200 missing references point to the same
   host; about 1,075 look like bare/www swaps; about 3,172 are other
   GeoCities-family hosts; hundreds of thousands point outside GeoCities.

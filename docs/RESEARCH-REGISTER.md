@@ -35,7 +35,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 | R7 | How should overlapping archives, repeated observations, revisions, conflicts, archive-generated modifications and error pages be merged or kept separate? | Conflict/occurrence retention and source-affine policy implemented/tested; semantic equivalence (e.g. Yahoo tracking injection) remains separate from byte identity; destructive legacy merges rejected |
 | R8 | How do case collisions, Unicode/legacy encodings, archive extraction quirks and Linux/macOS/Windows filesystems affect faithful reconstruction? | Some case/charset/encoded-path tests and observed counts exist; broad real-quirk fixture set, Unicode normalisation/folding study and OS/filesystem matrix remain open |
 | R9 | How can authentic historical content be distinguished from injected ads/tracking, archive banners, shutdown/soft-404/error/placeholder pages, truncation or corrupt files? | Some synthetic framing/quarantine research exists in test-only trials; practical classification rules/evaluation and preservation of excluded originals remain open |
-| R10 | What does the 604,346-missing-reference population consist of, and what are realistic recovery rates? | Aggregate reason/scheme/host/path analyses completed; unique-resource deduplication, external/shared/unsupported/malformed/genuine-missing breakdown and targeted recovery experiments open |
+| R10 | What does the 604,346-missing-reference population consist of, and what are realistic recovery rates? | Reproducible manifest-only `missing-audit` computes 264,729 unique target strings, repeat/source-site spread, platform categories and exact reasons; targeted recovery experiments, unique-resource deduplication beyond exact strings and false-positive baselines remain open |
 | R11 | What private browsing/navigation experience should expose these methods without overwhelming users or hiding uncertainty? | Existing host/site/URL/history/replay/missing/conflict/case/date/version views tested; neighbourhood/username browsing, better date/version selection, search, Jump/random exploration, retro-browser compatibility and uncertainty presentation open |
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
@@ -143,6 +143,21 @@ already invested. Historical scripts are evidence, not executable instructions.
   tests and CI recorded in CURRENT-STATUS/PRESERVATION-AUDIT.
 - **URL/identity evidence:** census and temporal/shared-resource/identity findings
   in HISTORICAL-ADDRESSING-AND-RESOLUTION; new fixture tests pass.
+- **Missing-target population (1 Jan 2027):** manifest-only `missing-audit` on
+  Geo24-JCN (9.50 s, 1,104,764 KiB peak RSS) found 604,346 missing occurrences
+  against 264,729 unique target strings; 71,779 repeated targets cover 411,396
+  occurrences (192,950 referenced once; 21 >=500 occurrences; max 29,638). 30,290
+  targets are referenced from multiple candidate source sites (241,213 occurrences;
+  1,310 span >=5 sites, 312 >=10, max 2,233), 4,719 span multiple archives and 137
+  multiple source hosts. Host categories: yimg 89 targets/59,644 occurrences;
+  visit_geocities 14,623/29,562; www_geocities 78,475/169,611; bare_geocities
+  534/955; pic_geocities 173/1,442; geocities_yahoo 175/637; regional_geocities
+  343/1,733; other_external 140,325/291,392; invalid 29,982/49,349. Path prefixes:
+  /pictures/ 89/15,084; /clipart/ 172/633; /images/ 1,430/4,188. Unique target
+  reasons: not-captured 232,464; unsupported-url 32,207; conflicting-candidates 44;
+  malformed-url 14 (483/53,090/16 occurrences respectively for the first three).
+  These are candidate sharing/recovery leads and do not prove identity or
+  recoverability.
 - **Meta-refresh evidence (1 Jan 2027):** read-only `redirect-audit` on Geo24-JCN
   (55.06 s, 926,008 KiB peak RSS) scanned 30,959 pages and found 192 meta-refresh
   elements on 191 pages: 190 extractable targets and 2 delay-only/no-target; 4
@@ -219,6 +234,7 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 | `verify-browse` on Geo22-Objects | PASS in 1.83 s |
 | Geo24 manifest URL/reference/identity/shared-content census | Reproducible via `reference-audit`; Geo24 v2 run 108.65 s, 926,508 KiB peak RSS; aggregate findings recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION |
 | Meta-refresh evidence extraction/classification | `redirect-audit` fixture covers quoted/unquoted/non-standard syntax, base resolution, ambiguous/unique-case/exact/unresolved targets, private evidence sidecar and no-follow guarantees; Geo24 run 55.06 s, 926,008 KiB peak RSS, 192 records; 19 pilot tests pass in ~26.7 s |
+| Missing-reference population profile | `missing-audit` manifest-only fixture covers repeated targets, cross-site/archive spread, platform categories/prefixes and aggregate-only output; Geo24 run 9.50 s, 1,104,764 KiB peak RSS, 264,729 unique targets; 20 pilot tests pass in 26.555 s |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
 
 ## 8. Decisions and rationale
@@ -246,10 +262,12 @@ legacy audit/rules evidence for case, host, merge and conflict warnings.
 1. **Preservation blockers:** back up the four supplement originals (17.52 GB);
    complete owner read-only diagnostics for unlisted `/home/n100` entries, external
    storage and the private handover; retain updated recovery metadata/package note.
-2. **Missing-reference population study:** unique targets vs repeated references,
-   external/unsupported/malformed/shared-platform/alias candidates; measured recovery
-   and false-positive baselines on retained test-bed data (private detail, aggregate
-   publication).
+2. **Missing-reference population study:** aggregate unique/repeat/source-site/
+   platform census is now reproducible via `missing-audit`; next investigate the
+   high-spread and high-repeat candidate targets in private detail, define bounded
+   recovery experiments and false-positive/precision baselines (for example
+   `/pictures/`, `/clipart/`, `/images/`, yimg/visit hosts and shared filenames),
+   and keep aggregate-only publication.
 3. **Evidence-based reference/redirect/identity ledger:** meta-refresh extraction/
    classification and an optional private JSONL observation sidecar are now
    implemented read-only; next extend to bounded link/directory/profile/list and

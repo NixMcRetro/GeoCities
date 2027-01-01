@@ -68,6 +68,17 @@ and observation-only/no-follow flags. This supplies direct authored redirect-lik
 evidence for future time-bounded mapping research, not applied redirects or merged
 site identities.
 
+The new manifest-only read-only `missing-audit` command (9.50 s, 1,104,764 KiB peak
+RSS) profiled 604,346 missing occurrences against 264,729 unique exact-string target
+URLs: 71,779 repeated targets account for 411,396 occurrences (max 29,638); 30,290
+unique targets are referenced by multiple candidate source sites (241,213
+occurrences; max 2,233 sites), 4,719 span multiple source archives and 137 multiple
+source hosts. Platform/shared-resource candidates include 15,084 `/pictures/`
+occurrences across 89 targets, 1,430 `/images/` targets (4,188 occurrences), 89
+`yimg` targets (59,644 occurrences) and 14,623 `visit_geocities` targets (29,562
+occurrences). These are prioritised recovery/shared-resource research leads, not
+identity proofs or automatic substitutions.
+
 Implemented in commit `4afde63`: `missing` and `source_affine` decision records now
 retain the original reference (`ref`), missing detail pages display it, and
 `verify-workspace` validates the optional field; catalogue regeneration remains
@@ -75,12 +86,13 @@ consistent. New synthetic regression fixtures cover reference forms, base/CSS/
 frame/script/query/fragment, ambiguous and unique case, encoded spaces, shared
 bytes with distinct hosts, temporal version conflicts, and
 neighbourhood/username/regional identities with meta-refresh evidence preserved but
-not executed/followed. Adds 19 local pilot tests (including meta-refresh parsing,
-classification, private evidence sidecar and no-follow checks). Remaining work is
-explicitly research-led: standards edge cases (encoded separators/backslashes/
-schemes), full per-edge decision ledger, further link/directory/profile/HTTP-header
-evidence extraction, time-bounded mapping confidence, shared-resource catalogue and
-temporal indexing.
+not executed/followed. Adds 20 local pilot tests (including meta-refresh parsing,
+classification, private evidence sidecar/no-follow checks and missing-population
+profiling). Remaining work is explicitly research-led: standards edge cases
+(encoded separators/backslashes/schemes), full per-edge decision ledger, further
+link/directory/profile/HTTP-header evidence extraction, time-bounded mapping
+confidence, targeted shared-resource/recovery experiments cued by the missing
+population, and temporal indexing.
 
 ## Research register and owner directive - 1 January 2027
 

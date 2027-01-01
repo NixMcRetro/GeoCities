@@ -1157,6 +1157,176 @@ def redirect_audit(root, evidence_path=None):
     return summary
 
 
+def reference_host_category(host):
+    if host == "www.geocities.com": return "www_geocities"
+    if host == "geocities.com": return "bare_geocities"
+    if host == "pic.geocities.com": return "pic_geocities"
+    if host in ("pics.geocities.com", "pictures.geocities.com"): return "pics_geocities"
+    if host in ("share.geocities.com", "us.share.geocities.com") or (
+            host and host.endswith(".share.geocities.com")): return "share_geocities"
+    if host and re.fullmatch(r"ww[0-9]+\.geocities\.com", host): return "numbered_geocities"
+    if host and re.fullmatch(r"[a-z]{2,}\.geocities\.com", host): return "regional_geocities"
+    if host in ("visit.geocities.yahoo.com", "visit.geocities.com"): return "visit_geocities"
+    if host == "geocities.yahoo.com": return "geocities_yahoo"
+    if host and host.endswith(".yimg.com"): return "yimg"
+    if host and host.endswith(".geocities.com"): return "other_sub_geocities"
+    if host: return "other_external"
+    return "invalid"
+
+
+def missing_audit(root):
+    """Read-only aggregate population study of unresolved references.
+
+    Reads manifest metadata only; emits no URLs, hostnames, paths, identities or
+    private target names. Counts are exact-string target observations, not unique
+    historical resources or proof of shared ownership.
+    """
+    root = Path(root).resolve()
+    manifest_path = root / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("Incomplete reconstruction metadata")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    records, missing = manifest.get("records"), manifest.get("missing")
+    if not isinstance(records, list) or not isinstance(missing, list):
+        raise ValueError("Invalid reconstruction metadata")
+    source_by_id, source_sites = {}, {}
+    for row in records:
+        if not isinstance(row, dict) or "id" not in row:
+            continue
+        source_by_id[row["id"]] = row
+        if "host" in row and "path_hex" in row:
+            try:
+                path = bytes.fromhex(row["path_hex"])
+            except (TypeError, ValueError) as error:
+                raise ValueError("Invalid record path") from error
+            parts = path.lstrip(b"/").split(b"/")
+            if len(parts) >= 3 and re.fullmatch(rb"[0-9]{4}", parts[1]):
+                site = (row["host"], "neighbourhood_two_part", b"/".join(parts[:2]))
+            elif len(parts) >= 4 and re.fullmatch(rb"[0-9]{4}", parts[2]):
+                site = (row["host"], "neighbourhood_three_part", b"/".join(parts[:3]))
+            elif len(parts) == 1 or not path.strip(b"/"):
+                site = (row["host"], "host_root", b"")
+            else:
+                site = (row["host"], "username_or_directory", parts[0])
+            source_sites[row["id"]] = site
+    targets = {}
+    parsed_by_target = {}
+    refs_by_reason = Counter()
+    refs_by_category = Counter()
+    refs_by_prefix = Counter()
+    for item in missing:
+        if not isinstance(item, dict) or not isinstance(item.get("target"), str):
+            raise ValueError("Invalid missing-reference record")
+        target = item["target"]
+        reason = item.get("reason", "unknown")
+        refs_by_reason[reason] += 1
+        if target not in targets:
+            targets[target] = dict(refs=0, reasons=set(), sites=set(), archives=set(),
+                                   hosts=set(), roles=set())
+            try:
+                parsed = urlsplit(target)
+                host = (parsed.hostname or "").lower()
+                path = unquote_to_bytes(parsed.path or "/")
+                scheme = (parsed.scheme or "none").lower()
+                category = reference_host_category(host)
+                shape = address_path_shape(path) if host else "invalid"
+                if path.startswith(b"/pictures"):
+                    prefix = "pictures"
+                elif path.startswith(b"/clipart"):
+                    prefix = "clipart"
+                elif path.startswith(b"/images"):
+                    prefix = "images"
+                else:
+                    prefix = "none"
+            except (ValueError, UnicodeError):
+                host, scheme, category, shape, prefix = "", "malformed", "invalid", "invalid", "none"
+            parsed_by_target[target] = (scheme, category, prefix, shape)
+        info = targets[target]
+        info["refs"] += 1
+        info["reasons"].add(reason)
+        info["roles"].add(item.get("role", "unknown"))
+        scheme, category, prefix, _ = parsed_by_target[target]
+        refs_by_category[category] += 1
+        refs_by_prefix[prefix] += 1
+        source = source_by_id.get(item.get("source_id"))
+        if source:
+            info["archives"].add(source.get("archive_sha256"))
+            info["hosts"].add(source.get("host"))
+            site = source_sites.get(source.get("id"))
+            if site:
+                info["sites"].add(site)
+    def bucket(value, bounds):
+        for high, label in bounds[:-1]:
+            if value <= high:
+                return label
+        return bounds[-1][1] + "+"
+    repeat_buckets = [(1, "1"), (4, "2-4"), (9, "5-9"), (49, "10-49"),
+                      (99, "50-99"), (499, "100-499"), (10**12, "500")]
+    site_buckets = [(1, "1"), (4, "2-4"), (9, "5-9"), (49, "10-49"), (10**12, "50")]
+    reasons_unique, unique_by_category, unique_by_prefix, unique_by_shape = (
+        Counter(), Counter(), Counter(), Counter())
+    unique_by_scheme = Counter()
+    targets_by_repeat, refs_by_repeat = Counter(), Counter()
+    targets_by_sites, refs_by_sites = Counter(), Counter()
+    unique_cross_archive = unique_cross_source_host = unique_multisite = 0
+    multi_site_refs = 0
+    max_refs = max_sites = 0
+    for target, info in targets.items():
+        n = info["refs"]
+        max_refs = max(max_refs, n)
+        rb = bucket(n, repeat_buckets)
+        targets_by_repeat[rb] += 1
+        refs_by_repeat[rb] += n
+        sites = len(info["sites"])
+        max_sites = max(max_sites, sites)
+        sb = bucket(sites, site_buckets)
+        targets_by_sites[sb] += 1
+        refs_by_sites[sb] += n
+        for reason in info["reasons"]:
+            reasons_unique[reason] += 1
+        scheme, category, prefix, shape = parsed_by_target[target]
+        unique_by_scheme[scheme] += 1
+        unique_by_category[category] += 1
+        unique_by_prefix[prefix] += 1
+        unique_by_shape[shape] += 1
+        if len(info["archives"]) > 1:
+            unique_cross_archive += 1
+        if len(info["hosts"]) > 1:
+            unique_cross_source_host += 1
+        if len(info["sites"]) > 1:
+            unique_multisite += 1
+            multi_site_refs += n
+    return dict(
+        scope="aggregate-missing-reference-population", result="PASS",
+        note=("Manifest-only exact-string target census; repeats and source-site spans "
+              "are observations, not proof of shared resources, site identity or "
+              "recoverability. No URLs, hostnames, paths or identities are emitted."),
+        records=len(records), missing_references=len(missing),
+        unique_targets=len(targets),
+        repeated_targets=sum(1 for info in targets.values() if info["refs"] > 1),
+        references_to_repeated_targets=sum(info["refs"] for info in targets.values()
+                                            if info["refs"] > 1),
+        max_references_for_one_target=max_refs,
+        targets_by_reference_count=dict(sorted(targets_by_repeat.items())),
+        references_by_reference_count=dict(sorted(refs_by_repeat.items())),
+        targets_by_source_site_count=dict(sorted(targets_by_sites.items())),
+        references_by_source_site_count=dict(sorted(refs_by_sites.items())),
+        max_distinct_source_sites=max_sites,
+        unique_targets_by_reason=dict(sorted(reasons_unique.items())),
+        references_by_reason=dict(sorted(refs_by_reason.items())),
+        unique_targets_by_scheme=dict(sorted(unique_by_scheme.items())),
+        unique_targets_by_host_category=dict(sorted(unique_by_category.items())),
+        references_by_host_category=dict(sorted(refs_by_category.items())),
+        unique_targets_by_path_prefix=dict(sorted(unique_by_prefix.items())),
+        references_by_path_prefix=dict(sorted(refs_by_prefix.items())),
+        unique_targets_by_target_path_shape=dict(sorted(unique_by_shape.items())),
+        unique_targets_referenced_from_multiple_archives=unique_cross_archive,
+        unique_targets_referenced_from_multiple_source_hosts=unique_cross_source_host,
+        unique_targets_referenced_from_multiple_source_sites=unique_multisite,
+        references_to_multiple_source_site_targets=multi_site_refs,
+    )
+
+
 def reference_audit(root):
     """Read-only aggregate census of reference syntax and identity evidence.
 
@@ -1174,21 +1344,7 @@ def reference_audit(root):
     if not isinstance(records, list) or not isinstance(missing, list):
         raise ValueError("Invalid reconstruction metadata")
 
-    def host_category(host):
-        if host == "www.geocities.com": return "www_geocities"
-        if host == "geocities.com": return "bare_geocities"
-        if host == "pic.geocities.com": return "pic_geocities"
-        if host in ("pics.geocities.com", "pictures.geocities.com"): return "pics_geocities"
-        if host in ("share.geocities.com", "us.share.geocities.com") or (
-                host and host.endswith(".share.geocities.com")): return "share_geocities"
-        if host and re.fullmatch(r"ww[0-9]+\.geocities\.com", host): return "numbered_geocities"
-        if host and re.fullmatch(r"[a-z]{2,}\.geocities\.com", host): return "regional_geocities"
-        if host in ("visit.geocities.yahoo.com", "visit.geocities.com"): return "visit_geocities"
-        if host == "geocities.yahoo.com": return "geocities_yahoo"
-        if host and host.endswith(".yimg.com"): return "yimg"
-        if host and host.endswith(".geocities.com"): return "other_sub_geocities"
-        if host: return "other_external"
-        return "invalid"
+    host_category = reference_host_category
 
     def path_shape(path):
         parts = path.lstrip(b"/").split(b"/")
@@ -2717,6 +2873,8 @@ def main():
     p = sub.add_parser("redirect-audit", help="read-only meta-refresh evidence classification")
     p.add_argument("output", type=Path)
     p.add_argument("--evidence", type=Path, help="optional private JSONL evidence outside workspace")
+    p = sub.add_parser("missing-audit", help="read-only aggregate missing-reference population study")
+    p.add_argument("output", type=Path)
     p = sub.add_parser("verify-workspace", help="read-only manifest, payload and presentation integrity check")
     p.add_argument("output", type=Path)
     p = sub.add_parser("verify-browse", help="automated read-only HTTP report acceptance")
@@ -2742,6 +2900,8 @@ def main():
         print(json.dumps(reference_audit(args.output.resolve()), indent=2))
     elif args.command == "redirect-audit":
         print(json.dumps(redirect_audit(args.output.resolve(), args.evidence), indent=2))
+    elif args.command == "missing-audit":
+        print(json.dumps(missing_audit(args.output.resolve()), indent=2))
     elif args.command == "verify-workspace":
         print(json.dumps(verify_workspace(args.output.resolve()), indent=2))
     elif args.command == "verify-browse":
