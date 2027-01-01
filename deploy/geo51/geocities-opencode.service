@@ -1,0 +1,43 @@
+[Unit]
+Description=GeoCities OpenCode service (GEO51)
+Documentation=https://github.com/NixMcRetro/GeoCities/blob/main/docs/GEO51-PERSISTENT-OPENCODE-SERVICE.md
+RequiresMountsFor=/srv/geocities
+Requires=srv-geocities.mount
+BindsTo=srv-geocities.mount
+ConditionPathIsMountPoint=/srv/geocities
+After=local-fs.target srv-geocities.mount network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=geocities
+Group=geocities
+WorkingDirectory=/srv/geocities/work/GeoCities
+Environment=HOME=/home/geocities
+Environment=USER=geocities
+Environment=LOGNAME=geocities
+Environment=PATH=/home/geocities/.opencode/bin:/home/geocities/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=XDG_CONFIG_HOME=/srv/geocities/work/opencode/xdg-config
+Environment=XDG_DATA_HOME=/srv/geocities/work/opencode/xdg-data
+Environment=XDG_STATE_HOME=/srv/geocities/work/opencode/xdg-state
+Environment=XDG_CACHE_HOME=/srv/geocities/work/opencode/xdg-cache
+Environment=TMPDIR=/srv/geocities/work/tmp
+Environment=OPENCODE_DB=/srv/geocities/work/opencode/xdg-data/opencode/opencode.db
+EnvironmentFile=-/etc/geocities/opencode.env
+ExecStartPre=/usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo51_service_guard.py
+ExecStartPre=/usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo49_preflight.py --inventory /etc/geocities/research-mounts.tsv --expected-count 32 --storage-identity /etc/geocities/storage-identity.json --research-mode direct --direct-source-root /srv/geocities/sources/research --workdir /srv/geocities/work/GeoCities --config-dir /srv/geocities/work/opencode/xdg-config/opencode --data-dir /srv/geocities/work/opencode/xdg-data/opencode --state-dir /srv/geocities/work/opencode/xdg-state/opencode --home /home/geocities --opencode-bin /home/geocities/.opencode/bin/opencode --json
+ExecStart=/home/geocities/.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=60
+KillMode=mixed
+KillSignal=SIGTERM
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=geocities-opencode
+
+[Install]
+WantedBy=srv-geocities.mount

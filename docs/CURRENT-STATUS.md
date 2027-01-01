@@ -14,6 +14,12 @@ Independent owner terminal and OpenCode Desktop verification completed successfu
 
 **Next substantive reconstruction task:** bounded evidence-led missing-reference and shared-resource recovery study from the existing test-bed aggregate baseline (R10/R3): inspect high-repeat/high-spread unresolved targets in private detail, build an evidence-graded candidate catalogue and sanitised/synthetic regression fixtures, and measure precision/false-positive and temporal-validity limits without automatic merging, live fallback, original mutation or bulk downloads. The [bounded R10/R3 research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md) has been amended after independent CONDITIONAL GO review; **Phase 1 synthetic implementation and hardening pass are complete** (21 synthetic scenario families, 126 labelled cases, explicit temporal policy, adversarial ground-truth isolation, content-bound method fingerprint, tested reconstruction-baseline adapter, overflow/truncation, page metrics, host preflight, guarded I/O, atomic receipts and external watchdog timeout/memory/interruption tests), awaiting independent review before Phase 0/2 real-data processing. No real historical data was accessed for candidate evaluation. Existing backlog: [roadmap](ROADMAP.md), [research register](RESEARCH-REGISTER.md) and [historical addressing requirements](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
 
+**OpenCode persistent-service follow-up:** proposal and owner runbook
+[GEO51 persistent OpenCode service](GEO51-PERSISTENT-OPENCODE-SERVICE.md) prepared
+for independent review before activation. No host unit was installed, no service
+was stopped and no reboot was performed; current manually launched service and
+Tailscale routing remain untouched. Gate 2 remains HOLD; Mainframe untouched.
+
 ---
 ## GEO51 Gate 1 Block 6a — ACL correction and historical dangling symlinks (1 January 2027)
 
