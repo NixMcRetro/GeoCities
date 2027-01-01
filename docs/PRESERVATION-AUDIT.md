@@ -14,10 +14,10 @@ GREEN): **preservation package copy PASS**. Four supplement source archives are
 not established as publicly recoverable, original archives still lack a confirmed
 off-N100 backup, and part of `/home/n100` remains unreadable to the `geocities`
 account. The local N100 package was refreshed after that copy with recovery
-metadata, a Git bundle through commit `eeae4c0`, aggregate reference/redirect-audit
-evidence, private meta-refresh observation records and updated validation records
-(SHA-256
-`f49865a7b0a2d65c8edb57e22713953c9fbef90d15a43f6d7abdef39b51920db`); it is not yet
+metadata, a Git bundle through commit `66d2f0a`, aggregate reference/redirect/
+missing-audit evidence, private meta-refresh observation records and updated
+validation records (SHA-256
+`2e7ff38dce23a77b8ecfde81ae8423a6721eaba1427323487781451b85f9faeb`); it is not yet
 separately off-N100.
 
 **Source-recoverability update (1st January 2027).** Archive.org marks the GeoCities
@@ -255,17 +255,17 @@ These items are not reopened by this audit.
 ## 6. Private preservation package
 
 A private archive was created at the local ignored path
-`.geocities-private/preservation-2027-01-01.tar.xz` (25,948,872 bytes; refreshed
-1st January 2027 with recovery metadata, Git bundle through `eeae4c0`, aggregate
-reference/redirect-audit evidence, private meta-refresh observation records and
-updated validation records; exact SHA-256 in the sidecar file), verified by
-extracting and checking all 560 entries. **Off-N100 copy milestone (1st January
+`.geocities-private/preservation-2027-01-01.tar.xz` (25,954,104 bytes; refreshed
+1st January 2027 with recovery metadata, Git bundle through `66d2f0a`, aggregate
+reference/redirect/missing-audit evidence, private meta-refresh observation records
+and updated validation records; exact SHA-256 in the sidecar file), verified by
+extracting and checking all 561 entries. **Off-N100 copy milestone (1st January
 2027):** the owner copied the initial package to MacBook Air as
 `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`
 (tagged GREEN); this is recorded as PASS and the audit is not repeated. The refreshed
 local N100 package has SHA-256
-`f49865a7b0a2d65c8edb57e22713953c9fbef90d15a43f6d7abdef39b51920db` and is not yet
+`2e7ff38dce23a77b8ecfde81ae8423a6721eaba1427323487781451b85f9faeb` and is not yet
 part of that off-N100 copy.
 
 The initial off-N100 package contains:
@@ -277,15 +277,15 @@ The initial off-N100 package contains:
 - the Geo37 probe database;
 - the Geo24 base manifest, all derived summaries, checksum pins, the historical
   catalogue builder and the Geo26C completion report;
-- a verified all-refs Git bundle of the public repository (through commit `eeae4c0`);
+- a verified all-refs Git bundle of the public repository (through commit `66d2f0a`);
 - Archive.org source provenance and checksums (originals not duplicated);
 - `MANIFEST.tsv`, `CHECKSUMS.sha256` and validation records.
 
 The subsequent local N100 refresh adds the source-recoverability audit, the patched
 GeoCities torrent metadata and its SHA-256, aggregate reference-audit output, the
-Git bundle through `eeae4c0`, aggregate reference/redirect-audit output and private
-meta-refresh observation records, and updated validation notes. Extraction of the
-refreshed local package verified all 560 checksum entries with zero failures. The package deliberately excludes the 18.13 GB originals, the 535 MB
+Git bundle through `66d2f0a`, aggregate reference/redirect/missing-audit output,
+private meta-refresh observation records and updated validation notes. Extraction of
+the refreshed local package verified all 561 checksum entries with zero failures. The package deliberately excludes the 18.13 GB originals, the 535 MB
 Geo26C catalogue (experimentally reproducible), the 259 MB reconstructed
 sites/payloads and the 216 MB Geo40E databases (reproducible outputs); exact rebuild
 instructions and pins are retained.
@@ -307,6 +307,7 @@ instructions and pins are retained.
 | Original-reference retention and addressing fixtures | Commit `4afde63`: `missing`/`source_affine` retain `ref`, missing detail displays it, catalogue regeneration stays consistent; 17 pilot tests pass in ~26.5 s; 36/37 catalogue-query tests pass locally (one pre-existing non-root permission test); reconstruction-fast run 53077043563 and catalogue-fast run 53077042384 both completed success |
 | Reproducible aggregate reference audit | Commit `fd87fc4`: `reference-audit` emits aggregate-only census with synthetic fixture proving no private host/path output; 18 local pilot tests passed in 26.338 s; Geo24-JCN run 108.42 s, 926,488 KiB peak RSS, 1,057,027 parsed reference occurrences; reconstruction-fast run 53077892721 and catalogue-fast run 53077892686 both completed success; docs commit `afab136` skips CI |
 | Meta-refresh redirect evidence audit | Commit `eeae4c0`: read-only `redirect-audit` with quoted/unquoted/non-standard syntax, no-follow classification, optional private exclusive JSONL sidecar and count-limit cleanup; reference-audit v2 distinguishes elements from extractable targets. Local 19 pilot tests passed in 26.300 s. Geo24-JCN: redirect-audit 55.06 s, 926,008 KiB, 192 elements/190 targets on 191 pages, 37 resolved targets, 143 path-shape changes, private evidence 192 records/245 KiB SHA-256 `e24d62f3...`; reference-audit v2 108.65 s, 926,508 KiB. reconstruction-fast run 53079250619 and catalogue-fast run 53079250526 both completed success at `eeae4c0` |
+| Missing-reference population audit | Commit `66d2f0a`: manifest-only `missing-audit` with aggregate-only fixture covering repeat/source-site/archive spread, platform categories and no private leakage. Local 20 pilot tests passed in 26.555 s. Geo24-JCN: 9.50 s, 1,104,764 KiB, 604,346 occurrences, 264,729 unique targets, 71,779 repeated targets covering 411,396 occurrences, 30,290 multi-source-site targets (max 2,233 sites), 4,719 multi-archive targets. reconstruction-fast run 53079764162 and catalogue-fast run 53079764127 both completed success at `66d2f0a` |
 | Git tree identity | Geo36 sources, Geo38/Geo39B code snapshots and native `source` match stated Git commits file-for-file |
 
 Theoretical but not experimentally revalidated here: Geo22-Combined/Affinity/Objects
@@ -408,7 +409,7 @@ Priority before declaring the N100 disposable:
 
 1. Initial private-package off-N100 copy is **PASS** (owner-verified on MacBook Air,
    SHA-256 `a932a839...`); do not repeat the completed audit. Optionally copy the
-   refreshed local package (25.9 MB, SHA-256 `f49865a7...`) or retain its small
+   refreshed local package (25.9 MB, SHA-256 `2e7ff38d...`) or retain its small
    recovery/audit/evidence additions separately; confirm the off-N100 copy remains
    intact.
 2. Obtain owner/root inventory or explicit confirmation for the unlisted entries

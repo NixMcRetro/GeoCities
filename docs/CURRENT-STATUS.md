@@ -146,10 +146,10 @@ in the private package.
 Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba` (GREEN). Do not
 rerun this completed audit. The local N100 package was refreshed on 1 January 2027
-with recovery metadata, a Git bundle through commit `eeae4c0`, aggregate reference
-and redirect-audit evidence, the private meta-refresh observation sidecar and
-updated validation records (25,948,872 bytes, 560 checksums verified; SHA-256
-`f49865a7b0a2d65c8edb57e22713953c9fbef90d15a43f6d7abdef39b51920db`); this
+with recovery metadata, a Git bundle through commit `66d2f0a`, aggregate reference,
+redirect and missing-audit evidence, the private meta-refresh observation sidecar
+and updated validation records (25,954,104 bytes, 561 checksums verified; SHA-256
+`2e7ff38dce23a77b8ecfde81ae8423a6721eaba1427323487781451b85f9faeb`); this
 updated local package is not yet separately off-N100.
 
 **The N100 is not yet declared safe to erase.** Before erasure: obtain inventory or

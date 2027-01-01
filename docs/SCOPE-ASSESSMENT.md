@@ -384,15 +384,18 @@ Local verification results:
   reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/190 targets.
   Ubuntu 26.04 reconstruction-fast (run 53079250619) and catalogue-fast (run
   53079250526) both completed success at `eeae4c0`. The refreshed private package
-  carries bundle through `eeae4c0`, audit aggregates and private redirect evidence
-  (25,948,872 bytes, 560 checksums verified).
-- The next manifest-only `missing-audit` found 264,729 unique missing target strings
-  across 604,346 occurrences: 71,779 repeated targets cover 411,396 occurrences;
-  30,290 targets span multiple candidate source sites (241,213 occurrences; max
-  2,233 sites); 4,719 span multiple archives; platform/shared-prefix populations
-  are quantified without emitting private target strings. Local 20 pilot tests pass
-  in 26.555 s; Geo24 run 9.50 s at 1,104,764 KiB peak RSS. CI for this change is
-  recorded in the status/audit logs.
+  carries bundle through `66d2f0a`, audit aggregates, private redirect evidence and
+  missing-audit output (25,954,104 bytes, 561 checksums verified).
+- Commit `66d2f0a` adds manifest-only `missing-audit`, finding 264,729 unique
+  missing target strings across 604,346 occurrences: 71,779 repeated targets cover
+  411,396 occurrences; 30,290 targets span multiple candidate source sites
+  (241,213 occurrences; max 2,233 sites); 4,719 span multiple archives;
+  platform/shared-prefix populations are quantified without emitting private target
+  strings. Local 20 pilot tests pass in 26.555 s; Geo24 run 9.50 s at 1,104,764 KiB
+  peak RSS. Ubuntu 26.04 reconstruction-fast (run 53079764162) and catalogue-fast
+  (run 53079764127) both completed success at `66d2f0a`. The refreshed private
+  package carries bundle through `66d2f0a`, audit aggregates, private redirect
+  evidence and missing-audit output (25,954,104 bytes, 561 checksums verified).
 
 ## 6. Upstream projects and existing solutions review
 

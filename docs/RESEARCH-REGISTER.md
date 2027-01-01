@@ -128,10 +128,10 @@ already invested. Historical scripts are evidence, not executable instructions.
   preservation package on MacBook Air: `GeoCities-preservation-2027-01-01.tar.xz`,
   SHA-256 `a932a83971098954bc7204927a126bddc404be84d249f5986753cbc9efee42ba`,
   tagged GREEN. The local N100 package was later refreshed with recovery metadata,
-  a Git bundle through `eeae4c0`, aggregate reference/redirect-audit evidence,
-  private meta-refresh observation records and updated validation records
-  (25,948,872 bytes, 560 checksums verified, SHA-256
-  `f49865a7b0a2d65c8edb57e22713953c9fbef90d15a43f6d7abdef39b51920db`); the
+  a Git bundle through `66d2f0a`, aggregate reference/redirect/missing-audit
+  evidence, private meta-refresh observation records and updated validation records
+  (25,954,104 bytes, 561 checksums verified, SHA-256
+  `2e7ff38dce23a77b8ecfde81ae8423a6721eaba1427323487781451b85f9faeb`); the
   off-N100 copy establishes preservation of the core audit package, not backup of
   the original archives or permission to erase the N100, and the refreshed package
   is not yet separately off-N100.
