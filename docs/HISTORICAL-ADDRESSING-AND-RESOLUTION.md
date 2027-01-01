@@ -75,9 +75,9 @@ references, not authority over any individual site identity.
 
 Read-only aggregate census via
 `python3 -m geocities_rebuild.international_pilot reference-audit <workspace>` on
-the retained three-archive `Geo24-JCN` reconstruction (108.42 s, 926 MiB peak RSS;
-82,071 records, 30,959 HTML plus 60 CSS occurrences scanned, 30,854 unique
-payload/kind parses; private URLs and identities are not output):
+the retained three-archive `Geo24-JCN` reconstruction (v2 re-verification: 108.65 s,
+926,508 KiB peak RSS; 82,071 records, 30,959 HTML plus 60 CSS occurrences scanned,
+30,854 unique payload/kind parses; private URLs and identities are not output):
 
 - **Reference syntax observed** (HTML/CSS parsed occurrences): 382,928 plain
   relative, 499,847 absolute HTTP, 52,687 other-scheme, 61,826 root-relative,

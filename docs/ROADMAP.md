@@ -13,8 +13,9 @@ incorporating the full Archive Team collection and complementary sources.
 1. **Preservation independence:** the initial private preservation package has been
    copied off the N100 to MacBook Air and verified by the owner (PASS; hash recorded
    in the preservation audit). Do not rerun that audit; optionally copy the local
-   N100 package refresh (25.9 MB, SHA-256 `eb79ca7f...`, carrying recovery
-   metadata, Git bundle through `afab136` and reference-audit evidence). Remaining blockers: run the
+   N100 package refresh (25.9 MB, SHA-256 `f49865a7...`, carrying recovery
+   metadata, Git bundle through `eeae4c0`, audit aggregates and private redirect
+   observations). Remaining blockers: run the
    targeted owner read-only diagnostics for unlisted `/home/n100` entries, external
    storage and the private handover; and establish durable off-N100 backup for the
    four supplement source archives (17.5 GB) and ideally all eight originals. The

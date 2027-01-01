@@ -373,14 +373,17 @@ Local verification results:
   in the private package. Ubuntu 26.04 reconstruction-fast (run 53077892721) and
   catalogue-fast (run 53077892686) both completed success at `fd87fc4`; docs commit
   `afab136` updates the recorded results.
-- The next read-only meta-refresh evidence command (`redirect-audit`) adds parsing
-  for standard/quoted/non-standard refresh syntax, target-form/host-relation/
-  path-shape classification without following targets, optional exclusive private
-  JSONL evidence outside the workspace, and aggregate-only stdout. Local 19 pilot
-  tests pass; Geo24-JCN run: 55.06 s, 926,008 KiB, 192 elements/190 targets/37
-  resolved targets; reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/
-  190 targets. CI for this change is recorded with its commit in the status/audit
-  logs.
+- Commit `eeae4c0` adds the read-only meta-refresh evidence command
+  (`redirect-audit`) with parsing for standard/quoted/non-standard refresh syntax,
+  target-form/host-relation/path-shape classification without following targets,
+  optional exclusive private JSONL evidence outside the workspace, and aggregate-
+  only stdout. Local 19 pilot tests pass in 26.300 s; Geo24-JCN run: 55.06 s,
+  926,008 KiB, 192 elements/190 targets/37 resolved targets/143 shape changes;
+  reference-audit v2 rerun: 108.65 s, 926,508 KiB, 192 elements/190 targets.
+  Ubuntu 26.04 reconstruction-fast (run 53079250619) and catalogue-fast (run
+  53079250526) both completed success at `eeae4c0`. The refreshed private package
+  carries bundle through `eeae4c0`, audit aggregates and private redirect evidence
+  (25,948,872 bytes, 560 checksums verified).
 
 ## 6. Upstream projects and existing solutions review
 
