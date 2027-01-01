@@ -23,16 +23,20 @@ delayed-unlock and cold-boot tests remain deferred maintenance and do not block
 reconstruction research.
 
 **Priority now:** historically accurate GeoCities reconstruction and R10/R3
-Phase 2 preparation. The M0 occurrence-context target-union rule and real-input
-adapter/scorer are implemented in test-only modules for independent review with
-12 synthetic regression tests (24 combined with frozen Phase 1 tests), preserving
+Phase 2 preparation. The M0 occurrence-context target-union rule and staged A/B/C execution
+implementation are test-only modules prepared for independent review with 14
+synthetic regression tests (26 combined with frozen Phase 1 tests), preserving
 the frozen Phase 0 sample, Phase 1 methods/fingerprints, temporal policy, blinded
-adjudication and resource limits. Initial review corrections are implemented:
-opaque shuffled blinded IDs with scorer-private mapping; mandatory frozen
+adjudication and resource limits. Review corrections are implemented: opaque
+shuffled blinded IDs with scorer-private mapping; mandatory same-buffer
 sample/registration/baseline/config digest authentication before candidate
-generation; negative controls from independently frozen target labels rather than
-S7/S8 membership; and end-to-end guarded pipeline phases covering input loading,
-index construction, candidate generation, ledger serialization and scoring.
+generation; negative controls from independently frozen target labels
+distinguishing confirmed absence of evidence from ambiguity; and staged
+candidate/adjudication/scoring with mandatory external digests, candidate process
+receiving no truth/adjudication labels, two deterministic PASS candidate runs,
+frozen adjudication labels, private mapping/key custody, adjudication time
+excluded from compute limits, and rejection of truncated/failed/incomplete
+evidence. The combined pipeline remains only as a synthetic test harness.
 **No Phase 2 execution against the real sample is authorised until independent
 review and separate approval.** See
 [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md) and

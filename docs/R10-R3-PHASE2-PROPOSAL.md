@@ -241,32 +241,41 @@ adjudication coverage; no aggregate method score hides a policy-tier violation.
    Phase 0; run `verify-workspace` read-only and require PASS. Run the synthetic
    Phase 1 regression suite first (`12 tests`) and require PASS; abort on any
    failure.
-3. **Independent truth packet/label freeze.** Using read-only archived evidence
-   and provenance only, build target truth packets and assign/freeze the seven
-   labels for all 200 targets with no candidate ledger or scores visible; write
-   truth-store digest to the private registration. If raw payload bytes are
-   needed, meter them through the shared Phase 2 guarded reader cap and record
-   them separately from candidate bytes. Stop if truth-store path is ever passed
-   to a candidate process.
-4. **Candidate run 1 and 2 (blinded).** Build the frozen candidate view from
-   authorized metadata only; run M0–M4 in frozen target/method/candidate order
-   under `ResourceGuard`, encrypted/private scratch ledger and external
-   process-group watchdog. Repeat once in a fresh private run directory with the
-   same frozen inputs/config/order/limits. Compare canonical aggregate (excluding
-   volatile cost fields) and full private ledger; any mismatch, cutoff difference
-   or policy violation stops. Keep both runs within the single 20-minute outer
-   wall limit and 2 GiB peak RSS cap.
-5. **Freeze ledger and adjudicate rows.** Seal the candidate ledger digest before
-   opening any truth label. Reviewer adjudicates every retained substitution row
-   against frozen truth packets with methods/scores/rankings hidden; mark
-   unsupported/uncovered rows `unknown/unadjudicated`; freeze adjudication digest
-   before scoring. Do not regenerate labels or alter methods.
-6. **Score and report.** Open frozen stores in the scorer; compute target-level,
-   occurrence-weighted, leave-largest-out, per-stratum, page-impact,
-   candidate-precision/Wilson, negative-control, temporal, policy-violation and
-   cost metrics. Run disclosure-sanitisation checks; write private ledger and
-   public allow-listed aggregate report only. Update docs/register with actual
-   aggregate findings and limitations; do not start Phase 3 or any substitution.
+3. **Independent target-truth freeze (before candidate generation).** Using
+   read-only archived evidence and provenance only, assign/freeze the seven
+   target labels for all 200 targets with no candidate ledger or scores visible;
+   write only the canonical target-label digest to the private candidate-stage
+   registration. Target-label contents/path are never passed to the candidate
+   process. If raw payload bytes are needed, meter them through the shared
+   Phase 2 guarded reader cap and record separately from candidate bytes. Stop
+   if truth-store path is ever passed to a candidate process.
+4. **Stage A — candidate generation and freeze.** Authenticate all frozen inputs
+   and run the frozen M0–M4 candidate generation twice deterministically with
+   only authorized candidate metadata, never target/candidate labels or the
+   blinding key. Require both runs `PASS` with byte-identical outcomes and ledger;
+   truncated, failed, budget-exceeded or mismatched runs create no accepted
+   artifacts. Freeze candidate outcomes, ledger and stage receipt; then generate
+   the blinded packet and scorer-private mapping from the frozen ledger using a
+   separately held private key. Reviewers see only the blinded packet; the
+   mapping/key remain with the scorer/owner.
+5. **Stage B — independent adjudication.** Reviewer consumes only the
+   authenticated blinded packet, assigns each opaque row `supported`,
+   `contradicted` or `unknown-unadjudicated`, and freezes the complete labels and
+   their canonical digest before scoring. Adjudication is external human/reviewer
+   time and is not charged to computational resource limits. Key custody and
+   private mapping retention are documented; any exposure restarts packet freeze.
+6. **Stage C — authenticated scoring and report.** Require externally
+   established frozen digests for sample/registration, candidate-stage receipt,
+   candidate outcomes, ledger, blinded packet, private mapping, target labels and
+   candidate labels; authenticate all bytes before parsing/scoring; verify stage
+   receipt PASS/deterministic/config/pins and reject incomplete/inconsistent
+   evidence. Apply remaining computational wall allowance (1,200 s total
+   computational time minus candidate-stage compute; adjudication excluded) and
+   memory/payload/scratch caps. Compute target-level, occurrence-weighted,
+   leave-largest-out, per-stratum, page-impact, candidate-precision/Wilson,
+   independent-truth negative-control, temporal, policy-violation and cost
+   metrics. Publish only privacy-safe aggregate output; do not start Phase 3 or
+   any substitution.
 7. **Post-integrity and closeout.** Run read-only `verify-workspace` after scoring
    and require PASS with unchanged pins; close private dirs/processes; confirm
    no external/network access or writes to originals/workspace and Mainframe

@@ -7,7 +7,7 @@ methods/policy are imported unchanged from recovery_study_trial.
 """
 from collections import Counter, defaultdict
 import codecs
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields as dataclass_fields, replace
 from hashlib import sha256
 import json
 import math
@@ -488,35 +488,51 @@ def validate_sample_manifest(registration, sample_manifest):
     }
 
 
-def _guarded_sha256_file(path, guard, phase):
+def _read_bytes_guarded(path, guard, phase):
+    """Read regular file bytes once, hashing the exact buffer returned."""
     path = Path(path)
     try:
-        info = os.lstat(path)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError as error:
-        raise ValueError(f"Cannot stat frozen input: {path.name}") from error
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-        raise ValueError(f"Frozen input is not a regular non-symlink file: {path.name}")
-    _check_guard(guard, phase)
-    digest = sha256()
-    with open(path, "rb") as stream:
+        raise ValueError(f"Cannot open regular authenticated input: {path.name}") from error
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"Authenticated input is not a regular file: {path.name}")
+        _check_guard(guard, phase)
+        chunks = []
+        digest = sha256()
         while True:
-            chunk = stream.read(1024 * 1024)
+            chunk = os.read(fd, 1024 * 1024)
             if not chunk:
                 break
+            chunks.append(chunk)
             digest.update(chunk)
             _check_guard(guard, phase)
-    return digest.hexdigest()
-
-
-def _guarded_load_json(path, guard, phase):
+    finally:
+        os.close(fd)
     _check_guard(guard, phase)
+    return b"".join(chunks), digest.hexdigest()
+
+
+def _parse_json_bytes(data, label="input"):
     try:
-        with open(path, encoding="utf-8") as stream:
-            data = json.load(stream)
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise ValueError(f"Cannot parse frozen JSON input: {Path(path).name}") from error
-    _check_guard(guard, phase)
+        return json.loads(data.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"Cannot parse authenticated JSON: {label}") from error
+
+
+def _read_authenticated_bytes(path, expected_sha256, guard, phase):
+    expected_sha256 = _check_digest_pin(expected_sha256, "expected_sha256")
+    data, actual = _read_bytes_guarded(path, guard, phase)
+    if actual != expected_sha256:
+        raise ValueError(f"Authenticated input digest mismatch: {Path(path).name}")
     return data
+
+
+def _read_authenticated_json(path, expected_sha256, guard, phase):
+    data = _read_authenticated_bytes(path, expected_sha256, guard, phase)
+    return _parse_json_bytes(data, Path(path).name)
 
 
 def _check_digest_pin(value, label):
@@ -524,7 +540,6 @@ def _check_digest_pin(value, label):
             or not all(ch in "0123456789abcdef" for ch in value)):
         raise ValueError(f"{label} must be a lowercase 64-character SHA-256")
     return value
-
 
 def verify_frozen_phase0_inputs(*, registration_path, sample_path,
                                 manifest_path, summary_path, baseline_dir,
@@ -547,12 +562,9 @@ def verify_frozen_phase0_inputs(*, registration_path, sample_path,
     baseline_dir = Path(baseline_dir)
     if baseline_dir.is_symlink() or not baseline_dir.is_dir():
         raise ValueError("Baseline directory must be a real directory")
-    registration_sha256 = _guarded_sha256_file(
-        registration_path, guard, "input-loading-registration")
-    if registration_sha256 != expected_registration_sha256:
-        raise ValueError("Registration digest does not match pinned digest")
-    registration = _guarded_load_json(
-        registration_path, guard, "input-loading-registration")
+    registration = _read_authenticated_json(
+        registration_path, expected_registration_sha256, guard,
+        "input-loading-registration")
     if not isinstance(registration, dict):
         raise ValueError("Invalid registration object")
     if registration.get("schema") != "geo51-r10-r3-phase0-registration-v1":
@@ -577,19 +589,15 @@ def verify_frozen_phase0_inputs(*, registration_path, sample_path,
     for key, expected in expected_frozen_fields.items():
         if methods_frozen.get(key) != expected:
             raise ValueError(f"Frozen configuration mismatch: {key}")
-    sample_sha256 = _guarded_sha256_file(
-        sample_path, guard, "input-loading-sample")
-    if sample_sha256 != expected_sample_sha256:
-        raise ValueError("Sample manifest digest does not match pinned digest")
-    sample_manifest = _guarded_load_json(
-        sample_path, guard, "input-loading-sample")
+    sample_manifest = _read_authenticated_json(
+        sample_path, expected_sample_sha256, guard, "input-loading-sample")
     sample_summary = validate_sample_manifest(registration, sample_manifest)
-    manifest_sha256 = _guarded_sha256_file(
+    manifest_bytes, manifest_sha256 = _read_bytes_guarded(
         manifest_path, guard, "input-loading-manifest")
-    summary_sha256 = _guarded_sha256_file(
-        summary_path, guard, "input-loading-summary")
     if registration.get("manifest_sha256") != manifest_sha256:
         raise ValueError("Workspace manifest digest does not match registration pin")
+    summary_bytes, summary_sha256 = _read_bytes_guarded(
+        summary_path, guard, "input-loading-summary")
     if registration.get("summary_sha256") != summary_sha256:
         raise ValueError("Workspace summary digest does not match registration pin")
     verify_result = registration.get("verify_workspace_result")
@@ -607,18 +615,17 @@ def verify_frozen_phase0_inputs(*, registration_path, sample_path,
         expected_pin = baseline_pins[name]
         if not isinstance(expected_pin, str) or len(expected_pin) != 64:
             raise ValueError(f"Invalid baseline pin: {name}")
-        actual = _guarded_sha256_file(
+        _baseline_bytes, actual = _read_bytes_guarded(
             baseline_dir / name, guard, "input-loading-baseline")
         if actual != expected_pin:
             raise ValueError(f"Baseline digest mismatch: {name}")
         baseline_sha256[name] = actual
     if sampler_path is not None:
-        sampler_sha256 = _guarded_sha256_file(
+        _sampler_bytes, sampler_sha256 = _read_bytes_guarded(
             sampler_path, guard, "input-loading-sampler")
         if registration.get("sampler_sha256") != sampler_sha256:
             raise ValueError("Sampler digest does not match registration pin")
-    manifest = _guarded_load_json(
-        manifest_path, guard, "input-loading-manifest")
+    manifest = _parse_json_bytes(manifest_bytes, manifest_path.name)
     if not isinstance(manifest, dict):
         raise ValueError("Invalid workspace manifest object")
     targets = sample_targets_from_manifest(sample_manifest, manifest)
@@ -628,8 +635,8 @@ def verify_frozen_phase0_inputs(*, registration_path, sample_path,
         sample_manifest=sample_manifest,
         manifest=manifest,
         targets=targets,
-        sample_sha256=sample_sha256,
-        registration_sha256=registration_sha256,
+        sample_sha256=expected_sample_sha256,
+        registration_sha256=expected_registration_sha256,
         manifest_sha256=manifest_sha256,
         summary_sha256=summary_sha256,
         baseline_sha256=baseline_sha256,
@@ -870,20 +877,20 @@ def run_candidate_study(verified_inputs, *, aliases=(), payload_hints=None,
             "m0_context_counts": m0_context_counts,
         }
 
-def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
-                         guard=None):
-    """Write an exclusive private ledger with a hard size cap."""
-    _check_guard(guard, "ledger-serialization")
+def write_private_artifact(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
+                           guard=None, phase="artifact-serialization"):
+    """Write an exclusive private JSON artifact with a hard size cap."""
+    _check_guard(guard, phase)
     payload = canonical_json_bytes(data) + b"\n"
     if len(payload) > max_bytes:
         raise LedgerLimitExceeded(
-            f"Private ledger {len(payload)} bytes exceeds cap {max_bytes}")
+            f"Private artifact {len(payload)} bytes exceeds cap {max_bytes}")
     path = Path(path)
     if path.is_symlink():
-        raise ValueError("Ledger path must not be a symlink")
+        raise ValueError("Artifact path must not be a symlink")
     if not path.parent.is_dir() or path.parent.is_symlink():
-        raise ValueError("Ledger parent directory must be a real directory")
-    _check_guard(guard, "ledger-serialization")
+        raise ValueError("Artifact parent directory must be a real directory")
+    _check_guard(guard, phase)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -896,7 +903,7 @@ def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
         except OSError:
             pass
         raise
-    _check_guard(guard, "ledger-serialization")
+    _check_guard(guard, phase)
     return {
         "bytes": len(payload),
         "records": len(data) if isinstance(data, (list, tuple, dict)) else None,
@@ -904,6 +911,41 @@ def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
         "mode": oct(stat.S_IMODE(path.stat().st_mode)),
     }
 
+
+def write_private_ledger(path, data, *, max_bytes=PHASE2_MAX_LEDGER_BYTES,
+                         guard=None):
+    return write_private_artifact(
+        path, data, max_bytes=max_bytes, guard=guard,
+        phase="ledger-serialization")
+
+def _write_canonical_private_json(path, data, *,
+                                  max_bytes=PHASE2_MAX_LEDGER_BYTES,
+                                  guard=None, phase="artifact-serialization"):
+    """Write canonical content without newline so file digest == content digest."""
+    _check_guard(guard, phase)
+    payload = canonical_json_bytes(data)
+    if len(payload) > max_bytes:
+        raise LedgerLimitExceeded(
+            f"Private artifact {len(payload)} bytes exceeds cap {max_bytes}")
+    path = Path(path)
+    if path.is_symlink():
+        raise ValueError("Artifact path must not be a symlink")
+    if not path.parent.is_dir() or path.parent.is_symlink():
+        raise ValueError("Artifact parent directory must be a real directory")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except Exception:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return {"bytes": len(payload), "sha256": sha256(payload).hexdigest(),
+            "mode": oct(stat.S_IMODE(path.stat().st_mode))}
 
 def _wilson_interval(tp, fp):
     n = tp + fp
@@ -1123,6 +1165,10 @@ def _negative_controls(targets, outcomes_by_key, method, target_labels):
             false_positive += 1
     return {
         "negative_truth_labels": list(NEGATIVE_TRUTH_LABELS),
+        "truth_categories": {
+            "confirmed_absence_of_evidence": "no-evidence",
+            "ambiguity": "ambiguous/conflicting",
+        },
         "negative_controls": len(controls),
         "false_positive_controls": false_positive,
         "false_positive_rate": _fraction(false_positive, len(controls)),
@@ -1504,6 +1550,10 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
         "negative_controls": {
             "truth_source": "independently frozen target labels only",
             "truth_labels": list(NEGATIVE_TRUTH_LABELS),
+            "truth_categories": {
+                "confirmed_absence_of_evidence": "no-evidence",
+                "ambiguity": "ambiguous/conflicting",
+            },
             "by_method": negative_controls,
         },
         "stratum_slices": _stratum_slices(
@@ -1527,7 +1577,7 @@ def score_phase2_study(targets, outcomes, ledger, target_labels,
     return aggregate
 
 
-def run_phase2_pipeline(*, registration_path, sample_path, manifest_path,
+def run_synthetic_combined_pipeline(*, registration_path, sample_path, manifest_path,
                         summary_path, baseline_dir, expected_sample_sha256,
                         expected_registration_sha256, sampler_path=None,
                         aliases=(), payload_hints=None,
@@ -1536,17 +1586,16 @@ def run_phase2_pipeline(*, registration_path, sample_path, manifest_path,
                         soft404_locators=(), captured_at_by_locator=None,
                         withheld_locators=(), withheld_captures=(),
                         withheld_aliases=(), target_labels,
-                        expected_target_labels_sha256=None,
+                        expected_target_labels_sha256,
                         candidate_labels=None, adjudication_provider=None,
                         blinding_key, ledger_path, receipt_path=None,
                         budget=None, guard=None, clock=None, rss_kib=None,
                         include_private_page_reports=False):
-    """Guarded end-to-end orchestration from input verification through scoring.
+    """SYNTHETIC integration-test harness only; not the staged real protocol.
 
-    An adjudication_provider callback may receive blinded rows after ledger
-    serialization; in a controlled run it is the only point where independent
-    candidate-row adjudication is supplied. No real-sample usage is implied by
-    this test-only implementation.
+    This intentionally combines phases to exercise the guarded code paths and
+    must not be used for real-sample execution. Use the staged candidate,
+    adjudication and scoring functions instead.
     """
     if (candidate_labels is None) == (adjudication_provider is None):
         raise ValueError("Provide exactly one candidate_labels or provider")
@@ -1567,9 +1616,9 @@ def run_phase2_pipeline(*, registration_path, sample_path, manifest_path,
             guard=guard,
         )
         validate_target_labels(verified.targets, target_labels)
-        if (expected_target_labels_sha256 is not None
-                and canonical_sha256(target_labels)
-                != expected_target_labels_sha256):
+        expected_target_labels_sha256 = _check_digest_pin(
+            expected_target_labels_sha256, "expected_target_labels_sha256")
+        if canonical_sha256(target_labels) != expected_target_labels_sha256:
             raise ValueError("Frozen target-label digest mismatch before candidates")
         partial["verified"] = True
         _check_guard(guard, "pipeline-input-verified")
@@ -1636,6 +1685,556 @@ def run_phase2_pipeline(*, registration_path, sample_path, manifest_path,
     except trial.RecoveryBudgetError as error:
         receipt = dict(error.receipt)
         if receipt_path is not None:
+            receipt["receipt_path"] = trial.write_failure_receipt(
+                receipt_path, receipt)
+        return {"result": "BUDGET_EXCEEDED", "budget_receipt": receipt,
+                "partial": partial}
+
+
+# --- Minimal staged protocol: candidate -> independent adjudication -> scoring ---
+LEDGER_ROW_KEYS = {
+    "target_ordinal", "method", "proposed_class", "candidate_url",
+    "payload_sha256", "source_locators", "temporal", "reason",
+    "observation_only",
+}
+OUTCOME_FIELDS = {field.name for field in dataclass_fields(trial.Outcome)}
+
+
+def _validate_ledger_rows(rows):
+    if not isinstance(rows, list):
+        raise ValueError("Ledger artifact must contain a list")
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != LEDGER_ROW_KEYS:
+            raise ValueError("Invalid ledger row shape")
+        if type(row["target_ordinal"]) is not int or row["target_ordinal"] < 0:
+            raise ValueError("Invalid ledger target ordinal")
+        if row["method"] not in trial.METHOD_NAMES:
+            raise ValueError("Invalid ledger method")
+        if row["proposed_class"] not in trial.CLASSES:
+            raise ValueError("Invalid ledger proposed class")
+        if not isinstance(row["candidate_url"], str):
+            raise ValueError("Invalid ledger candidate URL")
+        payload = row["payload_sha256"]
+        if payload is not None and not _valid_digest(payload):
+            raise ValueError("Invalid ledger payload digest")
+        locators = row["source_locators"]
+        if (not isinstance(locators, list) or not locators
+                or not all(isinstance(item, str) and item for item in locators)):
+            raise ValueError("Invalid ledger source locators")
+        if row["temporal"] not in trial.TEMPORAL_STATES:
+            raise ValueError("Invalid ledger temporal state")
+        if not isinstance(row["reason"], str) or not isinstance(
+                row["observation_only"], bool):
+            raise ValueError("Invalid ledger metadata")
+    return rows
+
+
+def _validate_outcome_rows(rows):
+    if not isinstance(rows, list):
+        raise ValueError("Outcome artifact must contain a list")
+    outcomes = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != OUTCOME_FIELDS:
+            raise ValueError("Invalid outcome artifact row shape")
+        if type(row["target_ordinal"]) is not int or row["target_ordinal"] < 0:
+            raise ValueError("Invalid outcome target ordinal")
+        if row["method"] not in trial.METHOD_NAMES:
+            raise ValueError("Invalid outcome method")
+        if row["classification"] not in trial.CLASSES:
+            raise ValueError("Invalid outcome class")
+        if row["temporal"] not in trial.TEMPORAL_STATES:
+            raise ValueError("Invalid outcome temporal state")
+        try:
+            outcomes.append(trial.Outcome(**row))
+        except TypeError as error:
+            raise ValueError("Invalid outcome artifact fields") from error
+    return tuple(outcomes)
+
+
+def _validate_blinded_packet_document(document):
+    if not isinstance(document, dict) or document.get("schema") != (
+            "geo51-r10-r3-phase2-blinded-packet-v1"):
+        raise ValueError("Invalid blinded packet schema")
+    rows = document.get("rows")
+    if not isinstance(rows, list):
+        raise ValueError("Blinded packet rows missing")
+    expected_keys = {
+        "blinded_id", "target_ordinal", "candidate_url", "payload_sha256",
+        "source_locators",
+    }
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != expected_keys:
+            raise ValueError("Invalid blinded packet row")
+        blinded_id = row["blinded_id"]
+        if not _valid_digest(blinded_id) or blinded_id in seen:
+            raise ValueError("Invalid/duplicate blinded identifier")
+        seen.add(blinded_id)
+        if type(row["target_ordinal"]) is not int or row["target_ordinal"] < 0:
+            raise ValueError("Invalid blinded target ordinal")
+        if not isinstance(row["candidate_url"], str):
+            raise ValueError("Invalid blinded candidate URL")
+        if not _valid_digest(row["payload_sha256"]):
+            raise ValueError("Invalid blinded payload digest")
+        locators = row["source_locators"]
+        if (not isinstance(locators, list) or not locators
+                or not all(isinstance(item, str) and item for item in locators)):
+            raise ValueError("Invalid blinded source locators")
+    return tuple(rows)
+
+
+def freeze_target_truth(target_labels, output_path, *, guard=None):
+    """Freeze target truth into a private artifact and return its digest."""
+    if not isinstance(target_labels, dict) or not target_labels:
+        raise ValueError("Target labels must be a non-empty mapping")
+    for key, label in target_labels.items():
+        if not isinstance(key, str) or not key or label not in TARGET_LABELS:
+            raise ValueError("Invalid frozen target label")
+    document = dict(sorted(target_labels.items()))
+    info = _write_canonical_private_json(
+        output_path, document, guard=guard, phase="target-truth-freeze")
+    return {"path": str(output_path), "sha256": info["sha256"],
+            "bytes": info["bytes"]}
+
+
+def run_candidate_stage(*, registration_path, sample_path, manifest_path,
+                        summary_path, baseline_dir, expected_sample_sha256,
+                        expected_registration_sha256,
+                        expected_target_labels_sha256, sampler_path=None,
+                        candidate_outcomes_path, candidate_ledger_path,
+                        stage_receipt_path, aliases=(), payload_hints=None,
+                        page_dates_by_occurrence=None, excluded_locators=(),
+                        quarantined_locators=(), soft404_locators=(),
+                        captured_at_by_locator=None, withheld_locators=(),
+                        withheld_captures=(), withheld_aliases=(),
+                        budget=None, guard=None, clock=None, rss_kib=None,
+                        receipt_path=None):
+    """Stage A candidate generation: no truth or adjudication labels accepted."""
+    expected_target_labels_sha256 = _check_digest_pin(
+        expected_target_labels_sha256, "expected_target_labels_sha256")
+    guard = guard or trial.ResourceGuard(
+        budget or phase2_budget(), clock=clock, rss_kib=rss_kib)
+    try:
+        _check_guard(guard, "candidate-stage-start")
+        verified = verify_frozen_phase0_inputs(
+            registration_path=registration_path,
+            sample_path=sample_path,
+            manifest_path=manifest_path,
+            summary_path=summary_path,
+            baseline_dir=baseline_dir,
+            expected_sample_sha256=expected_sample_sha256,
+            expected_registration_sha256=expected_registration_sha256,
+            sampler_path=sampler_path,
+            guard=guard,
+        )
+        _check_guard(guard, "candidate-stage-verified")
+        options = dict(
+            aliases=aliases, payload_hints=payload_hints,
+            page_dates_by_occurrence=page_dates_by_occurrence,
+            excluded_locators=excluded_locators,
+            quarantined_locators=quarantined_locators,
+            soft404_locators=soft404_locators,
+            captured_at_by_locator=captured_at_by_locator,
+            withheld_locators=withheld_locators,
+            withheld_captures=withheld_captures,
+            withheld_aliases=withheld_aliases,
+        )
+        first = run_candidate_study(verified, guard=guard, **options)
+        if first["result"] != "PASS":
+            failure = {
+                "result": first["result"],
+                "reason": "candidate-run-not-pass",
+                "phase": "candidate-stage",
+                "mainframe_untouched": True,
+            }
+            if first["result"] == "BUDGET_EXCEEDED":
+                failure = dict(first["budget_receipt"])
+            if receipt_path is not None and not os.path.lexists(receipt_path):
+                trial.write_failure_receipt(receipt_path, failure)
+            return failure
+        second = run_candidate_study(verified, guard=guard, **options)
+        if second["result"] != "PASS":
+            failure = {
+                "result": second["result"],
+                "reason": "candidate-run-not-pass",
+                "phase": "candidate-stage",
+                "mainframe_untouched": True,
+            }
+            if second["result"] == "BUDGET_EXCEEDED":
+                failure = dict(second["budget_receipt"])
+            if receipt_path is not None and not os.path.lexists(receipt_path):
+                trial.write_failure_receipt(receipt_path, failure)
+            return failure
+        if (first["outcomes"] != second["outcomes"]
+                or first["ledger"] != second["ledger"]):
+            raise ValueError("Preregistered deterministic candidate runs differ")
+        cost = guard.cost()
+        outcomes_info = write_private_artifact(
+            candidate_outcomes_path,
+            {"schema": "geo51-r10-r3-phase2-outcomes-v1",
+             "outcomes": [asdict(outcome) for outcome in first["outcomes"]]},
+            guard=guard, phase="candidate-artifact-freeze")
+        ledger_info = write_private_artifact(
+            candidate_ledger_path,
+            {"schema": "geo51-r10-r3-phase2-ledger-v1",
+             "ledger": first["ledger"]},
+            guard=guard, phase="candidate-artifact-freeze")
+        receipt_document = {
+            "schema": "geo51-r10-r3-phase2-candidate-stage-v1",
+            "result": "PASS",
+            "deterministic_runs": 2,
+            "target_labels_sha256": expected_target_labels_sha256,
+            "sample_sha256": verified.sample_sha256,
+            "registration_sha256": verified.registration_sha256,
+            "manifest_sha256": verified.manifest_sha256,
+            "summary_sha256": verified.summary_sha256,
+            "baseline_file_sha256": verified.baseline_sha256,
+            "frozen_configuration": verified.configuration,
+            "candidate_outcomes_sha256": outcomes_info["sha256"],
+            "candidate_ledger_sha256": ledger_info["sha256"],
+            "m0_context_counts": first["m0_context_counts"],
+            "compute_seconds": cost["wall_seconds"],
+            "peak_rss_kib": cost["peak_rss_kib"],
+            "payload_bytes_read": cost["candidate_payload_bytes_read"],
+            "scratch_bytes": cost["scratch_bytes"],
+        }
+        receipt_info = write_private_artifact(
+            stage_receipt_path, receipt_document, guard=guard,
+            phase="candidate-artifact-freeze")
+        return {
+            "result": "PASS",
+            "target_labels_sha256": expected_target_labels_sha256,
+            "candidate_outcomes_sha256": outcomes_info["sha256"],
+            "candidate_ledger_sha256": ledger_info["sha256"],
+            "stage_receipt_sha256": receipt_info["sha256"],
+            "compute_seconds": cost["wall_seconds"],
+        }
+    except trial.RecoveryBudgetError as error:
+        receipt = dict(error.receipt)
+        if receipt_path is not None and not os.path.lexists(receipt_path):
+            receipt["receipt_path"] = trial.write_failure_receipt(
+                receipt_path, receipt)
+        return {"result": "BUDGET_EXCEEDED", "budget_receipt": receipt}
+
+
+def freeze_blinded_packet(*, candidate_stage_receipt_path,
+                          expected_candidate_stage_receipt_sha256,
+                          candidate_outcomes_path,
+                          expected_candidate_outcomes_sha256,
+                          candidate_ledger_path,
+                          expected_candidate_ledger_sha256,
+                          target_labels_sha256, blinded_packet_path,
+                          private_mapping_path, freeze_receipt_path,
+                          blinding_key, guard=None):
+    """Freeze blinded adjudication packet and scorer-private mapping after A."""
+    for value, label in (
+            (expected_candidate_stage_receipt_sha256, "stage receipt pin"),
+            (expected_candidate_outcomes_sha256, "outcomes pin"),
+            (expected_candidate_ledger_sha256, "ledger pin"),
+            (target_labels_sha256, "target labels pin")):
+        _check_digest_pin(value, label)
+    receipt = _read_authenticated_json(
+        candidate_stage_receipt_path,
+        expected_candidate_stage_receipt_sha256,
+        guard, "blinded-packet-freeze")
+    if (not isinstance(receipt, dict)
+            or receipt.get("schema") != "geo51-r10-r3-phase2-candidate-stage-v1"
+            or receipt.get("result") != "PASS"
+            or receipt.get("deterministic_runs") != 2):
+        raise ValueError("Candidate stage receipt is not an accepted PASS run")
+    if receipt.get("frozen_configuration") != frozen_configuration():
+        raise ValueError("Candidate stage frozen configuration mismatch")
+    if receipt.get("target_labels_sha256") != target_labels_sha256:
+        raise ValueError("Candidate stage target-truth pin mismatch")
+    if receipt.get("candidate_outcomes_sha256") != expected_candidate_outcomes_sha256:
+        raise ValueError("Candidate stage outcomes pin mismatch")
+    if receipt.get("candidate_ledger_sha256") != expected_candidate_ledger_sha256:
+        raise ValueError("Candidate stage ledger pin mismatch")
+    outcomes_doc = _read_authenticated_json(
+        candidate_outcomes_path, expected_candidate_outcomes_sha256,
+        guard, "blinded-packet-freeze")
+    if (not isinstance(outcomes_doc, dict)
+            or outcomes_doc.get("schema") != "geo51-r10-r3-phase2-outcomes-v1"):
+        raise ValueError("Invalid candidate outcomes artifact")
+    _validate_outcome_rows(outcomes_doc.get("outcomes"))
+    ledger_doc = _read_authenticated_json(
+        candidate_ledger_path, expected_candidate_ledger_sha256,
+        guard, "blinded-packet-freeze")
+    if (not isinstance(ledger_doc, dict)
+            or ledger_doc.get("schema") != "geo51-r10-r3-phase2-ledger-v1"):
+        raise ValueError("Invalid candidate ledger artifact")
+    ledger = _validate_ledger_rows(ledger_doc.get("ledger"))
+    blinded = blinded_adjudication_rows(ledger, blinding_key, guard=guard)
+    packet_info = write_private_artifact(
+        blinded_packet_path,
+        {"schema": "geo51-r10-r3-phase2-blinded-packet-v1",
+         "rows": list(blinded.rows)},
+        guard=guard, phase="blinded-packet-freeze")
+    mapping_info = write_private_artifact(
+        private_mapping_path,
+        {"schema": "geo51-r10-r3-phase2-private-mapping-v1",
+         "ledger_sha256": blinded.ledger_sha256,
+         "mapping": dict(blinded.private_mapping)},
+        guard=guard, phase="blinded-packet-freeze")
+    freeze = {
+        "schema": "geo51-r10-r3-phase2-candidate-freeze-v1",
+        "result": "PASS",
+        "candidate_stage_receipt_sha256":
+            expected_candidate_stage_receipt_sha256,
+        "candidate_outcomes_sha256": expected_candidate_outcomes_sha256,
+        "candidate_ledger_sha256": expected_candidate_ledger_sha256,
+        "target_labels_sha256": target_labels_sha256,
+        "blinded_packet_sha256": packet_info["sha256"],
+        "private_mapping_sha256": mapping_info["sha256"],
+        "ledger_canonical_sha256": blinded.ledger_sha256,
+    }
+    freeze_info = write_private_artifact(
+        freeze_receipt_path, freeze, guard=guard,
+        phase="blinded-packet-freeze")
+    return {
+        "result": "PASS",
+        "blinded_packet_sha256": packet_info["sha256"],
+        "private_mapping_sha256": mapping_info["sha256"],
+        "freeze_receipt_sha256": freeze_info["sha256"],
+        "ledger_canonical_sha256": blinded.ledger_sha256,
+    }
+
+
+def load_blinded_packet(blinded_packet_path, expected_blinded_packet_sha256,
+                        *, guard=None):
+    """Stage B: accept only the blinded evidence packet."""
+    document = _read_authenticated_json(
+        blinded_packet_path, expected_blinded_packet_sha256, guard,
+        "blinded-packet-load")
+    return _validate_blinded_packet_document(document)
+
+
+def freeze_candidate_adjudication(*, blinded_packet_path,
+                                  expected_blinded_packet_sha256,
+                                  candidate_labels, output_path, guard=None):
+    """Stage B: freeze complete independent candidate-row labels and digest."""
+    rows = load_blinded_packet(
+        blinded_packet_path, expected_blinded_packet_sha256, guard=guard)
+    packet_ids = {row["blinded_id"] for row in rows}
+    if not isinstance(candidate_labels, dict):
+        raise ValueError("Candidate labels must be a mapping")
+    if set(candidate_labels) != packet_ids:
+        raise ValueError("Candidate labels must cover exactly the blinded packet rows")
+    for value in candidate_labels.values():
+        if value not in CANDIDATE_LABELS:
+            raise ValueError("Invalid candidate adjudication label")
+    document = dict(sorted(candidate_labels.items()))
+    info = _write_canonical_private_json(
+        output_path, document, guard=guard,
+        phase="candidate-adjudication-freeze")
+    return {"path": str(output_path), "sha256": info["sha256"],
+            "bytes": info["bytes"], "rows": len(rows)}
+
+
+def run_scoring_stage(*, registration_path, sample_path, manifest_path,
+                      summary_path, baseline_dir, expected_sample_sha256,
+                      expected_registration_sha256,
+                      candidate_stage_receipt_path,
+                      expected_candidate_stage_receipt_sha256,
+                      candidate_outcomes_path,
+                      expected_candidate_outcomes_sha256,
+                      candidate_ledger_path,
+                      expected_candidate_ledger_sha256,
+                      blinded_packet_path,
+                      expected_blinded_packet_sha256,
+                      private_mapping_path,
+                      expected_private_mapping_sha256,
+                      target_labels_path, expected_target_labels_sha256,
+                      candidate_labels_path,
+                      expected_candidate_labels_sha256,
+                      sampler_path=None, aggregate_output_path=None,
+                      budget=None, guard=None, clock=None, rss_kib=None,
+                      receipt_path=None, include_private_page_reports=False):
+    """Stage C scoring: authenticate externally pinned frozen evidence first."""
+    pins = (
+        (expected_sample_sha256, "expected_sample_sha256"),
+        (expected_registration_sha256, "expected_registration_sha256"),
+        (expected_candidate_stage_receipt_sha256,
+         "expected_candidate_stage_receipt_sha256"),
+        (expected_candidate_outcomes_sha256,
+         "expected_candidate_outcomes_sha256"),
+        (expected_candidate_ledger_sha256,
+         "expected_candidate_ledger_sha256"),
+        (expected_blinded_packet_sha256, "expected_blinded_packet_sha256"),
+        (expected_private_mapping_sha256,
+         "expected_private_mapping_sha256"),
+        (expected_target_labels_sha256, "expected_target_labels_sha256"),
+        (expected_candidate_labels_sha256,
+         "expected_candidate_labels_sha256"),
+    )
+    for value, label in pins:
+        _check_digest_pin(value, label)
+    # Read the small stage receipt first to recover prior computational time;
+    # adjudication time is external and is not counted in compute_seconds.
+    stage_receipt = _read_authenticated_json(
+        candidate_stage_receipt_path,
+        expected_candidate_stage_receipt_sha256,
+        None, "scoring")
+    if (not isinstance(stage_receipt, dict)
+            or stage_receipt.get("schema") != "geo51-r10-r3-phase2-candidate-stage-v1"
+            or stage_receipt.get("result") != "PASS"
+            or stage_receipt.get("deterministic_runs") != 2):
+        raise ValueError("Candidate stage receipt is not an accepted PASS run")
+    if stage_receipt.get("target_labels_sha256") != expected_target_labels_sha256:
+        raise ValueError("Frozen target-label pin does not match candidate stage")
+    if stage_receipt.get("candidate_outcomes_sha256") != (
+            expected_candidate_outcomes_sha256):
+        raise ValueError("Candidate outcomes pin does not match candidate stage")
+    if stage_receipt.get("candidate_ledger_sha256") != (
+            expected_candidate_ledger_sha256):
+        raise ValueError("Candidate ledger pin does not match candidate stage")
+    prior_compute = stage_receipt.get("compute_seconds")
+    if (not isinstance(prior_compute, (int, float)) or prior_compute < 0
+            or prior_compute > PHASE2_WALL_SECONDS):
+        raise ValueError("Invalid candidate-stage compute accounting")
+    if guard is None:
+        base_budget = budget or phase2_budget()
+        remaining = base_budget.wall_seconds - float(prior_compute)
+        if remaining <= 0:
+            raise ValueError("No computational wall budget remains for scoring")
+        scoring_budget = trial.RunBudget(
+            wall_seconds=remaining,
+            max_rss_kib=base_budget.max_rss_kib,
+            max_analysis_payload_bytes=base_budget.max_analysis_payload_bytes,
+            max_scratch_bytes=base_budget.max_scratch_bytes,
+        )
+        guard = trial.ResourceGuard(
+            scoring_budget, clock=clock, rss_kib=rss_kib)
+    partial = {}
+    try:
+        _check_guard(guard, "scoring")
+        # Read and authenticate every artifact into immutable byte buffers
+        # before parsing any of them.
+        artifact_specs = {
+            "outcomes": (candidate_outcomes_path,
+                         expected_candidate_outcomes_sha256),
+            "ledger": (candidate_ledger_path,
+                       expected_candidate_ledger_sha256),
+            "packet": (blinded_packet_path,
+                       expected_blinded_packet_sha256),
+            "mapping": (private_mapping_path,
+                        expected_private_mapping_sha256),
+            "target_labels": (target_labels_path,
+                              expected_target_labels_sha256),
+            "candidate_labels": (candidate_labels_path,
+                                 expected_candidate_labels_sha256),
+        }
+        artifact_bytes = {}
+        for name, (path, pin) in artifact_specs.items():
+            artifact_bytes[name] = _read_authenticated_bytes(
+                path, pin, guard, "scoring")
+        partial["artifacts_authenticated"] = True
+        verified = verify_frozen_phase0_inputs(
+            registration_path=registration_path,
+            sample_path=sample_path,
+            manifest_path=manifest_path,
+            summary_path=summary_path,
+            baseline_dir=baseline_dir,
+            expected_sample_sha256=expected_sample_sha256,
+            expected_registration_sha256=expected_registration_sha256,
+            sampler_path=sampler_path,
+            guard=guard,
+        )
+        if stage_receipt.get("frozen_configuration") != verified.configuration:
+            raise ValueError("Candidate stage frozen configuration mismatch")
+        for key in ("sample_sha256", "registration_sha256",
+                    "manifest_sha256", "summary_sha256"):
+            if stage_receipt.get(key) != getattr(verified, key):
+                raise ValueError("Candidate stage frozen-input pin mismatch")
+        if stage_receipt.get("baseline_file_sha256") != verified.baseline_sha256:
+            raise ValueError("Candidate stage baseline pin mismatch")
+        target_labels = _parse_json_bytes(
+            artifact_bytes["target_labels"], "target labels")
+        validate_target_labels(verified.targets, target_labels)
+        if canonical_sha256(target_labels) != expected_target_labels_sha256:
+            raise ValueError("Frozen target labels do not match external digest")
+        candidate_labels = _parse_json_bytes(
+            artifact_bytes["candidate_labels"], "candidate labels")
+        if canonical_sha256(candidate_labels) != expected_candidate_labels_sha256:
+            raise ValueError("Candidate labels do not match external digest")
+        packet_doc = _parse_json_bytes(
+            artifact_bytes["packet"], "blinded packet")
+        packet_rows = _validate_blinded_packet_document(packet_doc)
+        if not isinstance(candidate_labels, dict):
+            raise ValueError("Candidate labels missing")
+        if set(candidate_labels) != {row["blinded_id"] for row in packet_rows}:
+            raise ValueError("Incomplete or inconsistent candidate adjudication")
+        for value in candidate_labels.values():
+            if value not in CANDIDATE_LABELS:
+                raise ValueError("Invalid candidate adjudication label")
+        mapping_doc = _parse_json_bytes(
+            artifact_bytes["mapping"], "private mapping")
+        if (not isinstance(mapping_doc, dict)
+                or mapping_doc.get("schema") != "geo51-r10-r3-phase2-private-mapping-v1"
+                or not _valid_digest(mapping_doc.get("ledger_sha256"))
+                or not isinstance(mapping_doc.get("mapping"), dict)):
+            raise ValueError("Invalid scorer-private mapping artifact")
+        ledger_doc = _parse_json_bytes(
+            artifact_bytes["ledger"], "candidate ledger")
+        if (not isinstance(ledger_doc, dict)
+                or ledger_doc.get("schema") != "geo51-r10-r3-phase2-ledger-v1"):
+            raise ValueError("Invalid candidate ledger artifact")
+        ledger = _validate_ledger_rows(ledger_doc.get("ledger"))
+        outcomes_doc = _parse_json_bytes(
+            artifact_bytes["outcomes"], "candidate outcomes")
+        if (not isinstance(outcomes_doc, dict)
+                or outcomes_doc.get("schema") != "geo51-r10-r3-phase2-outcomes-v1"):
+            raise ValueError("Invalid candidate outcomes artifact")
+        outcomes = _validate_outcome_rows(outcomes_doc.get("outcomes"))
+        if any(outcome.not_evaluated for outcome in outcomes):
+            raise ValueError("Incomplete candidate outcomes artifact")
+        blinding = BlindedAdjudication(
+            rows=packet_rows,
+            private_mapping=MappingProxyType(mapping_doc["mapping"]),
+            ledger_sha256=mapping_doc["ledger_sha256"],
+        )
+        if blinding.ledger_sha256 != canonical_sha256(list(ledger)):
+            raise ValueError("Private mapping ledger digest mismatch")
+        m0_counts = stage_receipt.get("m0_context_counts")
+        if (not isinstance(m0_counts, list)
+                or not all(type(value) is int and value >= 1 for value in m0_counts)):
+            raise ValueError("Invalid candidate-stage M0 context evidence")
+        pages = page_occurrences_for_sample(verified.targets, verified.manifest)
+        aggregate = score_phase2_study(
+            verified.targets,
+            outcomes,
+            ledger,
+            target_labels,
+            candidate_labels,
+            blinding=blinding,
+            page_occurrences=pages,
+            m0_context_counts=m0_counts,
+            frozen_target_labels_sha256=expected_target_labels_sha256,
+            frozen_candidate_labels_sha256=expected_candidate_labels_sha256,
+            include_private_page_reports=include_private_page_reports,
+            guard=guard,
+        )
+        aggregate_sha256 = None
+        if aggregate_output_path is not None:
+            info = write_private_artifact(
+                aggregate_output_path, aggregate, guard=guard,
+                phase="scoring-output")
+            aggregate_sha256 = info["sha256"]
+        cost = guard.cost()
+        return {
+            "result": aggregate["result"],
+            "aggregate": aggregate,
+            "aggregate_sha256": aggregate_sha256,
+            "scoring": {
+                "prior_compute_seconds": float(prior_compute),
+                "scoring_compute_seconds": cost["wall_seconds"],
+                "peak_rss_kib": cost["peak_rss_kib"],
+                "adjudication_time_excluded": True,
+            },
+        }
+    except trial.RecoveryBudgetError as error:
+        receipt = dict(error.receipt)
+        if receipt_path is not None and not os.path.lexists(receipt_path):
             receipt["receipt_path"] = trial.write_failure_receipt(
                 receipt_path, receipt)
         return {"result": "BUDGET_EXCEEDED", "budget_receipt": receipt,

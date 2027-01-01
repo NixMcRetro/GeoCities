@@ -1,11 +1,13 @@
 """Regression tests for Phase 2 adapter, blinding, verification and scoring."""
 from collections import Counter
 from hashlib import sha256
+import inspect
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import recovery_study_trial as trial
 import recovery_study_phase2 as phase2
@@ -694,6 +696,29 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
                 verified, payload_hints=hints, guard=guard)
             self.assertEqual(failed["result"], "BUDGET_EXCEEDED")
             self.assertIn("partial_ledger_sha256", failed["budget_receipt"])
+            stage_outcomes = Path(directory) / "stage-outcomes.json"
+            stage_ledger = Path(directory) / "stage-ledger.json"
+            stage_receipt = Path(directory) / "stage-receipt.json"
+            stage_failure = Path(directory) / "stage-failure.json"
+            stage_result = phase2.run_candidate_stage(
+                registration_path=_files["registration"],
+                sample_path=_files["sample"],
+                manifest_path=_files["manifest"],
+                summary_path=_files["summary"],
+                baseline_dir=_files["baseline_dir"],
+                expected_sample_sha256=_files["sample_sha256"],
+                expected_registration_sha256=_files["registration_sha256"],
+                expected_target_labels_sha256="1" * 64,
+                payload_hints=hints,
+                candidate_outcomes_path=stage_outcomes,
+                candidate_ledger_path=stage_ledger,
+                stage_receipt_path=stage_receipt,
+                receipt_path=stage_failure)
+            self.assertEqual(stage_result["result"], "TRUNCATED")
+            self.assertFalse(stage_outcomes.exists())
+            self.assertFalse(stage_ledger.exists())
+            self.assertFalse(stage_receipt.exists())
+            self.assertTrue(stage_failure.exists())
 
     def test_blinded_adjudication_opaque_ids_shuffle_and_private_mapping(self):
         ledger = [
@@ -916,6 +941,17 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
         self.assertEqual(m1["false_positive_controls"], 1)
         self.assertEqual(m1["by_truth_label"]["no-evidence"]
                          ["false_inferred_controls"], 1)
+        self.assertEqual(
+            aggregate["negative_controls"]["truth_categories"],
+            {"confirmed_absence_of_evidence": "no-evidence",
+             "ambiguity": "ambiguous/conflicting"})
+        self.assertEqual(
+            aggregate["negative_controls"]["by_method"]["M1-exact-url"]
+            ["by_truth_label"]["ambiguous/conflicting"]
+            ["negative_controls"], 1)
+        self.assertEqual(
+            aggregate["negative_controls"]["by_method"]["M1-exact-url"]
+            ["by_truth_label"]["no-evidence"]["negative_controls"], 1)
         # S7 exact evidence confirmation is NOT an automatic false positive.
         s7_slice = aggregate["stratum_slices"]["S7_conflicting_candidates"]
         self.assertEqual(s7_slice["truth_label_counts"],
@@ -940,7 +976,7 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
         self.assertEqual(bad["policy_tier_violation_total"], 1)
         self.assertEqual(bad["result"], "VIOLATION")
 
-    def test_end_to_end_pipeline_resource_enforcement_phases(self):
+    def test_synthetic_combined_pipeline_resource_enforcement_phases(self):
         captures = [
             _capture("http://example.invalid/exact.gif", "exact",
                      locator="archive-a:0"),
@@ -980,7 +1016,7 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
             }
             ledger = Path(directory) / "ledger.json"
             receipt = Path(directory) / "receipt.json"
-            result = phase2.run_phase2_pipeline(
+            result = phase2.run_synthetic_combined_pipeline(
                 ledger_path=ledger, receipt_path=receipt, **common)
             self.assertEqual(result["result"], "PASS")
             self.assertTrue(ledger.is_file())
@@ -1000,7 +1036,7 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
                 case_ledger = case_dir / "ledger.json"
                 case_receipt = case_dir / "receipt.json"
                 guard = FailingPhaseGuard(phase)
-                failed = phase2.run_phase2_pipeline(
+                failed = phase2.run_synthetic_combined_pipeline(
                     ledger_path=case_ledger, receipt_path=case_receipt,
                     guard=guard, **common)
                 self.assertEqual(failed["result"], "BUDGET_EXCEEDED", phase)
@@ -1010,6 +1046,285 @@ class RecoveryStudyPhase2Tests(unittest.TestCase):
                 self.assertEqual(case_receipt.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(case_ledger.exists(), ledger_expected, phase)
                 self.assertIn(phase, guard.seen)
+
+    def test_authenticated_bytes_cannot_change_between_hash_and_parse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.json"
+            path.write_text('{"value": 1}', encoding="utf-8")
+            expected = sha256(path.read_bytes()).hexdigest()
+            guard = trial.ResourceGuard(
+                phase2.phase2_budget(), clock=lambda: 0.0, rss_kib=lambda: 1)
+            original = phase2._read_bytes_guarded
+
+            def mutate_after_read(target, guard_arg, phase):
+                data, digest = original(target, guard_arg, phase)
+                Path(target).write_text('{"value": 999}', encoding="utf-8")
+                return data, digest
+
+            with mock.patch.object(
+                    phase2, "_read_bytes_guarded", side_effect=mutate_after_read):
+                parsed = phase2._read_authenticated_json(
+                    path, expected, guard, "test")
+            self.assertEqual(parsed, {"value": 1})
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8")), {"value": 999})
+            # Digest mismatch is rejected before JSON parsing.
+            bad = Path(directory) / "bad.json"
+            bad.write_bytes(b"not-json")
+            with self.assertRaises(ValueError):
+                phase2._read_authenticated_json(
+                    bad, "0" * 64, guard, "test")
+            # The same single-read guarantee applies to frozen-input verification.
+        with tempfile.TemporaryDirectory() as directory:
+            _verified, files = _write_verified_fixture(
+                directory, [], [{
+                    "sample_id": "T1",
+                    "target": "http://example.invalid/only.gif",
+                    "stratum": "S1_test",
+                    "occurrences": [{"archive": "archive-a"}],
+                }])
+            original_read = phase2._read_bytes_guarded
+
+            def mutate_sample_after_read(target, guard_arg, phase):
+                data, digest = original_read(target, guard_arg, phase)
+                if Path(target) == files["sample"]:
+                    files["sample"].write_text("{}", encoding="utf-8")
+                return data, digest
+
+            with mock.patch.object(
+                    phase2, "_read_bytes_guarded",
+                    side_effect=mutate_sample_after_read):
+                reloaded = phase2.verify_frozen_phase0_inputs(
+                    registration_path=files["registration"],
+                    sample_path=files["sample"],
+                    manifest_path=files["manifest"],
+                    summary_path=files["summary"],
+                    baseline_dir=files["baseline_dir"],
+                    expected_sample_sha256=files["sample_sha256"],
+                    expected_registration_sha256=files["registration_sha256"])
+            self.assertEqual(reloaded.sample_summary["selected_targets"], 1)
+
+    def test_staged_candidate_adjudication_scoring_protocol(self):
+        captures = [
+            _capture("http://example.invalid/exact.gif", "exact",
+                     locator="archive-a:0"),
+        ]
+        target_defs = [
+            {"sample_id": "T1",
+             "target": "http://example.invalid/exact.gif",
+             "stratum": "S1_test",
+             "occurrences": [{"archive": "archive-a"}]},
+            {"sample_id": "T2",
+             "target": "http://example.invalid/missing.gif",
+             "stratum": "S2_test",
+             "occurrences": [{"archive": "archive-a"}]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _verified, files = _write_verified_fixture(
+                root, captures, target_defs)
+            target_labels = {
+                "T1": "exact-url-evidence",
+                "T2": "no-evidence",
+            }
+            truth = phase2.freeze_target_truth(
+                target_labels, root / "target-labels.json")
+            self.assertEqual(
+                truth["sha256"], phase2.canonical_sha256(target_labels))
+            # Candidate stage accepts only the frozen truth digest, never labels.
+            params = inspect.signature(phase2.run_candidate_stage).parameters
+            self.assertIn("expected_target_labels_sha256", params)
+            self.assertNotIn("target_labels", params)
+            self.assertNotIn("candidate_labels", params)
+            self.assertNotIn("blinding_key", params)
+            outcomes_path = root / "candidate-outcomes.json"
+            ledger_path = root / "candidate-ledger.json"
+            stage_receipt_path = root / "candidate-stage-receipt.json"
+            stage = phase2.run_candidate_stage(
+                registration_path=files["registration"],
+                sample_path=files["sample"],
+                manifest_path=files["manifest"],
+                summary_path=files["summary"],
+                baseline_dir=files["baseline_dir"],
+                expected_sample_sha256=files["sample_sha256"],
+                expected_registration_sha256=files["registration_sha256"],
+                expected_target_labels_sha256=truth["sha256"],
+                candidate_outcomes_path=outcomes_path,
+                candidate_ledger_path=ledger_path,
+                stage_receipt_path=stage_receipt_path,
+            )
+            self.assertEqual(stage["result"], "PASS")
+            for path in (outcomes_path, ledger_path, stage_receipt_path):
+                self.assertTrue(path.is_file())
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            receipt_text = stage_receipt_path.read_text(encoding="utf-8")
+            for absent in ("exact-url-evidence", "no-evidence"):
+                self.assertNotIn(absent, receipt_text)
+            # Freeze blinded packet/mapping after candidate results are frozen.
+            packet_path = root / "blinded-packet.json"
+            mapping_path = root / "private-mapping.json"
+            freeze_receipt_path = root / "candidate-freeze.json"
+            key = "staged-private-blinding-key-0001"
+            freeze = phase2.freeze_blinded_packet(
+                candidate_stage_receipt_path=stage_receipt_path,
+                expected_candidate_stage_receipt_sha256=stage["stage_receipt_sha256"],
+                candidate_outcomes_path=outcomes_path,
+                expected_candidate_outcomes_sha256=stage["candidate_outcomes_sha256"],
+                candidate_ledger_path=ledger_path,
+                expected_candidate_ledger_sha256=stage["candidate_ledger_sha256"],
+                target_labels_sha256=truth["sha256"],
+                blinded_packet_path=packet_path,
+                private_mapping_path=mapping_path,
+                freeze_receipt_path=freeze_receipt_path,
+                blinding_key=key,
+            )
+            self.assertEqual(freeze["result"], "PASS")
+            # Stage B sees only the authenticated blinded packet.
+            packet = phase2.load_blinded_packet(
+                packet_path, freeze["blinded_packet_sha256"])
+            self.assertGreaterEqual(len(packet), 1)
+            for row in packet:
+                self.assertNotIn("method", row)
+                self.assertNotIn("row_id", row)
+            candidate_labels = {
+                row["blinded_id"]: "supported" for row in packet}
+            candidate_labels_path = root / "candidate-labels.json"
+            with self.assertRaises(ValueError):
+                phase2.freeze_candidate_adjudication(
+                    blinded_packet_path=packet_path,
+                    expected_blinded_packet_sha256=freeze["blinded_packet_sha256"],
+                    candidate_labels={},
+                    output_path=root / "incomplete-labels.json")
+            frozen_labels = phase2.freeze_candidate_adjudication(
+                blinded_packet_path=packet_path,
+                expected_blinded_packet_sha256=freeze["blinded_packet_sha256"],
+                candidate_labels=candidate_labels,
+                output_path=candidate_labels_path)
+            self.assertEqual(
+                frozen_labels["sha256"],
+                phase2.canonical_sha256(candidate_labels))
+            # Stage C requires externally pinned frozen digests for all inputs.
+            scoring_params = inspect.signature(
+                phase2.run_scoring_stage).parameters
+            for required_pin in (
+                    "expected_target_labels_sha256",
+                    "expected_candidate_labels_sha256",
+                    "expected_candidate_outcomes_sha256",
+                    "expected_candidate_ledger_sha256",
+                    "expected_private_mapping_sha256"):
+                self.assertIs(
+                    scoring_params[required_pin].default, inspect.Parameter.empty)
+            aggregate_path = root / "aggregate.json"
+            common = {
+                "registration_path": files["registration"],
+                "sample_path": files["sample"],
+                "manifest_path": files["manifest"],
+                "summary_path": files["summary"],
+                "baseline_dir": files["baseline_dir"],
+                "expected_sample_sha256": files["sample_sha256"],
+                "expected_registration_sha256": files["registration_sha256"],
+                "candidate_stage_receipt_path": stage_receipt_path,
+                "expected_candidate_stage_receipt_sha256":
+                    stage["stage_receipt_sha256"],
+                "candidate_outcomes_path": outcomes_path,
+                "expected_candidate_outcomes_sha256":
+                    stage["candidate_outcomes_sha256"],
+                "candidate_ledger_path": ledger_path,
+                "expected_candidate_ledger_sha256":
+                    stage["candidate_ledger_sha256"],
+                "blinded_packet_path": packet_path,
+                "expected_blinded_packet_sha256":
+                    freeze["blinded_packet_sha256"],
+                "private_mapping_path": mapping_path,
+                "expected_private_mapping_sha256":
+                    freeze["private_mapping_sha256"],
+                "target_labels_path": root / "target-labels.json",
+                "expected_target_labels_sha256": truth["sha256"],
+                "candidate_labels_path": candidate_labels_path,
+                "expected_candidate_labels_sha256": frozen_labels["sha256"],
+                "aggregate_output_path": aggregate_path,
+            }
+            # Incomplete candidate labels fail even when externally re-pinned.
+            incomplete_path = root / "incomplete-candidate-labels-stage-c.json"
+            incomplete_labels = dict(candidate_labels)
+            incomplete_labels.pop(next(iter(incomplete_labels)))
+            incomplete_path.write_bytes(
+                phase2.canonical_json_bytes(incomplete_labels))
+            incomplete_path.chmod(0o600)
+            incomplete_pin = sha256(incomplete_path.read_bytes()).hexdigest()
+            incomplete_stage_c = dict(common)
+            incomplete_stage_c.update({
+                "candidate_labels_path": incomplete_path,
+                "expected_candidate_labels_sha256": incomplete_pin,
+                "aggregate_output_path": None,
+            })
+            with self.assertRaises(ValueError):
+                phase2.run_scoring_stage(**incomplete_stage_c)
+            scored = phase2.run_scoring_stage(**common)
+            self.assertEqual(scored["result"], "PASS")
+            self.assertTrue(scored["scoring"]["adjudication_time_excluded"])
+            self.assertTrue(aggregate_path.is_file())
+            self.assertEqual(
+                scored["aggregate_sha256"],
+                sha256(aggregate_path.read_bytes()).hexdigest())
+            text = json.dumps(scored["aggregate"])
+            for secret in ("http://example.invalid", "T1", "T2",
+                           packet[0]["blinded_id"]):
+                self.assertNotIn(secret, text)
+            # Wrong external digest, tampered mapping and truncated receipt fail.
+            wrong_pins = dict(common)
+            wrong_pins["expected_candidate_outcomes_sha256"] = "0" * 64
+            wrong_pins["aggregate_output_path"] = root / "wrong.json"
+            with self.assertRaises(ValueError):
+                phase2.run_scoring_stage(**wrong_pins)
+            mapping_doc = json.loads(
+                mapping_path.read_text(encoding="utf-8"))
+            mapping_doc["ledger_sha256"] = "0" * 64
+            tampered_mapping = root / "tampered-mapping.json"
+            tampered_info = phase2.write_private_artifact(
+                tampered_mapping, mapping_doc)
+            tampered = dict(common)
+            tampered["private_mapping_path"] = tampered_mapping
+            tampered["expected_private_mapping_sha256"] = tampered_info["sha256"]
+            tampered["aggregate_output_path"] = None
+            with self.assertRaises(ValueError):
+                phase2.run_scoring_stage(**tampered)
+            truncated_receipt = root / "truncated-receipt.json"
+            receipt_doc = json.loads(
+                stage_receipt_path.read_text(encoding="utf-8"))
+            receipt_doc["result"] = "TRUNCATED"
+            truncated_info = phase2.write_private_artifact(
+                truncated_receipt, receipt_doc)
+            truncated = dict(common)
+            truncated["candidate_stage_receipt_path"] = truncated_receipt
+            truncated["expected_candidate_stage_receipt_sha256"] =                 truncated_info["sha256"]
+            truncated["aggregate_output_path"] = None
+            with self.assertRaises(ValueError):
+                phase2.run_scoring_stage(**truncated)
+            exhausted_receipt = root / "exhausted-receipt.json"
+            exhausted_doc = json.loads(
+                stage_receipt_path.read_text(encoding="utf-8"))
+            exhausted_doc["compute_seconds"] = phase2.PHASE2_WALL_SECONDS
+            exhausted_info = phase2.write_private_artifact(
+                exhausted_receipt, exhausted_doc)
+            exhausted = dict(common)
+            exhausted["candidate_stage_receipt_path"] = exhausted_receipt
+            exhausted["expected_candidate_stage_receipt_sha256"] = \
+                exhausted_info["sha256"]
+            exhausted["aggregate_output_path"] = None
+            with self.assertRaises(ValueError):
+                phase2.run_scoring_stage(**exhausted)
+            # Scoring-stage budget failure writes a private receipt and stops.
+            budget_receipt = root / "scoring-budget.json"
+            fail_guard = FailingPhaseGuard("scoring")
+            failed = phase2.run_scoring_stage(
+                **dict(common, aggregate_output_path=None),
+                guard=fail_guard, receipt_path=budget_receipt)
+            self.assertEqual(failed["result"], "BUDGET_EXCEEDED")
+            self.assertEqual(
+                failed["budget_receipt"]["phase"], "scoring")
+            self.assertTrue(budget_receipt.is_file())
+            self.assertEqual(budget_receipt.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

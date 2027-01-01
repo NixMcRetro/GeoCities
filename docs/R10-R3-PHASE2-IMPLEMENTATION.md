@@ -1,314 +1,297 @@
-# R10/R3 Phase 2 — real-input adapter, M0 union rule and scorer implementation
+# R10/R3 Phase 2 — staged adapter, adjudication and scoring implementation
 
 2nd January 2027. **Status: test-only implementation prepared for independent
 review; Phase 2 has NOT been executed against the real sample.** No real target
 strings, archive contents, labels, candidate rows or aggregate scores were read
-or produced. The frozen Phase 0 sample, Phase 1 methods/fingerprints, temporal
-policy and approved study plan remain unchanged. Phase 2 execution remains
-blocked on independent review and separate explicit owner approval.
+or produced. Frozen Phase 0 sample/registration, Phase 1 methods/fingerprints,
+temporal policy and approved study plan are unchanged. Phase 2 remains blocked
+on independent review and separate explicit approval.
 
 Implementation files:
 
-- `tests/recovery_study_phase2.py` — real-input adapter, M0 union rule, mandatory
-  frozen-input verification, guarded runner/pipeline, private-ledger writer,
-  blinded adjudication projection, independent-truth negative-control scoring
-  and scorer;
-- `tests/test_recovery_study_phase2.py` — synthetic deterministic regression
-  tests (no real URLs or data);
-- existing frozen `tests/recovery_study_trial.py` is imported unchanged.
+- `tests/recovery_study_phase2.py` — authenticated frozen-input verification,
+  real-input adapter, resolved M0 target-level union rule, candidate runner,
+  private artifact/ledger writers, blind packet/mapping freeze, independent
+  adjudication freeze helper, staged scoring and privacy-safe aggregate output;
+- `tests/test_recovery_study_phase2.py` — synthetic deterministic regressions
+  (no real URLs or data);
+- frozen `tests/recovery_study_trial.py` imported unchanged;
+- `run_synthetic_combined_pipeline(...)` is retained only as a synthetic
+  integration-test harness and is not the real execution protocol.
 
-## 0. Initial independent-review corrections
+## 1. Frozen configuration and limits
 
-The initial implementation review identified four concerns; all four were
-confirmed and corrected before any real-data execution:
+`frozen_configuration()` refuses to run unless imported Phase 1 fingerprints
+match the published frozen values:
 
-1. **Sequential blinded IDs/order:** replaced numeric `row_id`/ledger order with
-   opaque 64-hex IDs derived from a private blinding key and canonical row,
-   deterministically shuffled by a separate keyed order hash, with the
-   opaque-ID-to-ledger-index mapping retained privately in
-   `BlindedAdjudication.private_mapping` for the scorer only. `blinded_adjudication_rows`
-   rows contain only `blinded_id`, target ordinal, candidate URL, payload digest
-   and source locators; method name, reason, proposed class, temporal state,
-   scores, rankings and ledger index are absent. Existing sequential keys are
-   rejected by the scorer; tests confirm non-ledger order, opaque IDs,
-   deterministic same-key repeat, different-key change and private mapping.
-2. **Frozen sample authentication:** added mandatory
-   `verify_frozen_phase0_inputs(...)`, which requires pinned SHA-256 values for
-   both the frozen sample and registration, verifies workspace manifest/summary
-   pins against registration, verifies all three baseline-file pins, verifies the
-   frozen study-plan commit and configuration fields against the frozen
-   fingerprints, and returns an immutable opaque `VerifiedFrozenInputs`
-   capability. `run_candidate_study` accepts only that capability—plain dicts,
-   hand-built objects and mutated capabilities are rejected. Tampered sample,
-   baseline, registration/config and manifest tests fail closed before candidate
-   generation.
-3. **Negative-control truth:** removed automatic S7/S8 stratum-based negative
-   control/false-positive classification. Negative truth is now derived solely
-   from independently frozen target labels `no-evidence` and
-   `ambiguous/conflicting`; S7/S8 membership is reported only as non-truth
-   `stratum_slices`. An independently adjudicated positive in S7 is not
-   automatically an FP; an S7 conflicting/ambiguous target or S8 no-evidence
-   target is a negative control, and confirmed/inferred recovery claims on those
-   controls count as false positives.
-4. **End-to-end resource enforcement:** added guarded phase checkpoints and an
-   integrated `run_phase2_pipeline(...)` using one `ResourceGuard` across input
-   loading/authentication, candidate materialization, index construction,
-   candidate generation, ledger serialization, blinding, adjudication and
-   scoring. Tests inject budget failures at each phase and verify the phase in
-   the atomic failure receipt, ledger presence/absence, and no false promotion.
-
-## 1. Frozen configuration preserved
-
-`frozen_configuration()` refuses to continue unless the imported Phase 1
-fingerprints equal the published frozen values:
-
-- method fingerprint `89eb7a8ef83b14bb8e802139ae32e1aac2e102eeb4a3f89026a464d513815b83`
-- temporal-policy fingerprint `d3ed7be65de9a52a86a35e3d9f7a34ce29b52751a954851044dafdf0e3b288d7`
+- methods: `89eb7a8ef83b14bb8e802139ae32e1aac2e102eeb4a3f89026a464d513815b83`
+- temporal policy: `d3ed7be65de9a52a86a35e3d9f7a34ce29b52751a954851044dafdf0e3b288d7`
 
 It returns method/schema versions, baseline adapter version, method order
-`M0-baseline`–`M4-contextual`, per-target method cap 5 and global row cap 2,000.
-Phase 2 limits are: 1,200 s outer wall, 2 GiB peak RSS, 64 MiB candidate/analysis
-payload reads, 256 MiB scratch and 20 MiB private ledger. Host preflight requires
-4 GiB available memory (process cap + 2 GiB host reserve) and 1,363,148,800 bytes
-free disk (scratch + ledger + 1 GiB reserve). `verify-workspace` integrity reads
-remain separately accounted. `verify_frozen_phase0_inputs` checks the
-registration's `methods_frozen` fields against these exact frozen values and the
-frozen study-plan commit `557db57cda26612fe2b548d8711e1c5ecb12a59a`.
+`M0-baseline`–`M4-contextual`, candidate cap 5 per target/method and global cap
+2,000 rows. Limits are 1,200 s total computational wall across candidate stage
+and scoring stage (adjudication time excluded), 2 GiB peak RSS, 64 MiB
+candidate/analysis payload reads, 256 MiB scratch and 20 MiB private artifact /
+ledger cap. Host preflight requires 4 GiB available memory and 1,363,148,800
+bytes free disk. Verification enforces the frozen study-plan commit
+`557db57cda26612fe2b548d8711e1c5ecb12a59a` and registration `methods_frozen`
+fields against current configuration.
 
-## 2. Resolved M0 target-level union rule
+## 2. Mandatory frozen-input authentication (same bytes hashed and parsed)
 
-A sampled target can occur in multiple source-occurrence contexts. The baseline
-adapter's input includes `source_archive_sha256`, `source_encoding` and
-`page_date`, so evaluating only one arbitrary occurrence would bias M0. The
-resolved rule is:
+`verify_frozen_phase0_inputs(...)` requires mandatory pinned SHA-256 values for
+the sample and registration; structural validation alone is insufficient. It
+also verifies:
 
-1. **Extract contexts from the frozen sample.** Use frozen `occurrence_ids` to
-   find missing-reference records; validate that IDs are unique, match the
-   target, cover that target's occurrences and match
-   `missing_reference_count`. Context key:
-   - `source_archive_sha256` of the occurrence;
-   - `source_encoding` from the source page record's `charset` when it names a
-     valid Python codec, otherwise `"utf-8"`;
-   - `page_date` only from an explicitly authorised per-occurrence date override
-     (default `None`; TAR mtime is never used as capture/page date).
-2. **Deterministically deduplicate and sort contexts** by
-   `(source_archive_sha256, source_encoding, page_date is not None, page_date)`.
-   Identical context keys are evaluated once; context counts are retained.
-3. **Invoke the frozen baseline adapter per distinct context.** Each context gets
-   a frozen `MissingView` and the same filtered baseline capture index. The
-   adapter object is constructed once per run (its index depends only on baseline
-   captures); `view` is updated immediately before each resolution so temporal
-   and path handling use that context's fields. No adapter/resolver logic is
-   duplicated or modified.
-4. **Union proposals with the frozen merge function.** Proposals pass through
-   frozen `_merge_proposals` keyed by `(proposed_class, candidate_url,
-   payload_sha256, temporal, reason, observation_only)`, unioning/sorting source
-   locators. No score-based selection. Distinct candidate URLs/digests/tiers/
-   temporal states/reasons remain distinct rows.
-5. **Apply frozen retention/classification.** The merged stream uses the frozen
-   sort key; more than five identities gives `overflow=true`, `truncated=true`,
-   `dropped_count=total-5` and `ambiguous-truncated`, never success. Per-URL
-   payload conflict is computed over the full merged stream and passed to frozen
-   `_classify`. Conflicting context outcomes conservatively become
-   ambiguous/conflicting rather than being collapsed to one context's answer.
-6. **Map to denominators explicitly.** One target-level M0 outcome is stored;
-   occurrence-weighted metrics apply that target outcome to every occurrence of
-   the exact-string target and report largest-target share and
-   leave-largest-target-out sensitivity separately. This is target-level
-   weighting, not independent per-occurrence evaluation.
+- registration schema, study-plan commit and frozen configuration;
+- sample content digest and structural/sample consistency;
+- workspace manifest and summary pins, PASS verify-workspace evidence and
+  consistent registered pins;
+- all three baseline-file pins (`missing-audit.json`, `reference-audit.json`,
+  `redirect-audit.json`);
+- optional sampler digest when the private sampler path is supplied.
 
-Tests cover: competing archive-affine payloads across contexts yielding
-`ambiguous` with both payloads/locators retained; single context yielding
-`confirmed-url-capture`; six conflicting candidates producing
-`ambiguous-truncated` with one dropped/5 retained; deterministic repeat and M0
-context summary counts.
+`_read_bytes_guarded(path, guard, phase)` opens with `O_NOFOLLOW`, requires a
+regular file via `fstat`, reads the file once into memory, hashes exactly those
+bytes with guard checkpoints and returns `(bytes, digest)`.
+`_read_authenticated_json(path, expected_digest, ...)` verifies the digest of that
+returned buffer and only then parses JSON from the same buffer; it never
+re-opens the path between hashing and parsing. Registration and sample use this
+helper; manifest is read once, its bytes are retained and parsed only after pin
+checks; summary/baseline bytes are authenticated before use. Regression tests
+mutate the file on disk immediately after the authenticated read and confirm the
+parsed object comes from the already-authenticated bytes; digest mismatch on
+non-JSON bytes fails at digest check before parsing.
 
-## 3. Mandatory frozen-input authentication and adapter
+The verifier returns an immutable `VerifiedFrozenInputs` capability constructed
+only by the verifier. `run_candidate_study` accepts only that capability; plain
+dicts and hand-built/attacker-constructed capability attempts are rejected.
 
-`verify_frozen_phase0_inputs(...)` requires non-optional 64-hex SHA-256 pins for
-`expected_sample_sha256` and `expected_registration_sha256` (the owner-private
-Phase 0 verification receipt contains the needed pins; values remain private).
-It performs guarded streaming SHA-256 file reads, rejects symlink/non-regular
-inputs, and verifies:
+## 3. Resolved M0 target-level union rule
 
-- registration schema, selected counts/strata/shortfalls/quota consistency and
-  study-plan commit;
-- registered `methods_frozen` against `frozen_configuration()` fingerprints,
-  versions, order and limits;
-- sample file digest against the mandatory pin, then structural validation;
-- workspace manifest and summary digests against registration pins and PASS
-  verify-workspace evidence;
-- all required baseline pin filenames/digests (`missing-audit.json`,
-  `reference-audit.json`, `redirect-audit.json`);
-- optional private sampler file digest against `sampler_sha256`;
-- parses the verified workspace manifest only after digest verification and
-  derives `TargetSpec`/contexts before returning.
+Occurrence contexts are derived from frozen sample `occurrence_ids`; validate
+unique IDs, target match, complete occurrence coverage and count. Context key is
+`(source_archive_sha256, source_encoding, page_date)` where encoding is the
+source page `charset` only if it names a valid Python codec else `"utf-8"`, and
+page date is only an explicit authorised occurrence override (default `None`;
+never TAR mtime). Contexts are deduplicated/sorted deterministically.
 
-The returned `VerifiedFrozenInputs` is immutable and can only be created by the
-verification function (private token check). `run_candidate_study` requires this
-capability; there is no unverified candidate-generation path. `run_phase2_pipeline`
-calls verification before candidate generation and validates target-label
-freeze digest before candidate generation when supplied.
+For each distinct context, invoke frozen `ReconstructionBaselineAdapter` against
+the same filtered baseline captures; adapter index is built once and its `view`
+updated per context. Proposals are unioned through frozen `_merge_proposals`
+(provenance locators unioned/sorted; no score selection); distinct candidates,
+tiers, temporal states or reasons remain separate rows. Frozen sort/cap/classify
+is applied: >5 identities become `overflow=true`, `truncated=true`,
+`dropped_count=total-5`, `ambiguous-truncated`; per-URL conflicts over the full
+stream go through frozen `_classify`. Differing context outcomes therefore
+become conservatively ambiguous/conflicting rather than selecting one context.
+One target-level outcome maps to all occurrences for occurrence-weighted metrics
+with largest-target share and leave-largest-target-out sensitivity reported.
+Tests cover cross-context conflict, single-context confirmation, overflow cap and
+determinism.
 
-The adapter functions remain:
+## 4. Real-input adapter and candidate material
 
-- `validate_sample_manifest` — structural schema/count validation (no longer
-  treated as authentication by itself);
-- `sample_targets_from_manifest` / `page_occurrences_for_sample` — occurrence
-  mapping and affected-page all-original-missing-reference denominator;
-- `build_candidate_material(..., guard=None)` — converts only valid manifest
-  payload records to frozen captures; source locator `archive_sha256:member_ordinal`;
-  capture dates default `None` unless explicitly supplied; TAR mtime never used;
-  guard-checked across record loops;
-- `normalise_aliases` — validates authorised alias records; meta-refresh remains
-  observation-only; dated aliases require identity/date fields;
-- withheld projection mirrors frozen `project_candidate_view`; candidate runner
-  receives no label/truth-store parameter.
+- `validate_sample_manifest` checks structural/count consistency (not
+  authentication by itself).
+- `sample_targets_from_manifest` maps frozen sample occurrence IDs to targets and
+  validated M0 contexts.
+- `build_candidate_material(..., guard=None)` converts only valid manifest
+  payload records into frozen captures; source locator
+  `archive_sha256:member_ordinal`, explicit quarantine/soft-404/exclusion sets,
+  capture dates only from explicit overrides (never mtime), guard-checked over
+  record loops.
+- `normalise_aliases` validates authorised alias evidence; meta-refresh remains
+  observation-only/unresolved; dated aliases require identity/date evidence.
+- `page_occurrences_for_sample` keeps every originally missing reference on
+  affected pages as page denominator.
+- Withheld projection mirrors frozen `project_candidate_view`; candidate runner
+  receives no truth labels or candidate adjudication labels.
+- Frozen M3 limitation remains: `_valid_payload_hint` accepts only
+  `synthetic:independent:` provenance; real non-synthetic hints are rejected and
+  M3 abstains unless a separately reviewed method-version change is approved.
 
-**M3 limitation:** frozen `_valid_payload_hint` accepts only
-`synthetic:independent:` provenance; real non-synthetic hints are rejected and
-M3 abstains unless a separately reviewed method-version change is approved.
+## 5. Minimal staged execution protocol
 
-## 4. Blinded adjudication, negative truth and scorer
+The combined pipeline is retained only as a synthetic integration-test harness.
+Real execution is staged so candidate generation never receives target truth
+or candidate adjudication labels, and no candidate-label digest is computed
+on-the-fly before scoring.
 
-`blinded_adjudication_rows(ledger, blinding_key)` returns a
-`BlindedAdjudication` containing:
+### Stage 0 — prior independent target-truth freeze
 
-- shuffled `rows` with only `blinded_id` (opaque keyed SHA-256), target ordinal,
-  candidate URL, payload digest and source locators; no method, reason, proposed
-  class, temporal state, scores, ranking or sequential row index;
-- `private_mapping` mapping opaque ID to ledger index and canonical row digest,
-  retained privately for the scorer; and
-- `ledger_sha256` binding the mapping to the frozen ledger.
+The owner/independent reviewer freezes the seven-category target labels before
+candidate generation using `freeze_target_truth(target_labels, output_path)`.
+It writes canonical private JSON (no newline) so file digest equals canonical
+label-content digest, and returns that digest. Only the digest is passed to
+Stage A; target-label contents/path are never passed to candidate generation.
 
-The private blinding key must be at least 16 bytes, kept only with the scorer,
-never in public output. Candidate labels map opaque `blinded_id` to
-`supported` / `contradicted` / `unknown-unadjudicated`; sequential numeric keys
-are rejected. Unlabelled rows are unadjudicated and excluded from TP/FP with
-coverage reported.
+### Stage A — candidate generation and candidate freeze
 
-`score_phase2_study(...)` requires `blinding=BlindedAdjudication`, verifies
-`ledger_sha256` and every mapped row digest/index, requires complete target
-labels, optionally verifies frozen target/candidate label SHA-256 digests, and
-reports separately:
+**A1 candidate generation:** `run_candidate_stage(...)` requires the frozen
+sample/registration digests, `expected_target_labels_sha256` (mandatory digest
+only), and candidate artifact paths. It accepts no target labels, candidate
+labels or blinding key. It authenticates all frozen inputs, executes the two
+preregistered deterministic candidate runs with the frozen runner, and requires
+both to be `PASS` with identical outcomes and ledger. A `TRUNCATED`,
+`BUDGET_EXCEEDED`, `FAILED` or mismatched run writes no accepted candidate
+artifacts and cannot be promoted. On success it freezes:
 
-- **target-level** counts/fractions by method and stratum;
-- **occurrence-weighted** counts/fractions with denominator occurrences,
-  largest-target share, largest-target outcome summary and
-  leave-largest-target-out sensitivity; labelled dominated/non-independent;
-- **page impact** per method using all originally missing references on affected
-  pages, sampled coverage separately, confirmed URL vs confirmed temporal
-  separated; private page reports only on explicit request;
-- **candidate metrics**: retained rows, row classes, all-row and substitution-row
-  adjudication coverage, confirmed TP/FP, confirmed precision/FDP with Wilson
-  95% intervals, inferred support precision/FDP (never called confirmed);
-- **negative controls from independent truth only:** targets with frozen labels
-  `no-evidence` or `ambiguous/conflicting`; false-positive = confirmed or
-  inferred recovery claim on such controls, with per-label breakdown and
-  confirmed/inferred separation. S7/S8 membership is reported in
-  `stratum_slices` with truth-label counts and outcome classes, never
-  automatically as FP/negative control;
-- **policy-tier violations**: truncated/overflow promoted to confirmed/inferred,
-  invalid temporal claims, confirmed claims on inferred-only/conflicting labels,
-  or dated-alias claims without matching dated evidence; `VIOLATION` if any;
-- **M0 target-union summary** aggregate context counts;
-- public output is aggregate-only; tests confirm no target strings, URLs,
-  digests, locators, sample IDs, blinded IDs or candidate entries appear.
+- candidate outcomes artifact (`.json`, `0600`, exclusive);
+- candidate ledger artifact (`.json`, `0600`, exclusive);
+- candidate-stage receipt containing deterministic run flag, target-truth
+  digest, frozen input pins, configuration, candidate outcomes/ledger digests,
+  M0 context counts and candidate-stage computational time/RSS/payload/scratch.
 
-## 5. End-to-end resource enforcement
+**A2 blinded packet freeze:** `freeze_blinded_packet(...)` authenticates the
+candidate-stage receipt/outcomes/ledger against externally supplied digests and
+uses the private blinding key only after candidate results are frozen. It writes:
 
-`run_phase2_pipeline(...)` orchestrates the full sequence under one
-`ResourceGuard`: mandatory input authentication (`input-loading-*`), candidate
-materialization (`candidate-material`), index construction
-(`index-construction`), candidate generation (`target-*:M*`), ledger
-serialization (`ledger-serialization`), blinding (`adjudication-blinding`),
-candidate adjudication provider (`adjudication`) and scoring (`scoring`). Each
-phase calls the guard; the same 20-minute outer wall, 2 GiB RSS, 64 MiB payload,
-256 MiB scratch and 20 MiB ledger caps apply. Budget failure stops fail-closed
-and writes an atomic private failure receipt; candidate partial-ledger digest is
-preserved and no incomplete pair is promoted. `run_candidate_study` also accepts
-a shared guard so extracted components remain guarded; scoring and ledger writer
-have optional guard hooks.
+- blinded packet artifact: shuffled opaque rows only (`blinded_id`,
+  target_ordinal, candidate URL, payload digest, source locators), no method,
+  reason, proposed class, temporal state, score or row sequence;
+- scorer-private mapping artifact: opaque-ID mapping to ledger index/row digest
+  and ledger canonical digest (private, never given to reviewers);
+- candidate-freeze receipt with digests of outcomes, ledger, packet and mapping.
 
-Provider callback note: the pipeline test uses a synthetic
-`adjudication_provider(blinded_rows)` callback that returns labels keyed only by
-opaque IDs after ledger serialization; it never receives the private mapping.
-A real run still requires independent review/approval of the blinding key
-custody and adjudication workflow before execution.
+**Key custody and private mapping:** blinding key is at least 16 bytes, generated
+and held only by the owner/scorer or designated private custody; it is never in
+candidate or adjudication receipts/public output. Blinding mapping is retained
+privately for scoring only and can be kept in an owner-only private store; if
+the key is destroyed after freeze/scoring, the private mapping still permits
+scoring integrity checks. Reviewers receive only the blinded packet file/digest.
+If key/mapping exposure is suspected, discard the packet/mapping and restart
+Stage A2 with a new key; do not reuse compromised IDs.
 
-## 6. Tests and local results
+### Stage B — independent adjudication (time excluded from compute caps)
 
-Synthetic regression command and results (no real data):
+1. Reviewer consumes only `load_blinded_packet(blinded_packet_path,
+   expected_blinded_packet_sha256)`, which authenticates packet bytes before
+   parsing and accepts only the blinded row schema.
+2. Reviewer assigns each opaque row one of `supported`, `contradicted` or
+   `unknown-unadjudicated` from frozen raw evidence; unadjudicated is explicit.
+3. `freeze_candidate_adjudication(...)` authenticates the packet digest, requires
+   labels to cover exactly all blinded rows with valid values, and writes
+   canonical private label JSON (file digest equals canonical labels digest).
+4. Only that frozen candidate-label digest plus blinded packet digest goes to
+   Stage C. Adjudication is an external human/reviewer interval; its wall time is
+   not charged to the 1,200 s computational limit or RSS guard. Stage A receipt
+   records candidate computation time; Stage C subtracts it from the total
+   computational wall allowance.
+
+### Stage C — authenticated scoring and privacy-safe output
+
+`run_scoring_stage(...)` requires **mandatory externally established digests**
+for sample, registration, candidate-stage receipt, candidate outcomes, ledger,
+blinded packet, private mapping, target labels and candidate labels (no optional
+digests). Before parsing any scoring artifact, it reads and authenticates all
+artifact bytes into immutable buffers; digest mismatch fails before parse. It
+re-authenticates frozen workspace/sample inputs and checks:
+
+- candidate-stage receipt is `PASS`, deterministic two runs, matching frozen
+  configuration/input pins/target-truth digest/outcomes and ledger digests;
+- target labels match external digest and cover verified targets completely;
+- candidate labels match external digest and cover exactly all blinded packet
+  rows; malformed/missing/extra labels rejected;
+- mapping covers exact packet row IDs, ledger indices/row digests match ledger,
+  and mapping ledger digest matches canonical ledger;
+- outcomes contain complete fields, cover all target/method pairs via scorer,
+  and contain no `not_evaluated`; truncated/failed candidate evidence rejected;
+- blinded/private mapping digest checks bind ledger, packet and labels;
+- remaining computational wall = 1,200 s minus candidate-stage compute time
+  (adjudication excluded); RSS/payload/scratch limits remain enforced; private
+  failure receipt written on guard failure;
+- aggregate output contains no target strings, URLs, payload digests, locators,
+  sample IDs, blinded IDs, labels, mapping or candidate entries. Optional
+  `aggregate_output_path` writes private `0600` JSON and returns its digest; only
+  independently reviewed aggregate fields may be published.
+
+## 6. Negative-control and metric semantics
+
+Metrics remain separated: target-level by method/stratum; occurrence-weighted
+with largest-target share and leave-largest-target-out; page impact using every
+originally missing reference on affected pages; candidate precision/FDP with
+Wilson 95% intervals and adjudication coverage; policy-tier violations; M0
+context summary.
+
+Negative controls use only independently frozen target labels:
+
+- `no-evidence` = **confirmed absence of evidence**;
+- `ambiguous/conflicting` = **ambiguity/conflicting evidence**.
+
+The two categories are reported separately in `truth_categories` and
+`by_truth_label`, with confirmed/inferred false positives and abstentions counted.
+Negative-control FPR requires independent negative truth; S7/S8 stratum
+membership is only a non-truth `stratum_slices` audit view and never
+automatically produces a false positive. Tests cover an independently positive
+S7 target, S7 ambiguous target, S8 no-evidence target and S8 unknown target.
+
+## 7. Tests and local results
 
 ```text
 PYTHONPATH=tests python3 -B -m unittest -v test_recovery_study_phase2
-Ran 12 tests in 0.766 s — OK
-elapsed=0.96 s, user=0.82 s, sys=0.07 s, maxrss_kib=36,628, exit=0
+Ran 14 tests in 1.106 s — OK
+elapsed=1.34 s, user=1.11 s, sys=0.09 s, maxrss_kib=41,900, exit=0
 
 PYTHONPATH=tests python3 -B -m unittest test_recovery_study_phase2 test_recovery_study_trial
-Ran 24 tests in 2.719 s — OK
-elapsed=2.92 s, user=1.29 s, sys=0.19 s, maxrss_kib=67,360, exit=0
+Ran 26 tests in 3.055 s — OK
+elapsed=3.29 s, user=1.57 s, sys=0.22 s, maxrss_kib=67,476, exit=0
 ```
 
-Covered: frozen config/budgets/plan; private-ledger cap/exclusivity and guard;
-sample/adapter mapping; mandatory pinned sample/registration verification,
-tamper failures for sample/baseline/config, immutable verification capability
-and runner rejection of unverified inputs; M0 cross-context conflict, single
-context and overflow; M1 exact, M2 observation-only and dated-alias, M3 payload
-and real-hint abstention, M4 contextual, withheld projection; 200-target global
-2,000-row truncation determinism and candidate-loop budget receipt; opaque
-blinded IDs, shuffled order, private mapping, wrong-key/sequential-key rejection
-and public scoping; target/occurrence/leave-largest-out/page/candidate/
-independent-negative-control/policy metrics; end-to-end pipeline success and
-injected budget failures at input loading, index construction, candidate
-generation, ledger serialization and scoring. Phase 1's 12 tests were rerun
-unchanged and all passed.
+Covered: frozen config/plan/budgets; authenticated file read/parse same-buffer
+and tamper rejection; mandatory sample/registration/baseline/config pins;
+immutable verified-input capability and runner gate; sample/adapter mapping;
+M0 cross-context conflict/single-context/overflow; M1 exact, M2 observation-only
+and dated alias, M3 payload/real-hint abstention, M4 contextual, withheld
+projection; 200-target 2,000-row deterministic truncation and Stage A rejects
+truncated run with no artifacts; staged A/B/C successful flow with opaque packet,
+mapping, frozen labels, external digest pins, privacy-safe aggregate; missing
+labels, wrong digests, tampered mapping, truncated receipt, exhausted compute
+allowance and scoring budget failure reject/stop as required; negative-control
+truth categories; synthetic combined harness phase failures. Frozen Phase 1's
+12 tests were rerun unchanged and all passed.
 
-## 7. Limitations for reviewer consideration
+## 8. Limitations for independent review
 
-1. Test-only implementation; no production CLI/service integration or Phase 2
-   report wrapper yet. No real labels, truth packets, aliases, payload hints or
-   adjudication files have been created or opened.
-2. Blinding key custody and private mapping retention must be reviewed; public
-   output never contains blinded IDs or mapping. `BlindedAdjudication` rows still
-   contain private candidate URLs/digests/locators and must remain private.
-3. The real pipeline requires independent provision of the private Phase 0
-   sample/registration digest pins from the owner-private verification receipt;
-   structural validation alone is intentionally insufficient.
-4. Negative-control inference requires independently frozen labels; unresolved
-   or `unknown` labels are not negative truth. S7/S8 stratum slices are audit
-   summaries only.
-5. M3 cannot accept real non-synthetic payload hints under the frozen Phase 1
-   validator; M2 dated evidence may be absent in raw TAR payloads. Both
-   legitimately abstain rather than inventing evidence.
-6. End-to-end tests use injected/recording guard failure phases; they demonstrate
-   call coverage and fail-closed receipts, not a real 20-minute wall/RSS stress
-   test. The production pipeline still requires external watchdog use and review.
-7. Candidate-row adjudication ordering is deterministic from the private key; if
-   key or mapping leaks, blinding is lost. Key rotation/custody is a review item.
+1. Test-only implementation; no production CLI/UI/service integration. No real
+   sample, labels, truth packets, aliases, payload hints or adjudication labels
+   were opened or created.
+2. Stage A/B/C functions are Python APIs with artifact files, not yet a locked
+   owner terminal wrapper; independent review should approve exact invocation
+   scripts, paths, permissions and key custody before any real run.
+3. Blinding key and private mapping remain sensitive; packet rows contain
+   private URLs/digests/locators. Only aggregate output is publishable after
+   disclosure review. Mapping/key loss or exposure invalidates blinding.
+4. Frozen M3 rejects real non-synthetic payload hints; M2 dated evidence may be
+   absent from raw TAR payloads. Both abstain honestly; no method change is made.
+5. M0 target union rule and adapter remain subject to independent approval.
+6. Stage C operating-system/process isolation and external watchdog invocation
+   require separate review; tests inject guard failures and verify phase/receipt
+   behavior, not a full 20-minute wall/RSS stress trial.
+7. Scorer/public aggregate tests cover synthetic data; no claim of
+   collection-wide recall, visual fidelity or temporal validity beyond evidence.
 
-## 8. Acceptance criteria for independent review
+## 9. Acceptance criteria for independent review
 
-1. **Frozen preservation:** Phase 0 sample/registration and Phase 1
-   `recovery_study_trial.py`/plan fingerprints unchanged; `frozen_configuration`
-   verifies published fingerprints.
-2. **M0 union rule:** reviewer accepts occurrence-context key/dedup/sort/frozen
-   per-context resolution/frozen merge/cap/classify and occurrence-weight
-   mapping; tests above pass.
-3. **Mandatory verification:** `verify_frozen_phase0_inputs` requires both sample
-   and registration digest pins; verifies baseline/manifest/summary/config/plan;
-   returns immutable capability; runner/pipeline rejects unverified objects;
-   tamper tests pass.
-4. **Blinding:** opaque keyed IDs, keyed shuffled order, private mapping bound to
-   ledger digest, sequential IDs rejected, scorer labels opaque IDs only, method
-   scores/rankings absent from review rows and public aggregate.
-5. **Negative truth:** FPR derived only from independently frozen negative labels
-   (`no-evidence`, `ambiguous/conflicting`), not S7/S8 membership; per-label
-   breakdowns and non-truth stratum slices reported.
-6. **Metrics/resource:** target/occurrence/leave-largest-out/page/candidate/
-   negative/policy metrics with denominators; end-to-end guarded phases including
-   input loading, index construction, candidate generation, ledger serialization
-   and scoring; deterministic failure receipts; public sanitisation tests pass.
-7. **Tests/CI:** targeted tests and frozen Phase 1 tests pass locally and in
-   hosted Ubuntu 26.04 CI before any real-sample execution; separate owner
-   approval remains required.
+1. Frozen Phase 0 sample/registration and Phase 1 methods/plan unchanged;
+   `frozen_configuration()` verifies published fingerprints and plan commit.
+2. Same-buffer authentication: authenticated bytes cannot change between hash
+   and parse; mandatory sample/registration/baseline/config pins verified;
+   unverified runner inputs rejected.
+3. Blinding: opaque keyed IDs, shuffled packet order, scorer-private mapping
+   bound to ledger, no method/score/ranking/sequential IDs in reviewer packet;
+   sequential/incomplete labels rejected; key custody and private mapping
+   retention documented.
+4. Staged protocol: Stage A has no truth/label/key inputs, requires prior
+   target-truth digest, runs two deterministic PASS runs, rejects
+   truncated/failed/mismatched runs without accepted artifacts; Stage B consumes
+   only blinded packet and freezes complete labels; Stage C requires all external
+   digests, authenticates all bytes before parse/scoring, rejects inconsistent
+   evidence, subtracts prior compute time and excludes adjudication time.
+5. Negative controls distinguish confirmed absence of evidence (`no-evidence`)
+   from ambiguity (`ambiguous/conflicting`); S7/S8 are slices only.
+6. Metrics/resource: target/occurrence/largest-target/page/candidate/negative/
+   policy metrics with denominators, privacy sanitisation, deterministic cutoff,
+   guards/failure receipts and tests pass locally and in hosted Ubuntu 26.04 CI.
+7. Separate explicit owner approval remains required before any real-sample
+   execution.
