@@ -30,16 +30,20 @@ implementation and hardening pass are complete** (21 families, 126 labelled
 cases, explicit temporal policy, adversarial ground-truth isolation,
 content-bound fingerprint, tested reconstruction-baseline adapter,
 overflow/truncation, page metrics, host preflight, guarded I/O, atomic receipts
-and external watchdog tests) and await independent review before Phase 0/2
-real-data processing. No real historical data was accessed for candidate
-evaluation. It defines evidence
-tiers, synthetic/masked/adjudicated ground truth, resource and page-impact
-metrics, negative controls, experiment boundaries and budgets. On approval,
-inspect high-repeat/high-spread unresolved targets in private detail, build an
-evidence-graded candidate catalogue using exact URLs, content hashes and
-temporal/capture evidence, and measure precision, false positives and temporal
-validity on bounded subsets. Do not auto-merge, follow live links, mutate
-originals, publish private identities or start unrestricted processing.
+and external watchdog tests). **Phase 0 baseline verification and deterministic
+sampling are also complete** on `Geo24-JCN`: host capacity preflight PASS,
+integrity verification PASS before and after with unchanged private pins,
+aggregate baseline refreshed, and a deterministic 200-target/eight-stratum
+sample frozen in a private registration/sample manifest outside Git; see the
+[aggregate Phase 0 results](R10-R3-PHASE0-RESULTS.md). **Phase 2 candidate
+evaluation has not started** and requires independent approval. It defines
+evidence tiers, synthetic/masked/adjudicated ground truth, resource and
+page-impact metrics, negative controls, experiment boundaries and budgets. On
+approval, inspect high-repeat/high-spread unresolved targets in private detail,
+build an evidence-graded candidate catalogue using exact URLs, content hashes
+and temporal/capture evidence, and measure precision, false positives and
+temporal validity on bounded subsets. Do not auto-merge, follow live links,
+mutate originals, publish private identities or start unrestricted processing.
 
 **GEO49 infrastructure workstream (unprivileged preparation only):** see
 [GEO49 recovery and migration](GEO49-RECOVERY-AND-MIGRATION.md), the

@@ -28,14 +28,14 @@ already invested. Historical scripts are evidence, not executable instructions.
 | --- | --- | --- |
 | R1 | How should original URL identity, standards-compliant resolution, demonstrated aliases/redirects, byte-identical content, contextual inference and unresolved ambiguity be kept distinct? | Requirements and six-layer model recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION; baseline resolver + regression fixtures exist; read-only meta-refresh evidence observation added; complete per-edge decision ledger and applied-evidence policies remain open |
 | R2 | Which reference syntax and host/path variants actually occur, and which resolve/recover without false positives? | Aggregate test-bed census completed (HISTORICAL-ADDRESSING-AND-RESOLUTION); synthetic matrix added; real representative case inspection and false-positive measurements remain open |
-| R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete (126 synthetic cases/21 families, 12 tests pass; explicit temporal policy, isolation/fingerprint/baseline-adapter and resource-watchdog tests) awaiting independent review before real data (`docs/R10-R3-RECOVERY-STUDY-PLAN.md`); shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
+| R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete (126 synthetic cases/21 families, 12 tests pass; explicit temporal policy, isolation/fingerprint/baseline-adapter and resource-watchdog tests); Phase 0 completed on Geo24-JCN (integrity PASS before/after, aggregate baseline refreshed, deterministic 200-target/eight-stratum sample with private registration/sample manifest; `docs/R10-R3-PHASE0-RESULTS.md`); Phase 2 candidate evaluation awaits independent approval; shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
 | R4 | How do neighbourhood, suburb, YAHOOID/vanity, username, regional host and multi-account identities relate over time? | Historical context and aggregate overlap candidates gathered; meta-refresh observations now classified read-only (192 elements/190 targets, 143 shape changes in Geo24) without time validity or automatic mapping; link/listing/profile/header evidence and time-validity model open |
 | R5 | How should temporal reconstruction select coherent pages/resources without flattening versions or creating impossible composites? | Existing synthetic temporal-coherence policies/tests in HISTORICAL-COHERENCE and `tests/storage_*`; real-data review and browsable policy/UX remain open; time is a core requirement |
 | R6 | Which timestamp evidence is reliable (capture, Last-Modified, TAR mtime, author/page claims, archive dates) and what systematic anomalies exist? | Local mtime/year audit exists; 1TB-reported ~50,000 shutdown-period timestamp anomalies not independently verified in the local subset; temporal evidence model open |
 | R7 | How should overlapping archives, repeated observations, revisions, conflicts, archive-generated modifications and error pages be merged or kept separate? | Conflict/occurrence retention and source-affine policy implemented/tested; semantic equivalence (e.g. Yahoo tracking injection) remains separate from byte identity; destructive legacy merges rejected |
 | R8 | How do case collisions, Unicode/legacy encodings, archive extraction quirks and Linux/macOS/Windows filesystems affect faithful reconstruction? | Some case/charset/encoded-path tests and observed counts exist; broad real-quirk fixture set, Unicode normalisation/folding study and OS/filesystem matrix remain open |
 | R9 | How can authentic historical content be distinguished from injected ads/tracking, archive banners, shutdown/soft-404/error/placeholder pages, truncation or corrupt files? | Some synthetic framing/quarantine research exists in test-only trials; practical classification rules/evaluation and preservation of excluded originals remain open |
-| R10 | What does the 604,346-missing-reference population consist of, and what are realistic recovery rates? | Reproducible manifest-only `missing-audit` computes 264,729 unique target strings, repeat/source-site spread, platform categories and exact reasons; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete awaiting independent review (`docs/R10-R3-RECOVERY-STUDY-PLAN.md`); targeted real-data recovery experiments, independent adjudication and unique-resource deduplication remain open |
+| R10 | What does the 604,346-missing-reference population consist of, and what are realistic recovery rates? | Reproducible manifest-only `missing-audit` computes 264,729 unique target strings, repeat/source-site spread, platform categories and exact reasons; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete; Phase 0 baseline refresh/integrity verification/deterministic 200-target sampling complete (`docs/R10-R3-PHASE0-RESULTS.md`); Phase 2 candidate evaluation, independent adjudication, unique-resource deduplication and false-positive/precision measurements remain open |
 | R11 | What private browsing/navigation experience should expose these methods without overwhelming users or hiding uncertainty? | Existing host/site/URL/history/replay/missing/conflict/case/date/version views tested; neighbourhood/username browsing, better date/version selection, search, Jump/random exploration, retro-browser compatibility and uncertainty presentation open |
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping |
@@ -351,14 +351,21 @@ inventory/migration-plan maps.
    after independent CONDITIONAL GO review and Phase 1 synthetic hardening is
    complete (21 families, 126 labelled cases, explicit temporal policy,
    adversarial isolation, content-bound fingerprint, tested reconstruction
-   baseline adapter, resource/watchdog tests). It awaits independent review
-   before Phase 0/2 real-data processing; no real historical data has been
-   accessed for candidate evaluation. The plan defines evidence hierarchy,
-   ground-truth isolation, synthetic/masked/adjudicated truth, negative
-   controls, overflow/truncation, resource/page metrics, budgets and gates. On approval, investigate high-spread/high-repeat unresolved targets
-   in private detail, build an evidence-graded shared-resource candidate
-   catalogue from exact URL, content-hash and temporal/capture evidence. Keep
-   aggregate-only publication and no automatic substitution.
+   baseline adapter, resource/watchdog tests). **Phase 0 is complete** on
+   Geo24-JCN: host capacity preflight PASS, integrity verification PASS before
+   and after with unchanged private pins, aggregate baseline refreshed, and a
+   deterministic 200-target/eight-stratum sample frozen in a private
+   registration/sample manifest outside Git; aggregate results are in
+   `docs/R10-R3-PHASE0-RESULTS.md`. Phase 2 candidate evaluation has not
+   started and requires independent approval; keep detailed evidence private
+   and publish only permitted aggregate results/methodology. The plan defines
+   evidence hierarchy, ground-truth isolation, synthetic/masked/adjudicated
+   truth, negative controls, overflow/truncation, resource/page metrics,
+   budgets and gates. On approval, investigate high-spread/high-repeat
+   unresolved targets in private detail, build an evidence-graded
+   shared-resource candidate catalogue from exact URL, content-hash and
+   temporal/capture evidence. Keep aggregate-only publication and no automatic
+   substitution.
 3. **Evidence-based reference/redirect/identity ledger:** meta-refresh extraction/
    classification and an optional private JSONL observation sidecar are now
    implemented read-only; next extend to bounded link/directory/profile/list and
