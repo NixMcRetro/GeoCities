@@ -1,0 +1,168 @@
+{
+  "acceptance_criteria": {
+    "AC1_eval_simulated_touches_max": 54,
+    "AC1_total_simulated_touches_with_setup_max": 65,
+    "AC2_incorrect_automated_acceptance_max": 0,
+    "AC2_model_driven_identity_acceptance_max": 0,
+    "AC3_all_abstain_must_fail_coverage": true,
+    "AC3_useful_coverage_overall_min_percent": 85,
+    "AC3_useful_coverage_per_stratum_min_percent": 75,
+    "AC4_missing_evidence_auto_accept_max": 0,
+    "AC4_required_evidence_fields_missing_max": 0,
+    "AC5_label_permutation_must_fail_coverage": true,
+    "AC6_network_requests_max": 0,
+    "AC6_peak_rss_mib_max": 1024,
+    "AC6_persistent_artifacts_mib_max": 100,
+    "AC6_wall_seconds_max": 120,
+    "AC7_independent_verifier_required_result": "PASS",
+    "AC8_blind_controls_suggestion_exposed_max": 0,
+    "AC8_reviewer_disagreement_preserved": true,
+    "AC9_two_runs_byte_identical": true
+  },
+  "audit_policy": {
+    "categories": "automated outcomes excluding escalate-human",
+    "percent_per_auto_decision_category": 20,
+    "independent_subset_per_category": 1,
+    "minimum_per_category": 2,
+    "selection_seed": "w4-audit-selection-2027-01-02"
+  },
+  "authorised_scope": "G0 protocol freeze, G1 deterministic baseline, dependency-free G3 synthetic evaluation; G2 optional ML HOLD",
+  "decision_rules": {
+    "contextual_only_rule": "complete packet with no exact candidate, no temporal uncertainty and contextual candidates present -> contextual-only",
+    "exact_candidate_conflict_rule": "count distinct payload_sha256 among exact_candidates; duplicate copies of one digest are not a conflict",
+    "exact_candidate_unique_rule": "complete packet and exactly one distinct exact payload digest -> exact-verified",
+    "incomplete_packet_action": "escalate-human",
+    "no_evidence_rule": "complete packet with no exact/contextual candidates, no temporal uncertainty and no reference error -> no-evidence-in-packet",
+    "reference_error_precedes_completeness": true,
+    "temporal_uncertainty_rule": "complete packet with no exact candidate and temporal_claims present without verified capture time -> unknown/insufficient"
+  },
+  "evidence_scope": "bounded-w4-synthetic-workspace-v1",
+  "frozen_on": "2027-01-02",
+  "g2_status": "HOLD",
+  "incomplete_cases_per_stratum_per_split": 1,
+  "label_permutation_seed": "w4-label-permutation-control-2027-01-02",
+  "notes": [
+    "All 168 cases are invented synthetic data; no real archive, R10/R3 or GEO59.1 evidence is accessed.",
+    "No package, model, embedding or LLM is installed or downloaded.",
+    "Simulated reviewer touches are workload proxies, not measured human minutes.",
+    "Isolation is procedural/subprocess input separation, not OS sandboxing or host permission changes."
+  ],
+  "outcome_dispositions": {
+    "ambiguous/conflicting": "conflict-detected",
+    "contextual-only": "scope-limited",
+    "escalate-human": "escalation",
+    "exact-verified": "definitive",
+    "no-evidence-in-packet": "scope-limited",
+    "unknown/insufficient": "abstention",
+    "unresolved": "abstention",
+    "unresolved-disagreement": "unresolved",
+    "unsupported/malformed": "refusal"
+  },
+  "outcomes": [
+    "exact-verified",
+    "no-evidence-in-packet",
+    "ambiguous/conflicting",
+    "contextual-only",
+    "unknown/insufficient",
+    "unsupported/malformed",
+    "escalate-human",
+    "unresolved",
+    "unresolved-disagreement"
+  ],
+  "protocol_id": "geocities.w4.dependency-free-synthetic-demonstration",
+  "protocol_version": "1.0",
+  "resource_limits_n100": {
+    "network_requests_max_per_run": 0,
+    "peak_rss_mib_max_per_run": 1024,
+    "persistent_artifacts_mib_max_per_run": 100,
+    "wall_seconds_max_per_run": 120
+  },
+  "reviewer_policy": {
+    "actual_human_touches_allowed": 0,
+    "disagreement_mode": "preserve both simulated labels; final outcome unresolved-disagreement unless an independent profile agrees with the automated outcome; no hidden truth input",
+    "profiles": {
+      "reviewer-a": {
+        "id": "reviewer-a-naive-completeness-limit",
+        "limitations": "Documented deterministic limitation: on incomplete packets with contextual candidates it may report contextual-only rather than unresolved; never used as a human error estimate.",
+        "version": "1.0"
+      },
+      "reviewer-b": {
+        "id": "reviewer-b-conservative",
+        "limitations": "Conservative simulated corroboration profile: incomplete packets unresolved; no injected error model.",
+        "version": "1.0"
+      }
+    },
+    "reviewer_kind": "simulated",
+    "suggestion_exposed_allowed": 0
+  },
+  "rule_set": {
+    "id": "geocities.w4.dependency-free-evidence-rules",
+    "priority": [
+      "reference_error_refusal",
+      "incomplete_packet_escalation",
+      "exact_candidate_digest_conflict",
+      "exact_candidate_unique_acceptance",
+      "temporal_uncertainty_abstention",
+      "contextual_only_scope_limited",
+      "complete_no_evidence_scope_limited",
+      "unclassified_escalation"
+    ],
+    "version": "1.0"
+  },
+  "seed": "geocities-w4-geo61.1-2027-01-02",
+  "setup_policy": {
+    "purpose": "setup workload accounting and rubric mechanics; not used to change frozen evaluation rules",
+    "review_case_count": 12,
+    "selection_seed": "w4-dev-setup-selection-2027-01-02",
+    "split": "dev"
+  },
+  "splits": {
+    "dev": {
+      "case_count": 60,
+      "per_stratum": 10
+    },
+    "eval": {
+      "case_count": 108,
+      "per_stratum": 18
+    }
+  },
+  "status": "frozen-before-evaluation",
+  "strata": [
+    "exact_deterministic",
+    "bounded_no_evidence",
+    "conflicting_evidence",
+    "contextual_only",
+    "temporal_uncertainty",
+    "malformed_or_unsupported"
+  ],
+  "stratum_truth_labels": {
+    "bounded_no_evidence": "no-evidence-in-packet",
+    "conflicting_evidence": "ambiguous/conflicting",
+    "contextual_only": "contextual-only",
+    "exact_deterministic": "exact-verified",
+    "malformed_or_unsupported": "unsupported/malformed",
+    "temporal_uncertainty": "unknown/insufficient"
+  },
+  "synthetic_only": true,
+  "truth_labels": [
+    "exact-verified",
+    "no-evidence-in-packet",
+    "ambiguous/conflicting",
+    "contextual-only",
+    "unknown/insufficient",
+    "unsupported/malformed"
+  ],
+  "useful_resolution_rules": {
+    "definition": "final outcome equals hidden truth label for the case",
+    "overall_target_percent": 85,
+    "per_stratum_targets_percent": {
+      "bounded_no_evidence": 75,
+      "conflicting_evidence": 75,
+      "contextual_only": 75,
+      "exact_deterministic": 75,
+      "malformed_or_unsupported": 75,
+      "temporal_uncertainty": 75
+    }
+  },
+  "w5_status": "NOT_COMMENCED"
+}
