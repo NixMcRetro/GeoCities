@@ -1,6 +1,6 @@
 # 🗂️ GeoCities Research Register
 
-1st January 2027. This durable working register keeps track of research
+1st January 2027, with GEO59 addendum 2nd January 2027. This durable working register keeps track of research
 questions, sources, verified findings, unverified claims, reusable
 functionality, candidate approaches, experiments, decisions, unresolved
 questions and prioritised next actions so useful leads do not disappear into
@@ -408,3 +408,22 @@ inventory/migration-plan maps.
 9. **Keep the research register current:** append verified experimental results,
    decisions, limitations and next actions at each meaningful checkpoint, and update
    CURRENT-STATUS/ROADMAP without duplicating equivalent documentation.
+
+## 10. GEO59 Offline External Evidence Safety Census Addendum (2nd January 2027)
+
+### Verified Findings
+
+- **Baseline and preservation:** starting public head verified; prior GEO58.0 to GEO58.3 private integrity manifests PASS; read-only 6,261,558,739-byte Arquivo.pt `Geocities.cdxj` identity and mode unchanged; unchanged GEO55 lookup reproduced authoritative evidence and conflicts bytes and deterministic counts. No network retrieval, package installation, archive/frozen-study mutation, infrastructure/NAS/Mainframe access or archived-code execution occurred.
+- **Context-bound comparator:** `geocities_rebuild/geo59_safety.py` implements explicit-rule, fail-closed footer-context comparison preserving raw bytes and token spans; **17/17 synthetic tests** pass in `tests/test_geo59_safety.py`. The GEO58.2 global-mask authored-reference false equivalence was reproduced and refused by the new rule. Across 39 preserved HTML payloads, 38 had one recognised terminal footer context and 1 was ambiguous (refused); bounded GEO58.1 within-target pair recheck gave **23** `verified_scoped_token_only_equal` and **1** `meaningful_difference`, with no new equivalence for the ambiguous payload. This remains bounded research evidence, not a production normaliser.
+- **Whole-index metadata census:** two independent full runs on the authenticated index produced byte-identical summary JSON (temporary databases removed). Results: **18,338,146** physical and parseable standard-schema records (0 malformed/blank); **16,764,629** unique SURT keys; **17,336,608** unique original URLs; **18,314,059** unique URL/timestamp combinations; **14,816,505** unique archive digest identifiers; **4,045** WARC filenames; **18,338,146** unique locators; all timestamps valid 14-digit calendar values (2009: 14,550,749; 2010: 3,787,397); **317,220** revisits all with matching non-revisit digest identifiers; **233,655** exact-URL groups with multiple distinct digests covering **468,333** records; **192,941** SURT keys with both multiple URLs and multiple digests. Host/path/URL flags are candidate metadata groupings only; SURT keys lower-case and drop scheme, so no alias or payload identity is established.
+- **Variant-only review:** **2** variant-only sample targets (**3** rows, all HTML; one casefold target with two same-digest rows and one fragment-strip target) and **2** associated non-exact conflict digests across **4** records (2 revisits, 2 non-revisit HTML) remain unresolved; no retrieval or historical alias evidence was added.
+- **Validation pre-registration:** a private pinned random seed, protocol and deterministic manifest fixed before any outcomes define seven disjoint strata, exclusions of **740** URL spellings and **60** known digest identifiers, eligibility of clusters of one or two exact-URL records, quotas and analysis gates. Selection examined **17,335,439** clusters after skipping 804 clusters larger than two records and 365 overlapping clusters; it selected **32 clusters / 44 records** (all quotas met, zero shortfalls; **12** independent primary pair clusters; **38** distinct digest identifiers) from an eligible frame of **16,651,610** clusters. Independent checks verified **221** invariants including all 48 selected/linked source lines against the read-only index.
+- **Proposed GEO59.1 gate:** private unapproved packet records **44** proposed sequential HTTPS GET requests (**40** selected primary plus **4** linked non-revisit originals for four S5 revisits; revisit records themselves are not direct request targets), **32** unique disclosed URLs, **34** unique timestamps, strict sequence/attempt/retry/redirect spacing/timeout/size/disk/metadata/scratch caps, cached provider terms to re-verify before execution, explicit privacy exposure, fail-closed collection and verification, blinded adjudication with frozen truth, hard false-equivalence/context/integrity/network gates, attrition reporting and no resampling. **No request was issued or approved.**
+
+### Decisions, Limits and Next Actions
+
+1. Treat the GEO59 context-bound comparator as a research-only fail-closed prototype; do not integrate it into production reconstruction, deduplication, temporal policy or version selection.
+2. Keep all index counts as metadata-candidate evidence from one merged Arquivo.pt index; they are not historical aliases, verified payloads, population recovery rates or adjudicated browsing completeness.
+3. GEO59.1 remains a separate, unapproved future retrieval gate. Independently review GEO59 and the private pre-registration/protocol/approval packet, then seek explicit written owner approval for the exact private request manifest hash before any network request. Any manifest change requires a new hash and new review.
+4. R10/R3 Phase 2 frozen inputs, truth labels, masked holdout and candidate methods remain unchanged; Stage A, Stage A2, M0 to M4, human truth finalisation, holdout evaluation, scoring and reconstruction integration remain HOLD.
+5. Preserve all private evidence, seeds, manifests, locators and payloads outside Git; publish only public-safe aggregate results and link the [GEO59 report](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md).

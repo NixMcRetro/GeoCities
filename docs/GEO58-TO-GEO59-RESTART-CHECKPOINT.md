@@ -1,6 +1,8 @@
 # 🔄 GEO58 to GEO59 Restart Checkpoint
 
-_2nd January 2027. Public-safe continuation map. Supersedes the immediate GEO58 instructions in the historical [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). Read [Current Project Status](CURRENT-STATUS.md), [Current Handover](HANDOVER.md), [GEO58.3 Closure](GEO58.3-RESEARCH-CLOSURE.md), [Roadmap](ROADMAP.md), [Agent Instructions](../AGENTS.md) and [Editorial Style](EDITORIAL-STYLE.md) first._
+_2nd January 2027. Public-safe continuation map. Supersedes the immediate GEO58 instructions in the historical [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). Read [Current Project Status](CURRENT-STATUS.md), [Current Handover](HANDOVER.md), [GEO59 Offline Safety Census and Pre-Registration](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md), [GEO58.3 Closure](GEO58.3-RESEARCH-CLOSURE.md), [Roadmap](ROADMAP.md), [Agent Instructions](../AGENTS.md) and [Editorial Style](EDITORIAL-STYLE.md) first._
+
+**Post-GEO59 status note (2nd January 2027):** this page is retained as the pre-GEO59 entry checkpoint. The bounded offline GEO59 work described below has since been completed once in the [GEO59 offline evidence safety census and pre-registration](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md). **GEO59.1 retrieval remains proposed, unapproved and unexecuted**; any approval requires independent review and explicit owner approval of the exact private request manifest. Do not rerun GEO59 or start retrieval from this historical brief.
 
 This checkpoint records completed research, a proposed next **offline-only** investigation, and an autonomous working protocol. It **does not authorise external retrieval**, production integration or modifications to frozen research. Earlier dated notes remain historical.
 
@@ -37,7 +39,7 @@ A **single bounded autonomous offline research milestone** is the recommended ne
 5. Reuse maintained libraries and existing project utilities, test fail-closed behaviour, record resource measurements and limitations.
 6. Deliver private reproducible results, a public-safe aggregate report, routine checked documentation and a proposed **GEO59.1** retrieval approval packet. **Do not execute GEO59.1.**
 
-This describes the proposed scope, not proof that GEO59 has started. The current private handover contains the fuller investigation rationale.
+This records the proposed pre-GEO59 scope; the post-GEO59 status note above and the [GEO59 report](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md) record its completion. The historical private handover contains the fuller pre-GEO59 rationale.
 
 ## 🔒 Approval and Preservation Boundaries
 
@@ -51,6 +53,6 @@ The original archives, 32 read-only research trees, encrypted Samsung `/srv/geoc
 
 Verify fresh `main` and current agent activity. Read [AGENTS](../AGENTS.md), [README](../README.md), [Editorial Style](EDITORIAL-STYLE.md), [Current Status](CURRENT-STATUS.md), [Handover](HANDOVER.md), [Roadmap](ROADMAP.md), [GEO58.3 Closure](GEO58.3-RESEARCH-CLOSURE.md), [GEO55](GEO55-EXTERNAL-EVIDENCE-PILOT.md), [GEO56](GEO56-PAYLOAD-RECOVERY-PILOT.md), [R10/R3 Study Plan](R10-R3-RECOVERY-STUDY-PLAN.md), [Architecture](ARCHITECTURE.md), and [Preservation Audit](PRESERVATION-AUDIT.md). The authoritative private companion is the newest **GEO58 to GEO59 controlling handover** in the permanent private Google Doc; it contains restricted evidence paths and operating details absent here.
 
-Then proceed with the bounded offline GEO59 research brief, only once, without approval micromanagement. Report at the substantive milestone or at a genuine owner-approval boundary. Preserve all HOLD rules.
+The bounded offline GEO59 research brief above has since been completed once; use the [GEO59 report](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md) and updated [Current Project Status](CURRENT-STATUS.md) for current findings. Any later work is a new bounded step requiring its own scope; **GEO59.1 retrieval remains unapproved** and requires explicit owner approval after independent review. Preserve all HOLD rules.
 
 _This checkpoint contains public-safe aggregate findings only._
