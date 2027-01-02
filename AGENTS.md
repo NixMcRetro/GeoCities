@@ -83,5 +83,5 @@ editorial changes separately from recovery or engineering work.
 
 ## When Starting a Session
 
-Read `docs/HANDOVER.md`, `docs/CURRENT-STATUS.md`, `docs/PRESERVATION-AUDIT.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, this file, the README and the historical November handover.
+Read `docs/HANDOVER.md`, `docs/CURRENT-STATUS.md`, `docs/PRESERVATION-AUDIT.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/GLOSSARY.md`, this file, the README and the historical November handover. The accepted direction and current W1-W5 boundaries are recorded in `docs/CURRENT-STATUS.md`, the README, `docs/GEO60-STRATEGIC-REVIEW.md`, the W2 demonstration and the W3 proposal-only architecture document.
 Inspect the current `main` head, CI, and any relevant pull request state. The former `develop-ubuntu-2604` branch is fully merged; preserve it and other historical/recovery refs unless separately authorised. Use `main` for ordinary development. Verify the intended N100 and obtain approval before machine-level work. Until then stay within GitHub and synthetic CI fixtures. Do not assume a fresh Ubuntu installation is needed.

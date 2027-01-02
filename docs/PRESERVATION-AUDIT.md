@@ -8,7 +8,7 @@ Gate 2 PASS (Ubuntu SSD usage 11% → 5%, approximately 25.75 GiB reclaimed;
 tmpfs 6% → 1%; Samsung healthy at 6%). Root-only receipts remain private; see
 the [GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md).
 
-**GEO60 clarification (2nd January 2027, proposals only):** the Gate 2 backup
+**GEO60 clarification (2nd January 2027; accepted direction, with preservation holds unchanged):** the Gate 2 backup
 waiver records that the owner confirmed the cleanup prerequisite and waived
 further backup auditing/creation for that gate. It is not independent
 verification that durable off-N100 copies currently exist for the four

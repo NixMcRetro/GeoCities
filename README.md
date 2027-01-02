@@ -15,6 +15,15 @@ systems.**
 > 🏗️ Under construction since 2022. Unlike some 1990s homepages, this one comes
 > with checksums.
 
+## 🧭 Start Here and Reading Path
+
+1. Read [Current Project Status](docs/CURRENT-STATUS.md) for the concise current state, active work packages and holds.
+2. Read the [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) for the accepted Option C balanced incremental direction, W1-W5 sequence, long-term viability assessment and owner decisions.
+3. Read [Architecture](docs/ARCHITECTURE.md) and [Glossary](docs/GLOSSARY.md) for how the platform is organised and the vocabulary used across documents.
+4. Review [W2 reproducible test-bed demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md) and the [W3 evidence and uncertainty architecture proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md).
+5. Check [Licensing and Attribution](docs/LICENSING-AND-ATTRIBUTION.md), [Negative Results and Rejected Approaches](docs/NEGATIVE-RESULTS-AND-REJECTED-APPROACHES.md), [Research Register](docs/RESEARCH-REGISTER.md) and [Roadmap](docs/ROADMAP.md).
+6. Use the dated GEO55-GEO60 and specialist reports for evidence and history. Dated reports remain authoritative for their own results and limitations, but historical instructions inside them do not override current status or holds.
+
 ## 🌐 What Is This Project?
 
 GeoCities was one of the early web's largest communities: a vast patchwork of
@@ -148,11 +157,11 @@ The pipeline is designed to be resumable, auditable and reversible:
 | Bounded real pilot | A private HTTP pilot served archived HTML and assets, including international GeoCities hosts, on 14th December 2026. Operator-reported functional milestone; not complete restoration or production acceptance. |
 | Test-bed baseline | 82,071 entries, 77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS sources, 2,350 browser candidate site groups across 27 hosts |
 | Reference research | 1,057,027 parsed reference occurrences; 604,346 missing references including 483 conflicts; 978 exact-URL conflict keys; 192 meta-refresh elements classified |
-| External evidence | GEO55 offline Arquivo.pt index pilot complete: 39 of 200 sample targets have at least one index candidate. GEO56.1 and GEO58.1 recovered **60 approved record bodies representing 55 unique verified payloads** across **37/37 exact-hit sample targets**; all archive digests, expected Content-Type/magic and bounded request controls matched, with 5 duplicate records retained separately. GEO59 completed the offline whole-index census (18,338,146 records), context-bound comparator hardening and validation pre-registration. **GEO59.1 retrieval remains unapproved and unexecuted.** |
+| External evidence | GEO55 offline Arquivo.pt index pilot complete: 39 of 200 sample targets have at least one index candidate. GEO56.1 and GEO58.1 recovered **60 approved record bodies representing 55 unique verified payloads** across **37/37 exact-hit sample targets**; all archive digests, expected Content-Type/magic and bounded request controls matched, with 5 duplicate records retained separately. GEO59 completed the offline whole-index census of the **6,261,558,739-byte** Arquivo.pt index (**18,338,146 records**), context-bound comparator hardening and validation pre-registration. **GEO59.1 retrieval remains unapproved and unexecuted.** |
 | Conflict and safety research | GEO58.3 conflict closure: 14 conflict targets, 32 verified payloads, 24 pairs, 23 attributed-footer token-only near-duplicates and 1 meaningful difference, bounded to that sample. GEO59 comparator: 27/27 synthetic tests including legacy HTML context, complete rule identity and field predicates; research-only, not a production policy. |
 | Storage migration | Migration to the dedicated encrypted research workspace accepted under GEO51 Gate 1; Gate 2 cleanup complete and owner-accepted on 2nd January 2027; reboot/crash recovery checks remain deferred maintenance |
 | Recovery study | R10/R3 Phase 0 sampling, Phase 1 synthetic hardening and Phase 2 target-truth preparation complete and privately frozen; Stage A and real M0 to M4 execution remain on **HOLD**; owner has rejected bulk manual review of 200 labels |
-| Current strategic review | GEO60 review (proposed, not yet owner-accepted) recommends balanced incremental delivery, planning consolidation, a reproducible private demo, an evidence/uncertainty layer and automation-first selective review. See [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md). |
+| Current direction and work packages | **Option C balanced incremental delivery accepted** with the Long-Term Preservation and Open Development Mandate; W1-W5 accepted as the development sequence subject to documented boundaries. W1 planning consolidation and W2 reproducible demonstration are complete; W3 evidence/uncertainty architecture proposal is published and not activated; W4 and W5 remain on the roadmap but are not commenced. See [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md). |
 | Synthetic validation | Current hosted CI run `53262697344` (run 273): all six Ubuntu 26.04 compatibility jobs passed at code commit `e0b27a9`. Repository has 80 test modules and 517 discovered test method definitions; exact run logs and historical baselines remain in [Current Project Status](docs/CURRENT-STATUS.md). |
 
 See [Current Project Status](docs/CURRENT-STATUS.md) for the full dated record,
@@ -176,28 +185,15 @@ CI references, limitations and approval gates.
 
 ## 🗺️ Roadmap
 
-The [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) proposes a balanced
-incremental path: **stabilise the existing private test-bed demonstration, add
-an evidence and uncertainty layer to the browser, replace bulk manual review
-with automation-first selective review for future studies, and keep external
-retrieval and full-collection expansion behind separate gates.** These are
-proposals for owner consideration, not accepted roadmap decisions; existing
-HOLD conditions remain in force.
+**Option C balanced incremental delivery has been accepted as the strategic direction**, together with the Long-Term Preservation and Open Development Mandate and the W1-W5 development sequence, subject to each package's documented implementation and approval boundaries. The sequence is: **W1 planning consolidation (complete); W2 reproducible private test-bed demonstration (complete); W3 evidence and uncertainty architecture proposal (published, not activated); W4 automation-first selective adjudication protocol (on roadmap, not commenced); W5 local supplement and partitioned-scale design (on roadmap, not commenced).** External retrieval and full-collection expansion remain separate gates, and all existing HOLD conditions remain in force.
 
-1. **Consolidate current planning truth** and preserve historical evidence
-   without contradictory current instructions.
-2. **Demonstrate the verified bounded test bed** reproducibly in private.
-3. **Make evidence and uncertainty inspectable** for references, conflicts,
-   missing resources and versions without automatic substitution.
-4. **Keep R10/R3 frozen on HOLD** until the owner decides whether to archive it
-   or authorise a separately pre-registered selective-review protocol.
-5. **Plan for scale, open interfaces, backup and long-term stewardship
-   separately.** Documented schemas and adapter boundaries should be designed
-   for reuse without premature generalisation. The 1 TB source and 2 TB working
-   drives are not installed; no substantial download or erasure decision is
-   authorised. GEO59.1 retrieval remains a separate unapproved gate.
+1. **W1 planning consolidation** established the current reading path, glossary, licensing/attribution boundaries and negative-results index while preserving historical evidence and untracked drafts.
+2. **W2 demonstration** provides verified public synthetic reproduction and read-only private test-bed verification.
+3. **W3 proposal** researches standards, reusable interfaces, versioned schemas, compatibility, provenance, migration and independent verification without implementing or activating them.
+4. **Keep R10/R3 frozen on HOLD** unless a separately pre-registered future methodology is authorised; W4 has not commenced.
+5. **Plan for scale, open interfaces, backup and long-term stewardship separately.** Full-collection scalability remains unproven; the 1 TB source and 2 TB working drives are not installed, no substantial download or erasure decision is authorised, and GEO59.1 retrieval remains a separate unapproved gate.
 
-See the [roadmap](docs/ROADMAP.md), [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) and [research register](docs/RESEARCH-REGISTER.md).
+See [W2 demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md), [W3 proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md), the [roadmap](docs/ROADMAP.md), [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) and [research register](docs/RESEARCH-REGISTER.md).
 
 ## 🚀 Try It
 
@@ -242,7 +238,12 @@ preview publicly.
 | [GEO56 Payload Recovery Pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md) | Approved bounded historical payload recovery and verified aggregate results |
 | [GEO58.3 Research Closure](docs/GEO58.3-RESEARCH-CLOSURE.md) | Consolidated conflict recovery, comparison findings, corrected totals and interpretation limits |
 | [GEO59 Offline Safety Census](docs/GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md) | Whole-index census, context-bound comparator, validation pre-registration and unapproved GEO59.1 gate |
-| [GEO60 Strategic Review](docs/GEO60-STRATEGIC-REVIEW.md) | Proposed strategic direction, feature map audit, architecture review, source strategy and next work packages |
+| [GEO60 Strategic Review](docs/GEO60-STRATEGIC-REVIEW.md) | Accepted Option C direction, feature map audit, architecture review, long-term viability, source strategy and W1-W5 boundaries |
+| [Glossary](docs/GLOSSARY.md) | Shared terminology for preservation, identity, evidence and work packages |
+| [Licensing and Attribution](docs/LICENSING-AND-ATTRIBUTION.md) | AGPL software licence, archive-content boundaries, attribution and third-party policy |
+| [Negative Results and Rejected Approaches](docs/NEGATIVE-RESULTS-AND-REJECTED-APPROACHES.md) | Explicit index of rejected approaches, corrected failures and unresolved matters |
+| [W2 Reproducible Test-Bed Demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md) | Public synthetic reproduction and private read-only verification baseline |
+| [W3 Evidence and Uncertainty Architecture Proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md) | Research-first proposal for versioned evidence records, interfaces, migration and verification |
 | [Historical 2022 Implementation](https://github.com/NixMcRetro/GeoCities/tree/2022-archived) | Preserved original pipeline and history; do not execute unreviewed scripts |
 
 ## 🛡️ Preservation Principles

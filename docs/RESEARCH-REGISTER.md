@@ -432,7 +432,7 @@ inventory/migration-plan maps.
 
 ## 11. GEO60 Strategic Roadmap, Feature Map and Architecture Addendum (2nd January 2027)
 
-**Status:** proposed strategic review published for owner consideration; recommendations are not accepted or activated. Full report: [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md).
+**Status:** review record accepted by the owner on 2nd January 2027 as the Option C balanced incremental direction with W1-W5 subject to documented implementation and approval boundaries. Its findings are retained below; unaccepted recommendations are not activated. Full report: [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md).
 
 ### Principal Findings
 
@@ -441,7 +441,7 @@ inventory/migration-plan maps.
 - The largest missing capability is a reversible, first-class evidence and uncertainty record linking original references, candidates, temporal context, decisions and reasons in the browser. The pilot's in-memory manifest is near its practical scale limit at the test-bed size.
 - Bulk manual review of 200 R10/R3 labels conflicts with the owner's workload preference. Future methodologies should use deterministic evidence checks, selective risk-based adjudication, blind packets and stratified quality assurance rather than changing frozen R10/R3.
 - Planning documents duplicate milestone prose and contain stale status (README progress, ARCHITECTURE checkpoint, RESEARCH-REGISTER Gate 2, backup wording); consolidate current truth and preserve historical evidence separately.
-- Current N100 environment is adequate for bounded test-bed work (4 vCPU, about 15 GiB RAM, 432 GiB free on Samsung, Python 3.14.4/SQLite 3.46.1) but not full-main-collection scale; planned 1 TB and 2 TB drives remain uninstalled.
+- Current N100 environment is adequate for bounded test-bed work (4 vCPU, about 15 GiB RAM, 432 GiB free on Samsung, Python 3.14.4/SQLite 3.46.1). Full-collection scalability remains unproven: capacity estimates show the current filesystem cannot simultaneously hold the 688.7 GB compressed corpus plus expanded/indexed working data, and no full-collection ingestion or benchmark has been run; planned 1 TB and 2 TB drives remain uninstalled and selective/partitioned approaches require separate measurement and approval.
 
 ### Proposed Questions, Decisions and Next Actions
 
@@ -450,3 +450,19 @@ inventory/migration-plan maps.
 - **Proposed work packages:** W1 planning/state consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty records in the maintained pilot; W4 automation-first selective adjudication protocol proposal; W5 local-supplement and partitioned-scale design. No original-data processing, download, retrieval or deployment is authorised by these proposals.
 - **Genuine owner decisions:** accept/revise strategic path; decide GEO59.1 separately; decide R10/R3 disposition; confirm durable off-N100 backup state before N100 erasure; approve/defer local supplement processing and hardware; decide whether obsolete experiments/tests may be archived from active maintenance.
 - **Unresolved questions:** user-facing temporal/version uncertainty; minimum evidence before showing candidate alternatives; independent capture-time/source evidence; authenticity and archive-generated modification classification; reconstruction quality metrics beyond link counts; native scale boundary and backup verification.
+
+
+## 12. GEO60 W1-W3 Follow-Up Addendum (2nd January 2027)
+
+**Status:** W1 planning consolidation and W2 reproducible private test-bed demonstration are complete; W3 is published as a research-first architecture proposal only and is not implemented or activated. W4 and W5 remain on the roadmap without commencement. Option C, the Long-Term Preservation and Open Development Mandate and the W1-W5 sequence were owner-accepted on 2nd January 2027.
+
+- **W1 planning consolidation:** published the [Glossary](GLOSSARY.md), [Licensing and attribution](LICENSING-AND-ATTRIBUTION.md), [Negative results and rejected approaches](NEGATIVE-RESULTS-AND-REJECTED-APPROACHES.md) and a current reading path in the [README](../README.md). Corrected stale/contradictory status statements without deleting historical evidence or untracked GEO58 drafts. Corrected the Arquivo.pt index description to **6,261,558,739 bytes and 18,338,146 records separately**, and replaced categorical impossibility wording with the accurate position that full-collection scalability is **unproven**: current free capacity cannot simultaneously hold the 688.7 GB compressed corpus plus expanded/indexed working data, and no full-collection ingestion or benchmark has been run.
+- **W2 reproducible demonstration:** documented the deterministic public synthetic reproduction and read-only private verification baseline in [W2 reproducible test-bed demonstration](W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md). The deterministic synthetic TAR.GZ source is 471 bytes with SHA-256 `0d10443bc85a0aeebb5450a1637f924f6c18d8d3585dd3e226757c7fa2fa6a93`; build/verify-workspace/reference-audit/redirect-audit/missing-audit/verify-browse all completed with exit 0; 5 entries produced 4 distinct payloads, 447 payload bytes, 420 stored bytes, 27 deduplicated bytes and 1 missing reference; verify-workspace PASS pins were manifest `1c4d4926b2ab329b9c91a56100c20569a4be1039d4e62c2925e25eff6522bd49` and summary `29dfe07155e53fcb9116b80a69fd8af1d87d2730aa16bd8f54d65e9f60f59b25`; `tests.test_international_pilot` passed 20 tests in 26.514 s. Read-only verification of the retained three-archive `Geo24-JCN` baseline passed with 82,071 records, 70,310 payload objects, 77,519 presentation files, 604,346 missing references and 9,362 source-affine references at unchanged manifest/summary pins; verify-workspace took 41.55 s at 926,004 KiB peak RSS and verify-browse took 12.84 s at 926,032 KiB peak RSS with 76 route checks. Detailed private W2 receipts/logs remain outside Git.
+- **W3 architecture proposal:** [W3 evidence and uncertainty architecture proposal](W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md) reviews candidate standards (PROV-O/PROV-DM, OAIS, PREMIS, BagIt, OCFL, WARC, Memento, URI/WHATWG/HTML, RFC 3339/ISO 8601, JSON Schema, JCS) and proposes record families, interfaces, versioned schema direction, compatibility and migration policy, provenance/uncertainty semantics, independent-verification requirements and measurable acceptance criteria. **Proposal only:** no schema, store, UI, policy or architecture change is activated.
+- **Open questions and limits:** external standards require a current public-document and licence review before any schema freeze; canonicalisation choice (JCS versus a narrower canonical JSON encoding), stable identifier scope, temporal precision/uncertainty representation, privacy projection, generic-versus-GeoCities profile boundary and any second concrete reuse case remain unresolved. No full-collection scale, production integration, GEO59.1 retrieval, frozen R10/R3 change or original-data mutation is authorised by W1-W3.
+
+### Decisions, Limits and Next Actions
+
+1. Review the W3 proposal and its open research questions before authorising any prototype; preserve it as proposal-only until then.
+2. Keep all existing GEO59.1, R10/R3, preservation, infrastructure and production HOLD conditions unchanged.
+3. W4 and W5 remain roadmap items and must not commence without separate owner approval and their documented gates.

@@ -23,7 +23,7 @@ replaces, [CURRENT-STATUS.md](CURRENT-STATUS.md),
 [PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md),
 [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and [ROADMAP.md](ROADMAP.md).
 
-**GEO60 note (2nd January 2027, proposals only):** this document remains the dated 1st January 2027 baseline for scope, storage feasibility and upstream review. Later GEO58/GEO59 evidence and the proposed balanced incremental roadmap, feature matrix and architecture recommendations are consolidated in the [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md). The GEO60 proposals do not alter the storage analysis or authorise new processing, downloads or hardware changes.
+**GEO60 note (2nd January 2027; accepted strategic direction, with storage and processing gates unchanged):** this document remains the dated 1st January 2027 baseline for scope, storage feasibility and upstream review. Later GEO58/GEO59 evidence, the owner-accepted Option C balanced incremental direction, the W1-W5 development sequence, feature matrix and architecture recommendations are consolidated in the [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md). W1 and W2 are complete, W3 is a proposal only and W4/W5 are not commenced; acceptance does not alter the storage analysis or authorise new processing, downloads or hardware changes. Full-collection scalability on accessible hardware remains unproven rather than inherently impossible; capacity estimates and future measured streaming/partitioned designs must be evaluated separately.
 
 ## 1. Current Implementation Against the Objective
 
