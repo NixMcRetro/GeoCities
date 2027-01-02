@@ -38,6 +38,14 @@ class W5DemoError(RuntimeError):
     pass
 
 
+def _file_sha256(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1 << 20):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def _tree_bytes(root: Path, *, allow_symlinks_in=()):
     if not root.exists():
         return 0
@@ -142,8 +150,8 @@ def run_child(name: str, command: list, cwd: Path, env: dict,
         "returncode": proc.returncode,
         "wall_ms": max(1, (end - start + 500_000) // 1_000_000),
         "peak_rss_kib": int(rusage.ru_maxrss),
-        "stdout_hash": hashlib.sha256(stdout_path.read_bytes()).hexdigest(),
-        "stderr_hash": hashlib.sha256(stderr_path.read_bytes()).hexdigest(),
+        "stdout_hash": _file_sha256(stdout_path),
+        "stderr_hash": _file_sha256(stderr_path),
     }
     if proc.returncode != 0:
         stderr = stderr_path.read_text(encoding="utf-8", errors="replace")[-1000:]
@@ -349,7 +357,7 @@ def run_demonstration(protocol_path, fixtures_dir, output_dir, controls_module="
                 raise W5DemoError("network_attempts_in_append")
             for rel_path, sha in base_segment_hashes.items():
                 p = store_dir / rel_path
-                if not p.is_file() or p.is_symlink() or hashlib.sha256(p.read_bytes()).hexdigest() != sha:
+                if not p.is_file() or p.is_symlink() or _file_sha256(p) != sha:
                     raise W5DemoError("s10_base_segment_changed:" + rel_path)
             final_build_receipt = build_append
         else:
@@ -487,7 +495,7 @@ def run_demonstration(protocol_path, fixtures_dir, output_dir, controls_module="
                               else [scenario_spec["corpus"]]),
             "input_hashes": [
                 {"path": Path(p).name,
-                 "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest(),
+                 "sha256": _file_sha256(Path(p)),
                  "bytes": Path(p).stat().st_size}
                 for p in input_files],
             "input_bytes": input_bytes,

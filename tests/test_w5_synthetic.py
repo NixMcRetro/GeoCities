@@ -328,6 +328,14 @@ class W5StoreDisclosureTests(unittest.TestCase):
 
 
 class W5DemoWorktreeTests(unittest.TestCase):
+    def test_file_sha256_matches_hashlib(self):
+        from geocities_rebuild import w5_demo
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "blob.bin"
+            payload = b"abc\n" * 500000
+            p.write_bytes(payload)
+            self.assertEqual(w5_demo._file_sha256(p), hashlib.sha256(payload).hexdigest())
+
     def test_deterministic_manifest_streams_hashes_and_skips_index(self):
         from geocities_rebuild import w5_demo
         with tempfile.TemporaryDirectory() as temp:
