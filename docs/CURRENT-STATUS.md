@@ -4,16 +4,16 @@ _Last updated: 2nd January 2027 (AEDT unless otherwise noted)._
 
 A preservation-first, private/local reconstruction of GeoCities from the Archive Team collections. See the [README](../README.md) for the project overview and the [current handover](HANDOVER.md) for restart details.
 
-## 📊 Current Snapshot
+For a concise new-chat restart map, see the [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). The former GEO56.1 recovery and GEO57 editorial milestones are complete; any GEO58 conflict-target retrieval requires a fresh, exact owner approval.\n\n## 📊 Current Snapshot
 
 | Item | Current State |
 | --- | --- |
 | Phase | **Alpha** - preservation-first, private/local reconstruction |
 | Ultimate objective | A historically faithful, practically browsable private GeoCities reconstruction, potentially incorporating the full Archive Team collection and complementary sources |
 | Current test bed | Bounded ~18 GB source collection used for research, development and validation; interim milestone, not project completion |
-| Latest accepted milestones | **GEO56.1** bounded payload retrieval (COMPLETE, 28/28 records verified); **GEO55** offline external evidence pilot (COMPLETE); **GEO49 Gate 2** cleanup (owner-accepted PASS); **R10/R3 Phase 2** target-truth preparation (COMPLETE, Stage A HOLD); **GEO51 Gate 1** storage migration (owner-accepted PASS) |
-| Active work | **GEO56.1** bounded payload retrieval (COMPLETE, 28/28 records verified); **R10/R3** missing-reference/shared-resource research (Stage A HOLD); documentation and aggregate reporting |
-| Immediate decision needed | Owner/human confirmation of frozen truth labels and explicit Stage A approval. No further external retrieval is approved beyond GEO56.1; conflict targets and wider searches require separate scope approval |
+| Latest accepted milestones | **GEO57** editorial standard and repository prose refresh (COMPLETE); **GEO56.1** bounded historical payload recovery (COMPLETE, 28/28 records verified); **GEO55** offline external evidence pilot (COMPLETE); **GEO49 Gate 2** cleanup (owner-accepted PASS); **GEO51** persistent service (operational); **R10/R3 Phase 2** preparation (COMPLETE, real Stage A HOLD) |
+| Active work | GEO56.1 and GEO57 COMPLETE; next research gate **GEO58** proposed only (14 digest-conflict targets); R10/R3 real Stage A remains HOLD. No new private-target retrieval authorised |
+| Immediate decision needed | First investigate GEO58 conflicting historical versions privately and prepare a bounded, explicit approval request; **no new retrieval approved**. Stage A remains HOLD behind its separate human-review and owner-approval prerequisites, not an immediate 200-item owner task |
 | Safety posture | Originals immutable; no archived-code execution; no live-web fallback; no automatic substitution; no public deployment; no bulk downloads without approval |
 
 ## 🚧 Active Work, Next Steps, and Blockers
