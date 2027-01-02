@@ -1,6 +1,6 @@
 # 🔬 GEO60.3 - W3 Independent Conformance, Privacy and Integrity Review
 
-**Status:** research-only adversarial review and targeted corrections completed 2nd January 2027. Baseline reviewed: published HEAD `a60608f134a235b3fa9ef4f269a9b8730b7ccbdb` and code commit `4cb4ae2a9d146211eec91b3a92e0d27b4db71ff6`. Corrections are published in commit `db055fe0e5f5c2aac0fcdb3ce98cb69ebcb60534` and subsequent documentation-only commits. No production schema, browsing, reconstruction selection, frozen study or held external access was activated. All original 1.0 fixtures and schema remain preserved.
+**Status:** research-only adversarial review and targeted corrections completed 2nd January 2027; **conditional research-only acceptance granted by independent ChatGPT review** as recorded in Section 10. Baseline reviewed: published HEAD `a60608f134a235b3fa9ef4f269a9b8730b7ccbdb` and code commit `4cb4ae2a9d146211eec91b3a92e0d27b4db71ff6`. Corrections are published in commit `db055fe0e5f5c2aac0fcdb3ce98cb69ebcb60534` and subsequent documentation-only commits. No production schema, browsing, reconstruction selection, frozen study or held external access was activated. All original 1.0 fixtures and schema remain preserved.
 
 ## 1. Review Scope and Method
 
@@ -115,3 +115,26 @@ The GEO60.2 retained-baseline measurement (695,779 records, 1,198.42 MiB JSONL, 
 ## 9. Review Conclusion
 
 The GEO60.3 review found and corrected material privacy and conformance defects in the research-only W3 prototype. The corrected design is suitable as a **research-only baseline for further review and bounded synthetic work**, not for production activation, real private disclosure or browsing integration. A further narrow correction is recommended before any real-publication use to add formal review/user procedure for scope and allowlist selection, and optionally signatures/key management if disclosure authenticity is required. W4/W5 remain uncommenced and all GEO59.1, R10/R3, infrastructure, preservation and production HOLD conditions remain unchanged.
+
+
+## 10. GEO61 Independent Acceptance Record and Additional Findings
+
+**Acceptance status:** ChatGPT independently reviewed the GEO60.3 review archive and granted **conditional research-only acceptance** on 2nd January 2027. W3 remains research-only and is not activated in production browsing, reconstruction, selection policy, frozen studies or real private disclosure. W3 implementation should not be reopened unless a specific blocking defect emerges.
+
+Independent review results recorded:
+
+- GEO60.3 review archive SHA-256 matched the published value.
+- All 30 internal manifest entries verified.
+- 21/21 producer and verifier test methods passed in the independent review.
+- 17/17 canonical conformance vectors passed.
+- 28/28 schema fixture records validated using `jsonschema` 4.26.0.
+- Live GitHub HEAD and all six hosted CI jobs were independently confirmed.
+
+Additional findings recorded and carried forward:
+
+1. **In-memory verifier graph:** verifier graph processing retains record identities and relationships in memory, so strictly bounded memory independent of record count is **not established**. Carry this resource finding to W5.
+2. **In-memory public disclosure generation:** public disclosure generation currently loads complete record collections into memory. Carry this resource finding to W5.
+3. **Residual correlation risk:** public graph structure and permitted semantic categories may still enable correlation even after private ID removal. This remains a documented privacy residual limitation; no real private disclosure or public graph publication is authorised, and any future real-disclosure proposal requires explicit review/mitigation.
+4. **Independent test scope limitation:** seven adapter tests and the existing pilot regression suite were not independently rerun because the review archive lacked the required pilot implementation. Local/pilot test results remain recorded evidence, but independent archive verification is bounded to the included producer/verifier tests and fixtures.
+
+These findings do not reopen W3 implementation. The W3 1.1 research-only baseline remains conditionally accepted; W4 research/proposal is separate, W5 carries the resource findings, and all production/frozen-study/retrieval HOLD conditions remain unchanged.

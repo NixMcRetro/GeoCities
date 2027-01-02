@@ -111,6 +111,8 @@ The disclosure builder refuses to place the audit receipt inside the public disc
 | Private audit receipt accidentally published | Builder refuses audit path inside public output; docs and package layout keep it outside | Test asserting rejected inside path and output cleanup | Operators could still copy an audit file separately; procedural control remains |
 | Disclosure authenticity/repudiation | Content hashes and canonical receipts detect alteration; no digital signature or trusted timestamp | Receipt hash mismatch tests | An attacker who can replace both manifest and receipt can create a different self-consistent disclosure; signatures/key management remain future work |
 | Resource exhaustion during privacy verification | Bounded manifest/receipt/record reads and streaming records | Record-size/manifest limits tests | Large valid public disclosures still consume linear disk/time; no service is exposed |
+| Correlation through public graph structure or permitted semantic categories | Minimised public IDs, positive allowlist and no private graph publication | GEO61 independent acceptance finding; no real disclosure authorised | Even sanitised graph topology and allowed semantic categories may enable correlation; real private disclosure remains prohibited pending review and mitigation |
+| Collection-wide memory during disclosure/verification | Bounded per-record reads and explicit limits | GEO60.3 tests; GEO61 acceptance findings | Public disclosure generation loads complete collections in memory and verifier graph holds identities/relationships in memory; strictly bounded record-count-independent memory is unestablished and carried to W5 |
 
 ## 5. Safe Usage Rules
 
