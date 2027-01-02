@@ -181,7 +181,7 @@ owner-reported possession, not verified archive completeness or content fixity.
   derive from IA closing crawl/Archive Team and are not independent captures.
   Do not duplicate existing Archive Team/Latecomer/Santiago/JCN payloads.
 
-## 5. Recommended next recovery step
+## 5. Recommended next recovery step (GEO55 checkpoint)
 
 1. **Targeted payload verification for hit candidates** (separate approval; not
    executed here): begin with the **23 exact targets without digest conflict**
@@ -198,3 +198,9 @@ owner-reported possession, not verified archive completeness or content fixity.
 4. Keep this external-evidence layer separate from the frozen Phase 2
    labels/Stage A experiment; any future external-evidence reclassification must
    be separately recorded, not silently merged.
+5. **Later GEO56.1 update (2nd January 2027):** the 23 exact non-conflict targets
+   (28 records) were subsequently retrieved and verified under separate owner
+   approval; all 28 raw payloads matched archive digests and expected content
+   types. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
+   The 14 digest-conflict targets, 161 no-hit targets and wider searches remain
+   outside that approval.

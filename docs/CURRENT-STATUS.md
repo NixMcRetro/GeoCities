@@ -11,23 +11,23 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | Phase | **Alpha** - preservation-first, private/local reconstruction |
 | Ultimate objective | A historically faithful, practically browsable private GeoCities reconstruction, potentially incorporating the full Archive Team collection and complementary sources |
 | Current test bed | Bounded ~18 GB source collection used for research, development and validation; interim milestone, not project completion |
-| Latest accepted milestones | **GEO55** offline external evidence pilot (COMPLETE); **GEO49 Gate 2** cleanup (owner-accepted PASS); **R10/R3 Phase 2** target-truth preparation (COMPLETE, Stage A HOLD); **GEO51 Gate 1** storage migration (owner-accepted PASS) |
-| Active work | **GEO56** targeted external payload recovery (HOLD pending privacy approval); bounded missing-reference/shared-resource research; documentation maintenance |
-| Immediate decision needed | Specific owner approval for the **28-request GEO56 batch** (or a narrower/declined scope); then owner/human confirmation of frozen truth labels and explicit Stage A approval |
+| Latest accepted milestones | **GEO56.1** bounded payload retrieval (COMPLETE, 28/28 records verified); **GEO55** offline external evidence pilot (COMPLETE); **GEO49 Gate 2** cleanup (owner-accepted PASS); **R10/R3 Phase 2** target-truth preparation (COMPLETE, Stage A HOLD); **GEO51 Gate 1** storage migration (owner-accepted PASS) |
+| Active work | **GEO56.1** bounded payload retrieval (COMPLETE, 28/28 records verified); **R10/R3** missing-reference/shared-resource research (Stage A HOLD); documentation and aggregate reporting |
+| Immediate decision needed | Owner/human confirmation of frozen truth labels and explicit Stage A approval. No further external retrieval is approved beyond GEO56.1; conflict targets and wider searches require separate scope approval |
 | Safety posture | Originals immutable; no archived-code execution; no live-web fallback; no automatic substitution; no public deployment; no bulk downloads without approval |
 
 ## Active Work, Next Steps, and Blockers
 
 ### Active Work
 
-- **GEO56 - Targeted historical payload recovery research (HOLD):** official Arquivo.pt original-payload retrieval requires the private target URL and capture timestamp in the request path. Research found no documented WARC filename/offset-only public retrieval endpoint and no publicly hosted Arquivo.pt Geocities WARC files. No private target URL was sent and no payload was fetched. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
+- **GEO56.1 - Bounded historical payload retrieval (COMPLETE):** owner-approved 28 sequential HTTPS GET requests to the official Arquivo.pt original-payload endpoint for the 23-target non-conflict batch. All **28/28 records across 23/23 targets** verified as raw original payloads: 28 HTTP 200 expected Content-Type/magic matches, identity encoding, raw Base32 SHA-1 matched each CDXJ archive digest, independent SHA-256 recorded, and **464,688 response body bytes** received and stored privately. Five two-record targets were byte-identical pairs; all versions were preserved separately. No redirects, HTTP errors or suspected archive-generated responses occurred. No content was rendered or executed, no substitution occurred, and the 14 digest-conflict targets, variant-only targets and wider searches were untouched. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 - **R10/R3 - Missing-reference and shared-resource recovery study:** Phase 0 baseline verification/sampling, Phase 1 synthetic hardening and Phase 2 target-truth preparation are complete. The private truth labels are frozen after an isolated automated evidence-only review, not human adjudication; Stage A and real M0 to M4 execution remain on HOLD.
 - **Documentation and research records:** keep this status, the [research register](RESEARCH-REGISTER.md), [roadmap](ROADMAP.md), [handover](HANDOVER.md) and public aggregate reports current without publishing private evidence.
 
 ### Next Steps
 
-1. **GEO56 decision:** obtain specific approval to issue 28 sequential HTTP GET requests (23 private target URLs / 28 exact records) to Arquivo.pt original-payload replay URLs, at least 1 second apart, or decline/narrow the request. If approved, retrieve raw original payloads, verify archive digests and SHA-256, classify archive-generated/error/redirect responses, preserve provenance privately and report aggregate results.
-2. **Conflict targets:** handle the 14 exact targets with digest conflicts separately, preserving every version and never auto-selecting a winner.
+1. **GEO56.1 follow-up:** no further external retrieval is currently authorised. Keep the recovered batch private and separate; any proposal for the 14 digest-conflict targets, variant-only targets or wider external searches requires a new scope and explicit approval, with no automatic version winner.
+2. **Conflict policy:** if separately approved later, handle each digest-conflict target by preserving all versions separately and never auto-selecting a winner.
 3. **R10/R3 confirmation:** complete owner/human confirmation of the frozen target truth; only then consider explicit Stage A approval. Do not start real candidate generation, scoring, Stage A, Stage A2 or holdout evaluation beforehand.
 4. **Preservation gaps:** establish durable off-N100 copies for the four restricted supplement archives (~17.52 GB) and optionally the refreshed local package; complete owner read-only diagnostics before any N100 disposal decision.
 5. **Future expansion:** plan against the not-yet-installed 1 TB source and 2 TB working drives; no substantial downloads, NAS mounts, USB transfers or infrastructure changes without separate approval.
@@ -36,7 +36,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 
 | Blocker / Deferred Item | Impact | Required Resolution |
 | --- | --- | --- |
-| **GEO56 privacy gate** | Target-specific retrieval cannot proceed; any request transmits private target URLs/timestamps to Arquivo.pt | Specific owner approval or a genuinely non-disclosing route; no request until approved |
+| **GEO56 follow-up scope** | 14 digest-conflict targets, variant-only targets and wider external searches are not approved; the recovered batch cannot be auto-substituted | Separate scoped approval; preserve all conflict versions; no automatic winner selection |
 | **R10/R3 target-truth confirmation and Stage A approval** | Real M0 to M4/Stage A evaluation remains on HOLD | Owner/human review of frozen truth, independence/leakage/temporal controls and resource plan, then explicit approval |
 | **Independent preservation backup** | N100 is not yet safe to erase; four restricted supplement archives and the refreshed package are not fully backed up off-N100 | Durable independent copies outside the N100; owner read-only diagnostics |
 | **Deferred maintenance** | GEO51 post-activation Desktop round-trip, crash restart, delayed-unlock, cold-boot and in-flight workload recovery are not accepted | Separate approved maintenance window; do not treat activation as recovery qualification |
@@ -52,7 +52,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | Reference and missing-resource audit | 1,057,027 parsed reference occurrences; 604,346 missing references including 483 conflicts; 978 exact-URL conflict keys; 9,362 source-affine references; 192 meta-refresh elements classified | Candidate/observation evidence only; no automatic identity mapping or substitution |
 | R10/R3 frozen study inputs | 200 private targets across 8 strata; 6,127 provenance occurrences; 100 masked-holdout truth records; 200 private evidence packets | Private outside Git; not modified by external-evidence work |
 | GEO55 Arquivo.pt offline index pilot | 6,261,558,739-byte verified CDXJ source; **39/200 targets have at least one index candidate** (37 exact-URL, 17 variant, 2 variant-only); 161/200 no hit; 23 digest-conflict groups affect 14 targets | Candidates only: no payload fetched, no identity confirmed; 36 `warc/revisit` rows; timestamps 2009 to 2010 with folder-derived caveat |
-| GEO56 retrieval-selected batch | 23 targets without digest conflict; 28 exact records (18 one-record, 5 two-record same-digest); 23 unique URLs/digests; 0 revisits; CDXJ compressed length sum 178,417 bytes | Awaiting approval; not recovered payload bytes |
+| GEO56.1 recovered batch | **28/28 exact records across 23/23 targets verified as raw original payloads**; 23 unique archive digests and SHA-256 hashes; 5 byte-identical two-record targets; **464,688** response body bytes received/stored (272,280 unique target bytes); CDXJ compressed length sum 178,417 bytes | All HTTP 200, expected Content-Type/magic, identity Content-Encoding, raw Base32 SHA-1 matched CDXJ; 0 redirects/errors/archive-generated responses; private external-recovery evidence layer only; no substitution |
 | Synthetic and hardening validation | Latest recorded cumulative baseline (15th December 2026): 410 distinct test identities, 408 passed, 2 documented capability skips; later GEO49/Phase 2 hardening added targeted synthetic tests and reported CI runs | Full compatibility workflow has six jobs (non-scale + five scale shards); docs-only commits do not trigger CI |
 | Latest cited compatibility evidence | Run `53130811746`: all six jobs successful at code commit `5d0145b`; Phase 2 staged implementation reported CI `53165514973` success at `8aacd6d` | Synthetic/automated and owner-receipt evidence remain distinct; verify current head/logs on restart |
 
@@ -79,7 +79,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | [Scope assessment](SCOPE-ASSESSMENT.md) | Current functionality versus objective, main-collection necessity, necessary/deferred stages and upstream project review |
 | [Historical addressing and resolution](HISTORICAL-ADDRESSING-AND-RESOLUTION.md) | URL resolution, shared resources, redirects, username/neighbourhood identity evidence and research gaps |
 | [Research register](RESEARCH-REGISTER.md) | Durable register of questions, sources/upstreams, findings, experiments, decisions and next actions |
-| [GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md), [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md) | Public aggregate records of the Arquivo.pt index lookup and approval-gated payload retrieval research |
+| [GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md), [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md) | Public aggregate records of the Arquivo.pt index lookup and completed GEO56.1 bounded payload retrieval |
 | [GEO49.2 storage migration](GEO49.2-STORAGE-MIGRATION.md), [GEO49 recovery/migration](GEO49-RECOVERY-AND-MIGRATION.md), [security review](GEO49-SECURITY-REVIEW.md), [owner runbook](GEO49-OWNER-RUNBOOK.md), [test results](GEO49-TEST-RESULTS.md), [acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md), [Gate 2 cleanup](GEO49-GATE2-CLEANUP-PROPOSAL.md) | Storage migration, security, operations, evidence and cleanup records |
 | [GEO51 persistent OpenCode service](GEO51-PERSISTENT-OPENCODE-SERVICE.md) | Persistent-service proposal and owner runbook |
 | [R10/R3 study plan](R10-R3-RECOVERY-STUDY-PLAN.md), [Phase 0 results](R10-R3-PHASE0-RESULTS.md), [Phase 0 verification](R10-R3-PHASE0-VERIFICATION.md), [Phase 2 proposal](R10-R3-PHASE2-PROPOSAL.md), [Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md), [truth preparation](R10-R3-PHASE2-TRUTH-PREP.md) | Bounded missing-reference recovery study, frozen inputs and on-HOLD Stage A readiness |
@@ -163,13 +163,13 @@ Dates use ordinal day names (for example, 2nd January 2027), headings use title 
 - The NAS is **not mounted on the N100**; external USB is temporary transport only with separate approval; persistent indexes/data stay on Samsung.
 - macOS flags Arquivo.pt with a malware warning; **do not bypass macOS security protections**. Continue direct verified acquisition via the N100 and treat external archival content as untrusted.
 
-##### Next Recovery Step
+##### Subsequent Recovery Step
 
-Separately approved targeted payload retrieval and SHA-256 verification begins with the **23 exact targets without digest conflict**, then handles the **14 conflict targets separately**. Raw index, target identifiers, detailed evidence/conflicts and NAS inventory JSON remain private outside Git. Aggregate report: [GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md).
+Separately approved targeted payload retrieval and SHA-256 verification was completed by GEO56.1 below for the **23 exact targets without digest conflict**; the **14 conflict targets remain separate and unapproved**. Raw index, target identifiers, detailed evidence/conflicts and NAS inventory JSON remain private outside Git. Aggregate report: [GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md).
 
 #### GEO56 - Targeted Historical Payload Recovery Research - Hold
 
-**Status:** **HOLD** - pending specific privacy approval; no payload retrieved.
+**Status:** HISTORICAL - HOLD pending specific privacy approval at this checkpoint; superseded by the GEO56.1 approved retrieval on 2nd January 2027.
 
 ##### Retrieval Research
 
@@ -204,6 +204,14 @@ Approval is requested for **28 sequential HTTP GET requests** to official Arquiv
 - The **14 exact targets with digest conflicts** are excluded from this request and will be handled separately without auto-selecting a winner.
 
 See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
+
+#### GEO56.1 - Bounded Historical Payload Retrieval - Complete
+
+**Status:** COMPLETE - owner-approved 28-request retrieval completed with 28/28 records verified.
+
+Owner approval on 2nd January 2027 authorised disclosure of the 23 selected historical target URLs and capture timestamps to Arquivo.pt for the 28 specified original-payload HTTP GET requests. Requests were restricted to HTTPS and the approved `https://arquivo.pt/noFrame/replay/<timestamp>id_/<url>` endpoint, serialized with at least 1 second spacing, one attempt per record (retry limit 0), 30 second socket timeout, 60 second request deadline, 4 MiB raw and 16 MiB decoded limits, no redirect following, and no rendering, execution or embedded-resource loading.
+
+Results: **28/28 records across 23/23 targets** verified as raw original payloads; all HTTP 200; expected Content-Type and payload magic matched for GIF, HTML, JPEG and MIDI; Content-Encoding was identity/absent; raw Base32 SHA-1 matched each CDXJ archive digest; independent SHA-256 was computed and rechecked; five two-record targets were byte-identical pairs; **464,688 actual response body bytes** received and stored read-only (272,280 unique target bytes; CDXJ compressed length reference 178,417 bytes); 0 redirects, HTTP errors or suspected archive-generated responses. Run wall time was 65 seconds (request elapsed sum 37.714 seconds). All raw bytes and provenance remain private in a separate external-recovery evidence layer; no frozen-study or Stage A change, substitution, bulk download or Mainframe change occurred. The 14 digest-conflict targets, variant-only targets and wider searches remain outside scope. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
 
 ### 1st January 2027

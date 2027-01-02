@@ -34,18 +34,27 @@ variant, 2 variant-only), 161 have no hit in this index, and 23 digest-conflict
 groups affect 14 targets; no payload was retrieved and frozen study artifacts
 are unchanged. Owner-reported NAS holdings (~703.75 GiB; 1,553 numbered 7z
 sets / 7,751 volumes, no numbering gaps) were compared with public IA metadata
-without payload hashing; no large numbered archive volume is missing. Next
-step is separately approved targeted payload retrieval/SHA-256 verification for
-the 23 exact non-conflict targets, then conflict targets separately; no
-additional transfers/NAS mount/extraction without approval.
+without payload hashing; no large numbered archive volume is missing. Targeted
+payload retrieval and SHA-256 verification for the 23 exact non-conflict targets
+was subsequently completed under GEO56.1; the 14 conflict targets remain
+separate. No additional transfers, NAS mount or extraction without approval.
 
-**GEO56 payload recovery is approval-gated (2 Jan 2027):** research found
-Arquivo.pt original-payload retrieval requires target URL/timestamp in replay
-URLs; no documented WARC filename/offset-only retrieval route was found. The
-selected 23-target no-conflict batch (28 exact records, 0 revisits) is ready for
-a separately approved 28-request retrieval, but no private target URL was sent
-and no payload was fetched. The 14 conflict targets remain separate. See
-[GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
+**GEO56.1 payload recovery complete (2nd January 2027):** specific owner
+approval authorised 28 sequential HTTPS GET requests to the approved Arquivo.pt
+original-payload endpoint for the 23 exact non-conflict targets / 28 records.
+All **28/28 records across 23/23 targets** were retrieved and verified as raw
+original payloads: HTTP 200, expected Content-Type and payload magic, identity
+Content-Encoding, raw Base32 SHA-1 matched each CDXJ archive digest, and
+independent SHA-256 was computed and rechecked. **464,688 response body bytes**
+were received and stored privately (272,280 unique target bytes); five two-record
+targets were byte-identical and all versions were preserved separately. Zero
+redirects, HTTP errors or suspected archive-generated responses occurred.
+Requests were restricted to HTTPS, at least 1 second spacing, retry limit 0 and
+bounded response sizes/timeouts, with no rendering, execution or resource
+loading. Frozen study artifacts and Stage A configuration were unchanged; no
+substitution, bulk download or Mainframe change occurred. The 14 digest-conflict
+targets, variant-only targets and wider external searches remain outside
+approval. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
 **Next substantive reconstruction task:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed

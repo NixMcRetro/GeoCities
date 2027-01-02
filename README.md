@@ -96,13 +96,18 @@ The GEO55 Arquivo.pt index pilot is a good example:
 | Targets with at least one index candidate | **39 of 200** (37 exact-URL, 17 variant, 2 variant-only) |
 | Targets with no hit in this index | **161 of 200** (unresolved, not proof of absence) |
 | Digest-conflict groups | 23 groups affecting 14 targets; all candidates kept separate |
-| Payloads recovered by GEO56 so far | **0** |
+| GEO56.1 records recovered and verified | **28 of 28** exact records across 23 targets |
 
-GEO56 has selected a first batch of 23 exact targets without digest conflicts
-(28 records, 0 revisit records). Retrieval is **on HOLD** because the official
-Arquivo.pt endpoint requires private target URLs and timestamps in the request
-path. No private target URL has been sent, and no payload has been fetched
-without specific approval. See the
+GEO56.1 received specific owner approval and completed the bounded first batch:
+28 sequential HTTPS GET requests for 23 exact targets without digest conflicts
+(28 records, 0 revisit records). All 28 raw response bodies matched the CDXJ
+archive digest (Base32 SHA-1), expected Content-Type and payload magic; all
+responses used identity content encoding, and independent SHA-256 was recorded.
+A total of **464,688 bytes** was received and preserved privately in a separate
+external-recovery evidence layer. Five targets had two byte-identical records;
+every version was preserved separately. No payload was rendered or executed, and
+no substitution occurred. The 14 digest-conflict targets, variant-only targets
+and wider external searches remain outside the approval. See the
 [GEO55 external evidence pilot](docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md) and
 [GEO56 payload recovery pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
@@ -134,8 +139,8 @@ The pipeline is designed to be resumable, auditable and reversible:
 | Bounded real pilot | A private HTTP pilot served archived HTML and assets, including international GeoCities hosts, on 14th December 2026. Operator-reported functional milestone; not complete restoration or production acceptance. |
 | Test-bed baseline | 82,071 entries, 77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS sources, 2,350 browser candidate site groups across 27 hosts |
 | Reference research | 1,057,027 parsed reference occurrences; 604,346 missing references including 483 conflicts; 978 exact-URL conflict keys; 192 meta-refresh elements classified |
-| External evidence | GEO55 offline Arquivo.pt pilot complete: 39 of 200 sample targets have at least one index candidate. Candidates only; no payload fetched. |
-| Payload recovery | GEO56 selected 23 exact targets without digest conflicts (28 records, 0 revisits). **HOLD** pending specific privacy approval. |
+| External evidence | GEO55 offline Arquivo.pt pilot complete: 39 of 200 sample targets have at least one index candidate. Candidates only; payload retrieval handled separately by GEO56.1. |
+| Payload recovery | GEO56.1 complete: **28 of 28** exact records across 23 targets verified as raw original payloads; all matched archive Base32 SHA-1, expected Content-Type and magic; **464,688 bytes** received and stored privately; 5 byte-identical two-record targets; 0 redirects or errors. |
 | Storage migration | Migration to the dedicated encrypted research workspace accepted under GEO51 Gate 1; Gate 2 cleanup complete and owner-accepted on 2nd January 2027 |
 | Recovery study | R10/R3 Phase 0 sampling and Phase 2 target-truth preparation complete and privately frozen; Stage A and real M0 to M4 execution remain on **HOLD** |
 | Synthetic validation | Latest recorded cumulative baseline (15th December 2026): 410 test identities, 408 passed, 2 documented capability skips. Later hardening added targeted synthetic tests and CI runs. |
@@ -165,10 +170,11 @@ CI references, limitations and approval gates.
    four restricted supplement archives and finish owner read-only diagnostics
    before treating any host as disposable. The original machine is not yet
    declared safe to erase.
-2. **Decide the external-evidence gate.** Approve, narrow or decline the
-   specific 28-request GEO56 retrieval. If approved, recover and verify original
-   payloads, preserve provenance privately and handle the 14 digest-conflict
-   targets separately without choosing winners automatically.
+2. **Build on the completed GEO56.1 batch.** The 23-target non-conflict batch is
+   recovered and verified privately. No further external retrieval is approved.
+   Any proposal for the 14 digest-conflict targets, variant-only targets or wider
+   searches needs separate scoping and approval, with all conflict versions
+   preserved and no automatic winner.
 3. **Confirm the recovery study.** Complete owner and human confirmation of the
    frozen R10/R3 truth labels, then consider explicit Stage A approval. No real
    candidate generation or scoring runs before that approval.
@@ -220,7 +226,7 @@ preview publicly.
 | [Alpha Guide](docs/ALPHA.md) | Bounded pilot scope and how to run it |
 | [Agent Instructions](AGENTS.md) | Contributor and safety contract for humans and coding agents |
 | [GEO55 External Evidence Pilot](docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md) | Privacy-safe aggregate results of the offline Arquivo.pt index lookup |
-| [GEO56 Payload Recovery Pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md) | Approval-gated targeted historical payload recovery research |
+| [GEO56 Payload Recovery Pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md) | Approved bounded historical payload recovery and verified aggregate results |
 | [Historical 2022 Implementation](https://github.com/NixMcRetro/GeoCities/tree/2022-archived) | Preserved original pipeline and history; do not execute unreviewed scripts |
 
 ## 🛡️ Preservation Principles
