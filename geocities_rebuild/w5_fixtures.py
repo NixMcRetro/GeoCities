@@ -15,9 +15,9 @@ import sys
 from geocities_rebuild.w5_netguard import install_from_env
 
 GENERATOR = "geocities_rebuild.w5_fixtures"
-GENERATOR_VERSION = "1.1"
+GENERATOR_VERSION = "1.2"
 PROTOCOL_ID = "geocities.w5.partitioned-scale-synthetic-demonstration"
-PROTOCOL_VERSION = "1.1"
+PROTOCOL_VERSION = "1.2"
 PROTOCOL_SEED = "geocities-w5-geo62.1-2027-01-02"
 SCHEMA_ID = "geocities.w5.synthetic.record"
 SCHEMA_VERSION = "1.0"
@@ -675,13 +675,16 @@ class RecordGenerator:
         return content
 
     def _update_review_targets(self, index: int, cluster: int, slot: int):
-        base_cluster = cluster % (self.base.records // CLUSTER_SIZE)
         if slot == 17:
             target = self._record_without_cache(cluster * CLUSTER_SIZE + 14)
             return "confirm", target["record_id"], ([], [])
         if slot == 18:
-            base_index = base_cluster * CLUSTER_SIZE + 12
-            target = self.base.record_for_index(base_index)
+            # Target a unique base ObservationRecord that has no base removal
+            # source. The (cluster * 6) mapping over 800 update clusters is a
+            # bijection onto all 4,800 base clusters, so no record receives two
+            # active removal sources after append.
+            base_cluster_index = (cluster * 6) % (self.base.records // CLUSTER_SIZE)
+            target = self.base.record_for_index(base_cluster_index * CLUSTER_SIZE + 24)
             return "correct", target["record_id"], ([target["record_id"]], [])
         if slot == 19:
             target = self._record_without_cache(cluster * CLUSTER_SIZE + 18)
@@ -786,7 +789,7 @@ def build_protocol() -> dict:
     return {
         "protocol_id": PROTOCOL_ID,
         "protocol_version": PROTOCOL_VERSION,
-        "revision_note": "v1.1 fixes the mixed16 review-target mapping after the preserved v1.0 failed evaluation found multiple active removal sources; thresholds and other corpora are unchanged.",
+        "revision_note": "v1.2 fixes the update20 review-target mapping after the preserved v1.1 failed evaluation found multiple active removal sources on append; thresholds, mixed16 and all other corpora are unchanged.",
         "status": "frozen-before-evaluation",
         "frozen_on": "2027-01-02",
         "seed": PROTOCOL_SEED,

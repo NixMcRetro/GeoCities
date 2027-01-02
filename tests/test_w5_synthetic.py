@@ -36,7 +36,7 @@ class W5FixtureProtocolTests(unittest.TestCase):
     def test_protocol_frozen_identity_and_no_floats(self):
         p = self.protocol
         self.assertEqual(p["protocol_id"], fx.PROTOCOL_ID)
-        self.assertEqual(p["protocol_version"], "1.1")
+        self.assertEqual(p["protocol_version"], "1.2")
         self.assertEqual(p["status"], "frozen-before-evaluation")
         self.assertEqual(p["seed"], fx.PROTOCOL_SEED)
         self.assertTrue(p["synthetic_only"])
@@ -89,6 +89,20 @@ class W5FixtureProtocolTests(unittest.TestCase):
             self.assertTrue(all(0 <= t < clusters for t in targets))
             cross = sum(1 for c, t in enumerate(targets) if c // 300 != t // 300)
             self.assertTrue(0.45 <= cross / clusters <= 0.55, (tag, cross / clusters))
+
+    def test_update20_review_targets_are_unique_base_observations(self):
+        base = fx.RecordGenerator(self.protocol, "uniform120")
+        update = fx.RecordGenerator(self.protocol, "update20", base)
+        targets = []
+        for cluster in range(20000 // fx.CLUSTER_SIZE):
+            verdict, target_id, removal = update._update_review_targets(cluster * fx.CLUSTER_SIZE + 18, cluster, 18)
+            self.assertEqual(verdict, "correct")
+            self.assertEqual(removal, ([target_id], []))
+            targets.append(target_id)
+            base_record = base.record_for_index(((cluster * 6) % (120000 // fx.CLUSTER_SIZE)) * fx.CLUSTER_SIZE + 24)
+            self.assertEqual(base_record["record_type"], "ObservationRecord")
+            self.assertEqual(base_record["record_id"], target_id)
+        self.assertEqual(len(set(targets)), len(targets))
 
     def test_partition_assignment_skew_and_segment_limits(self):
         self.assertEqual(sum(fx.SKEW_COUNTS_64.values()), 120000)
