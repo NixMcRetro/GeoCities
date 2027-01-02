@@ -60,7 +60,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v \
   tests.test_w3_evidence tests.test_w3_verifier tests.test_w3_adapter
 ```
 
-Result: **20/20 W3 tests passed** locally (8 evidence, 8 verifier, 4 adapter; 0.798 s in the final local run before the full suite check). The existing `tests.test_international_pilot` also passed **20/20** in 26.5 s, confirming no pilot regression.
+Result: **20/20 W3 tests passed** locally (8 evidence, 8 verifier, 4 adapter; 0.798 s in the final local run before the full suite check). The existing `tests.test_international_pilot` also passed **20/20** in 26.5 s, confirming no pilot regression. Hosted Ubuntu 26.04 compatibility run [`53285659504`](https://github.com/NixMcRetro/GeoCities/actions/runs/53285659504) passed all six jobs (non-scale plus near-ceiling, dense, expanded, larger and other scale shards) at code commit `4cb4ae2a9d146211eec91b3a92e0d27b4db71ff6`; the non-scale job includes the exhaustive discovered test-identity partition check, with 83 test modules and 537 methods discovered. Subsequent documentation-only commits do not trigger code CI.
 
 Coverage includes:
 
