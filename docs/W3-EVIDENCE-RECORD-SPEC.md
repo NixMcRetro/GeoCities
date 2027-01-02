@@ -1,39 +1,39 @@
-# 📐 W3 Evidence Record Specification 1.0
+# 📐 W3 Evidence Record Specification 1.1
 
-**Status:** research-only, synthetic prototype specification (2nd January 2027). This specification is not activated in production reconstruction, browsing, selection policy or frozen studies. It records the resolved design decisions and the minimal versioned contract implemented by the research-only producer, bounded read-only adapter and independent verifier. [W3 architecture proposal](W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md), [standards research](W3-STANDARDS-RESEARCH.md) and [prototype results](W3-RESEARCH-PROTOTYPE-RESULTS.md) provide context and measured evidence.
+**Status:** research-only specification and synthetic prototype (updated 2nd January 2027 after GEO60.3 independent conformance, privacy and integrity review). This version is **not activated** in production reconstruction, browsing, selection policy or frozen studies. It records the minimal versioned contract implemented by the research-only producer, bounded read-only adapter and independent verifier. The original 1.0 specification/schema/fixtures remain preserved at commit history, [`schemas/w3/evidence-record-v1.schema.json`](../schemas/w3/evidence-record-v1.schema.json) and the preserved fixture paths. [W3 architecture proposal](W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md), [standards research](W3-STANDARDS-RESEARCH.md), [prototype results](W3-RESEARCH-PROTOTYPE-RESULTS.md), [privacy threat model](W3-PRIVACY-THREAT-MODEL.md) and [independent review](W3-INDEPENDENT-CONFORMANCE-REVIEW.md) provide context and evidence.
 
 ## 1. Scope and Non-Goals
 
 The W3 prototype tests one small, portable way to preserve evidence, uncertainty, policy decisions, review events and verification receipts alongside, but never inside, the existing reconstruction workspace. It demonstrates:
 
-- content-derived record and bundle identity;
-- append-only corrections and retractions without rewriting earlier records;
-- deterministic restricted JSON canonicalisation and independent verification;
-- separate public projections with new identities and replayable derivation;
-- streaming/disk-backed projection and verification with bounded memory;
+- content-derived record and bundle identity without volatile timestamps;
+- append-only active-source correction and retraction without rewriting records;
+- deterministic restricted JSON canonicalisation, strict duplicate-key rejection and independent verification;
+- separately scoped public identities, positive-allowlist sanitised public disclosure, independently verifiable disclosure receipts and private-only audit mappings;
+- streaming/disk-backed projection and verification with bounded memory/files and atomic output staging;
 - stable identifiers for occurrences, references, payloads, records and bundles;
 - explicit separation of observations, relationships, policy decisions, review, verification and historical claims.
 
 It does **not**:
 
-- modify `manifest.json`, `summary.json`, `payloads/sha256`, presentation trees or the existing pilot CLI;
+- modify `manifest.json`, `summary.json`, `payloads/sha256`, presentation trees or the pilot CLI;
 - select versions, substitute missing resources, activate live fallback or alter browsing;
 - assert capture times from archive mtime, author claims or inferred periods;
 - publish private evidence, real target identities, payloads or locators;
-- implement a production database, UI, RDF/OWL endpoint, WACZ/BagIt/OCFL package or cloud service;
-- change GEO59.1, R10/R3, infrastructure or production holds.
+- implement a production database, UI, RDF/OWL endpoint, WACZ/BagIt/OCFL package, signing/key service or cloud service;
+- activate the withdrawn 1.0 public-projection path or change GEO59.1, R10/R3, infrastructure or production holds.
 
 ## 2. Normative Artifacts and Vocabulary
 
-- Machine-readable record schema: [`schemas/w3/evidence-record-v1.schema.json`](../schemas/w3/evidence-record-v1.schema.json), using JSON Schema 2020-12.
-- Synthetic conformance fixtures: [`fixtures/w3/golden/`](../fixtures/w3/golden/), [`fixtures/w3/projection-source/`](../fixtures/w3/projection-source/), [`fixtures/w3/projection-public/`](../fixtures/w3/projection-public/) and [`fixtures/w3/legacy-0.9.jsonl`](../fixtures/w3/legacy-0.9.jsonl). All fixtures are invented synthetic data.
-- Research-only implementation: `geocities_rebuild/w3_evidence.py` (producer, projection, migration), `geocities_rebuild/w3_adapter.py` (bounded read-only manifest adapter) and `geocities_rebuild/w3_verifier.py` (independent verifier).
-- Tests: `tests/test_w3_evidence.py`, `tests/test_w3_verifier.py` and `tests/test_w3_adapter.py`.
-- The synthetic golden fixture contains all five record families: seven `ObservationRecord`s, three `RelationshipRecord`s, five `DecisionRecord`s, two `ReviewRecord`s and one `VerificationReceipt`.
+- Current machine-readable record schema (1.1): [`schemas/w3/evidence-record-v1.1.schema.json`](../schemas/w3/evidence-record-v1.1.schema.json), using JSON Schema 2020-12.
+- Preserved 1.0 schema: [`schemas/w3/evidence-record-v1.schema.json`](../schemas/w3/evidence-record-v1.schema.json).
+- Synthetic conformance fixtures: [`fixtures/w3/golden/`](../fixtures/w3/golden/), new [`fixtures/w3/disclosure-source/`](../fixtures/w3/disclosure-source/), [`fixtures/w3/disclosure-public/`](../fixtures/w3/disclosure-public/), [`fixtures/w3/disclosure-expected.json`](../fixtures/w3/disclosure-expected.json) and [`fixtures/w3/legacy-0.9.jsonl`](../fixtures/w3/legacy-0.9.jsonl). The original 1.0 `projection-source` and `projection-public` fixtures remain preserved but the public projection is deprecated and rejected by default. All fixtures are invented synthetic data.
+- Research-only implementation: `geocities_rebuild/w3_evidence.py` (producer, public disclosure, migration), `geocities_rebuild/w3_adapter.py` (bounded read-only manifest adapter) and `geocities_rebuild/w3_verifier.py` (independent verifier).
+- Tests: `tests/test_w3_evidence.py`, `tests/test_w3_verifier.py` and `tests/test_w3_adapter.py`; development-only cross-check `scripts/w3_dev_conformance.py`.
 
-A **bundle** is a directory containing `manifest.json` and `records.jsonl`. `records.jsonl` is UTF-8, one canonical JSON record per line ending in LF, with no blank lines and no byte-order mark. Records are sorted by ascending `record_id`. The bundle manifest records the record count and the SHA-256 of the exact `records.jsonl` bytes.
+A **bundle** is a directory containing `manifest.json` and `records.jsonl`; public disclosure bundles additionally contain `disclosure-receipt.json`. `records.jsonl` is UTF-8, one canonical JSON record per line ending in LF, with no blank lines, duplicate keys or byte-order mark. Records are sorted by ascending `record_id`. The bundle manifest records the record count and SHA-256 of the exact `records.jsonl` bytes.
 
-## 3. Resolved Identity, Timestamp and Canonicalisation Decisions
+## 3. Identity, Timestamps and Canonicalisation
 
 ### 3.1 Content-Derived Record and Bundle Identity
 
@@ -49,38 +49,42 @@ A record envelope has exactly five fields:
 }
 ```
 
-`record_id` is:
+`record_id` is `rec:v1:` plus SHA-256 of canonical `{schema, schema_version, record_type, content}`.
 
-```text
-rec:v1: + SHA-256(canonical_json({"schema", "schema_version", "record_type", "content"}))
-```
+Volatile creation timestamps are **not part of records**. There is no `created_at` field, and no timestamp is included in `record_id` or bundle root identity. Semantic observation time belongs in `content.temporal` or provenance when it is evidence; timing measurements belong in separate non-record reports.
 
-Volatile creation timestamps are **not part of records**. There is no `created_at` field in a record, and no timestamp is included in `record_id` or bundle root identity. Semantic observation time belongs in `content.temporal` or `content.provenance` when it is evidence; producer timing and resource measurements belong in separate non-record report files. This prevents the same evidence content from receiving different identities merely because it was produced at different times, and avoids duplicate IDs whose canonical record bytes disagree.
-
-A **bundle root** is the SHA-256 of the exact concatenated canonical record lines (each record followed by LF). The bundle manifest is itself canonical JSON followed by LF. A bundle reference has the form `bundle:v1:<bundle root hex>`.
-
-`records.jsonl` must be canonically ordered; duplicate IDs, reordered records, noncanonical bytes and manifest/root/length mismatches fail closed.
+A **bundle root** is SHA-256 of the exact concatenated canonical record lines (each followed by LF). A bundle reference has the form `bundle:v1:<bundle root hex>`. Duplicate IDs, reordered records, noncanonical bytes, duplicate object keys and manifest/root/count mismatches fail closed.
 
 ### 3.2 Restricted RFC 8785 Canonical JSON Profile
 
-Records use a restricted profile of RFC 8785 JSON Canonicalization Scheme (JCS):
+Records use a restricted profile of RFC 8785 JSON Canonicalization Scheme (JCS), not a claim of unrestricted JCS support:
 
-- allowed values are `null`, booleans, exact integers in the range `-(2^53 - 1)` to `2^53 - 1`, Unicode scalar strings, arrays and objects with string keys;
+- allowed values are `null`, booleans, exact integers in `[- (2^53 - 1), 2^53 - 1]`, Unicode scalar strings, arrays and objects with string keys;
 - floating-point numbers, `NaN`, infinities, lone surrogates and non-string keys are rejected;
-- object keys are sorted by UTF-16 code units, as in RFC 8785;
+- duplicate object keys are rejected while parsing or canonicalising;
+- object keys are sorted by UTF-16 code units;
 - strings use ECMAScript-compatible escapes: quote, backslash, `\b`, `\t`, `\n`, `\f`, `\r`, and `\u00xx` for other U+0000 to U+001F controls; other Unicode scalar values are emitted as literal UTF-8;
-- no insignificant whitespace, UTF-8 encoding, LF line endings and no byte-order mark.
+- compact UTF-8 bytes, LF line endings and no byte-order mark; invalid UTF-8 fails;
+- extension values also reject floating-point numbers.
 
-This profile is JCS-compatible for the restricted data model used here, but is deliberately not advertised as a general floating-point JCS implementation. The producer and independent verifier implement canonicalisation in separate modules; tests compare them on normal, control-character, Unicode-order and invalid-value vectors.
+The producer and independent verifier implement canonicalisation separately and compare vectors. Development-only cross-checks use available maintained libraries and never add a dependency; unrestricted floating-point JCS is explicitly not claimed.
 
-### 3.3 Append-Only Supersession and Retraction
+### 3.3 Append-Only Supersession and Retraction Semantics
 
 Earlier records are never modified. Corrections and retractions are new records carrying backward pointers in `content.reversibility`:
 
 - `supersedes`: record IDs replaced by this record;
 - `retracts`: record IDs withdrawn by this record.
 
-`superseded_by` is **not stored** in immutable records because populating it would require rewriting a hashed record. The verifier derives superseded and retracted sets from the append-only graph. Self-references, cycles, dangling targets and multiple active records superseding or retracting the same target fail closed. Retired records remain present and verifiable; they are not deleted or rewritten.
+`superseded_by` is never stored in immutable records. Intended derived semantics:
+
+1. only links from **active** records are effective;
+2. active status is derived from the acyclic removal graph from records with no incoming effective/removal source downward: an active source retires its targets; a target whose incoming sources are all inactive is not retired by them;
+3. self-references, cycles, duplicate links, dangling targets and multiple active sources targeting one record fail closed;
+4. retired records remain present and verifiable and are never rewritten;
+5. correction of a correction, retraction of a correction/retraction, mixed chains and cross-family correction follow this same rule;
+6. Review verdict links must match targets (`correct` supersedes target IDs; `retract` retracts target IDs; `confirm`/`refuse` carry no removal links), and active contradictory review verdicts on one target fail;
+7. derived state is order-independent.
 
 ### 3.4 Stable Identifier Scheme
 
@@ -89,128 +93,100 @@ Earlier records are never modified. Corrections and retractions are new records 
 | Occurrence | `occ:v1:<64 hex>` | SHA-256 of canonical `{"kind":"occurrence-v1","source_archive_sha256","member_ordinal"}` |
 | Reference | `ref:v1:<64 hex>` | SHA-256 of canonical `{"kind":"reference-v1","occurrence_id","role","original_reference_bytes_hex","context"}` |
 | Payload | `sha256:<64 hex>` | SHA-256 of raw payload bytes |
-| Evidence record | `rec:v1:<64 hex>` | SHA-256 of canonical record identity body in Section 3.1 |
-| Bundle | `bundle:v1:<64 hex>` | The bundle record root hex |
+| Evidence record | `rec:v1:<64 hex>` | SHA-256 of canonical record identity body |
+| Bundle | `bundle:v1:<64 hex>` | Bundle record root hex |
+| Public occurrence | `pubocc:v1:<64 hex>` | SHA-256 of canonical `{"kind":"public-occurrence-v1","scope_id","ordinal"}` |
+| Public reference | `pubref:v1:<64 hex>` | SHA-256 of canonical `{"kind":"public-reference-v1","scope_id","ordinal"}` |
+| Public payload | `pubpayload:v1:<64 hex>` | SHA-256 of canonical `{"kind":"public-payload-v1","scope_id","ordinal"}` |
 
-Reference `context` distinguishes repeated or separately projected reference occurrences without changing the raw reference bytes. Occurrence identity binds source archive digest and member ordinal rather than a workspace path, so the same immutable archive occurrence has the same identity across copies.
+Private occurrence/reference/payload identifiers must not appear in public disclosure records. Public identifiers depend only on the public disclosure scope and public ordinal, not on private IDs or content.
 
-## 4. Record Families and Common Contract
+## 4. Record Families and Semantic Contract
 
-Every record `content` requires the following fields:
+Every record `content` requires:
 
-- `status`: one of `observed`, `candidate-only`, `unresolved`, `ambiguous`, `conflicting`, `inferred`, `refused`, `verified-exact`, `verified-byte-identical`, `verified-context`.
-- `evidence_tier`: one of the six evidence layers (`layer-1-original-recorded-identity` through `layer-6-ambiguous-or-unresolved`) plus `policy-decision`, `review-adjudication` and `verification-receipt`.
-- `reason_codes`: non-empty unique lower-case hyphenated codes matching `^[a-z0-9][a-z0-9-]{0,63}$`.
-- `provenance`: `producer` (`id`, `version`), `rule` (`id`, `version`, `descriptor`, `identity_sha256`) and optional `source` and `migration`. Rule identity is `SHA-256(canonical({"id","version","descriptor"}))` and is recomputed by the verifier.
-- `privacy`: `{"classification": "public" | "public-synthetic" | "private" | "private-synthetic" | "public-projection"}`.
-- `reversibility`: `{"supersedes": [...], "retracts": [...]}`.
-- `defines`: typed IDs introduced by the record (occurrences and references).
-- `subject_refs`: non-empty typed reference list. Optional `object_refs` and `alternatives` preserve other candidates.
+- `status`: `observed`, `candidate-only`, `unresolved`, `ambiguous`, `conflicting`, `inferred`, `refused`, `verified-exact`, `verified-byte-identical`, `verified-context`;
+- `evidence_tier`: six evidence layers (`layer-1-original-recorded-identity` through `layer-6-ambiguous-or-unresolved`) plus `policy-decision`, `review-adjudication`, `verification-receipt`;
+- `reason_codes`: non-empty unique lower-case hyphenated codes matching `^[a-z0-9][a-z0-9-]{0,63}$`;
+- `provenance`: producer (`id`, `version`), rule (`id`, `version`, `descriptor`, `identity_sha256`) and optional source/migration; rule identity is SHA-256 of canonical `{"id","version","descriptor"}` and is recomputed;
+- `privacy`: `{"classification": "public" | "public-synthetic" | "private" | "private-synthetic" | "public-projection"}` (`public-projection` is deprecated and rejected);
+- `reversibility`: `{"supersedes": [...], "retracts": [...]}` with no conflicting link to the same target;
+- `defines`: typed IDs introduced by the record (private occurrence/reference in private records; public-occurrence/public-reference in disclosure records);
+- `subject_refs`: non-empty typed reference list; optional `object_refs` and `alternatives`.
 
-Common optional fields preserve original bytes and uncertainty without forcing premature interpretation:
+Private-record optional fields: `original_reference`, `resolution`, `payload_identity`, `temporal`, `extensions` (namespaced keys only; no float extension values). `projection` is deprecated and rejected.
 
-- `original_reference`: lossless hex bytes plus `raw_bytes_available` and `source_encoding`. For manifest projections derived from strings, `raw_bytes_available` is false; the source encoding and hex representation remain explicit.
-- `resolution`: `basis` (`manifest-recorded`, `standards-compliant` or `unresolved`) and optional `resolved` string. Resolution never substitutes for evidence of historical identity.
-- `payload_identity`: `sha256`, `byte_length` and optional archival `archive_digest`. Archived SHA-1 digests remain provenance, not modern collision-resistant identity.
-- `temporal`: `kind` (`archive-member-mtime`, `authored-claim`, `capture-evidence`, `inferred-period`, `unknown`), nullable `start` and `end`, `precision` (`instant`, `day`, `month`, `year`, `unknown`), `timezone_known` and `capture_time_claim`. Calendar-validity and `start <= end` are enforced. A capture claim is allowed only for `capture-evidence`; archive mtime, author claims and inferred periods can never claim to be capture time.
-- `projection`: public projection metadata described in Section 6.
-- `extensions`: namespaced extension object with keys shaped `prefix:name`; unknown extension content cannot alter core semantics.
+Semantic constraints include:
 
-Typed references have exact shape `{"type", "id"}` where type is `occurrence` (`occ:v1:`), `reference` (`ref:v1:`), `payload` (`sha256:`), `record` (`rec:v1:`) or external `bundle` (`bundle:v1:`). The verifier rejects dangling occurrence, reference and record references, duplicate definitions and malformed IDs.
+- **ObservationRecord:** allowed tiers exclude policy/review/verification; `missing-reference` must be unresolved/ambiguous/conflicting/refused, layer 6 and have no payload identity; `occurrence` cannot be unresolved/refused; temporal-claim and payload-observation status limits apply; byte-identical status requires layer 4.
+- **RelationshipRecord:** relationship names map to permitted statuses/tiers. Conflicts and contextual candidates require alternatives; temporal ambiguity requires temporal data; source-affine relationships remain inferred/candidate-only layer 5, require the `source-affine-policy` reason and cannot be promoted to historical alias/byte-identical claims.
+- **DecisionRecord:** must be `policy-decision`; outcome/status pairs are constrained; conflict/alternative-preserving outcomes require alternatives; non-empty basis IDs are required and must include at least one non-decision evidence record (policy decision cannot rest only on another decision).
+- **ReviewRecord:** must be `review-adjudication`; reviewer kind/id/limitations required; verdict/reversibility/target consistency and active contradictory verdict rules apply; self-target fails.
+- **VerificationReceipt:** must be `verification-receipt`; PASS requires verified-context and all checks PASS; FAIL requires refused and at least one failed check; check names unique.
+- **Temporal:** kind/precision consistency; unknown kind requires unknown precision with null bounds; capture claim only for `capture-evidence`, requires known timezone; archive mtime/authored/inferred periods cannot claim capture; calendar validity and start <= end enforced.
+- **Raw bytes/source:** a manifest-derived string (`international_pilot_manifest_v1`) cannot claim `raw_bytes_available: true`.
 
-### 4.1 Family-Specific Fields
+**Schema 1.1 is structural and adjacent semantic constraints; the independent verifier remains authoritative for identities, references, graphs, provenance/rule/policy hashes, receipts, privacy allowlists and other semantic checks.** Schema validation alone is never claimed sufficient.
 
-- **ObservationRecord** requires `observation_kind`: `occurrence`, `missing-reference`, `temporal-claim` or `payload-observation`.
-- **RelationshipRecord** requires `relationship` (`reference-unresolved`, `conflicting-versions`, `contextual-candidate`, `temporal-ambiguity`, `source-affine-policy`, `case-variant-candidate`) and non-empty `basis_record_ids`.
-- **DecisionRecord** requires `policy` (`id`, `version`, `parameters`, `identity_sha256` computed over the first three fields), `outcome` (`preserve-unresolved`, `preserve-conflict`, `preserve-ambiguity`, `show-alternatives-refuse-selection`, `refuse-equivalence`, `display-exact-capture`, `display-byte-identical`, `defer` or `show-temporal-uncertainty`) and non-empty `basis_record_ids`.
-- **ReviewRecord** requires `reviewer` (`kind`: `human`, `independent` or `automated`; `id`; explicit `limitations`), `verdict` (`confirm`, `correct`, `retract` or `refuse`), non-empty `target_record_ids`, non-empty `rationale_codes` and `confidence_category` (`not-assessed`, `low`, `medium` or `high`; numeric confidence is not used).
-- **VerificationReceipt** requires `verifier` (`id`, `version`, `implementation`), `result` (`PASS` or `FAIL`), `input_bundle_root_sha256`, non-empty `checks` and `record_count`. Receipts contain deterministic verification facts; elapsed time and memory measurements live in separate verification reports so timing does not change receipt identity.
+### 4.1 Synthetic Coverage
 
-### 4.2 Synthetic End-to-End Coverage
-
-The golden fixture demonstrates missing references, conflicting versions, temporal uncertainty, correction, retraction, explicit refusal, alternatives, policy decisions and a verification receipt using invented content only. The synthetic generator also demonstrates a private-synthetic source and a public projection.
+The golden fixture contains all five families with missing references, conflicts, temporal uncertainty, correction, retraction, refusal and a verification receipt. New disclosure fixtures use schema 1.1 sanitised records and a public scope; the private audit mapping is exercised in tests and is not committed in public bundles.
 
 ## 5. Evidence, Uncertainty, Policy and Historical Claim Separation
 
-- Observations describe what was recorded, without claiming more than the parser or manifest can establish.
-- Relationships describe candidate identity, conflict, temporal ambiguity or policy linkage and retain alternatives.
-- Decisions apply an explicitly pinned policy to basis record IDs; they do not become historical facts.
-- Reviews document correction, retraction or confirmation, with reviewer class and limitations.
-- Verification receipts record independent verification outcomes, not historical truth.
-- Temporal claims remain labelled by kind, precision, timezone certainty and capture-claim status.
-- Missing, ambiguous, conflicting, unsupported, malformed and refused outcomes remain explicit statuses with reason codes. No record implies live fallback, automatic substitution, winner selection or nearest-date ranking.
+Observations describe only what was recorded; relationships preserve alternatives/conflict; decisions apply pinned policy to basis records and do not become historical facts; reviews document correction/retraction/confirmation with limitations; verification receipts record verification only. Missing, ambiguous, conflicting, unsupported, malformed and refused outcomes remain explicit. No record implies live fallback, automatic substitution, winner selection or nearest-date ranking.
 
-## 6. Public and Private Projections
+## 6. Public Disclosure Profile 1.1
 
-The public projection policy is pinned as `geocities.public-projection` version `1.0` with parameters:
+The unsafe 1.0 `geocities.public-projection` architecture is **withdrawn**: it retained private source IDs/root hashes and private-derived occurrence/reference/payload IDs and relied on field-name deletion. The preserved 1.0 public fixture is rejected by default (`deprecated-unsafe-public-projection`). Details and threat analysis are in [W3 privacy threat model](W3-PRIVACY-THREAT-MODEL.md).
 
-```json
-{
-  "remove_paths": [
-    "/extensions",
-    "/original_reference",
-    "/payload_identity",
-    "/provenance/source",
-    "/resolution/resolved"
-  ],
-  "target_classification": "public-projection"
-}
-```
+The corrected public disclosure profile uses:
 
-Its `identity_sha256` is recomputed from the canonical policy body. Projection is deterministic and non-destructive:
+- bundle schema `geocities.evidence.disclosure` version `1.0`, record schema version `1.1`;
+- pinned disclosure policy `geocities.public-disclosure-policy` 1.0 with profile `public-disclosure-v1`;
+- public scope `pubscope:v1:<64 hex>` (fresh random by default; explicit seed supported for reproducible synthetic fixtures);
+- positive allowlist reconstruction: only Observation/Relationship/Decision/Review records, fixed public provenance/policy/reviewer/rationale/reason vocabularies, no original_reference, payload_identity, temporal, resolution, extensions, migration source, private reviewer/policy/provenance values or verification receipt;
+- public-only typed references; internal record references remapped, never private source IDs;
+- fixed public provenance `geocities-public-disclosure-producer` / `geocities.public-disclosure-rule`, fixed public decision policy and fixed public reviewer marker;
+- `disclosure-receipt.json` canonical record schema, version, disclosure ID derived from public scope/policy/count/root, complete public ID registry and fixed statement, pinned by SHA-256 in the disclosure manifest;
+- private-only audit receipt written outside the public bundle, containing source/public root pins, source/public record mapping, source/public ID mapping, withheld receipt records and scope/policy/disclosure ID.
 
-1. copy the source record content;
-2. remove the listed fields when present and record the actually removed paths;
-3. remap internal record-to-record references (including `basis_record_ids`, `target_record_ids`, typed `record` references and `reversibility` links) to projected record IDs in dependency order; unresolved or cyclic references fail closed;
-4. set privacy classification to `public-projection`;
-5. add `projection` metadata with the pinned policy, the opaque source record ID and sorted `redacted_paths`;
-6. recompute the record identity from the projected content.
-
-Projected records therefore have **distinct identities** from their private source records. The public bundle manifest records the projection policy, source bundle root pin and policy redaction paths. The verifier enforces:
-
-- every public-projection record has projection metadata and no policy-removed path may exist publicly;
-- record identities differ from their source identities;
-- public-only verification rejects private classifications and forbidden private key names;
-- with the source bundle supplied, the verifier verifies the source bundle, checks its root against the public manifest pin, independently projects every source record and checks exact projected identity set equality.
-
-Synthetic privacy tests include invented marker strings in source URLs, locators, payload digests, extensions and resolved fields; the public projection contains none of them. Real private baseline projections are not published.
+Public verifier enforces canonical bytes, manifest/receipt hashes, disclosure ID and scope, public ID derivation and registry completeness, allowed fields/enums/vocabularies, fixed provenance/decision policy/reviewer, public privacy classification, no private reference types and no deprecated projection. It rejects additional private-looking fields rather than assuming structural validity implies privacy. Private audit verifier checks source/public mappings and pins separately.
 
 ## 7. Compatibility, Versioning and Migration
 
-- Major schema versions are breaking; unsupported major versions fail closed. Minor additive versions (`1.x`) are readable when they retain the required 1.0 semantics and place additive data in `extensions` or other additive optional fields.
-- Existing pilot workspace formats are unchanged and read-only. The adapter emits separate sidecar bundles and never writes into the workspace.
-- Migration from legacy `0.9` records to `1.0` is a derived transformation:
-  - `created_at` is dropped because it was volatile envelope metadata;
-  - derived `superseded_by` is removed;
-  - migration provenance records `from_schema_version` and `source_record_id`;
-  - record IDs are recomputed;
-  - dry-run produces a plan without creating output;
-  - apply requires a new output directory, writes a deterministic bundle and `migration-receipt.json`, rejects truncated JSONL, missing fields, unsupported versions and forward links, and leaves the input unchanged.
-- Deterministic repeated migration produces byte-identical records; unrelated existing pilot formats are not migrated.
+- Record schema major versions are breaking; unsupported majors fail. Minor additive `1.x` records remain readable when required semantics hold; public disclosure requires schema 1.1. Schema 1.0 remains preserved; new schema is 1.1.
+- Normal evidence records require no `projection`; `public-projection` classification/field is rejected. Public disclosure requires `geocities.evidence.disclosure` bundle schema and schema 1.1.
+- Unknown fields are rejected fail-closed; namespaced `extensions` are allowed only in private record mode and preserved by migration. Public disclosure has no extensions.
+- Legacy `0.9` migration is a derived transformation:
+  - dry-run produces a plan only and creates no output;
+  - apply requires a new output path and writes atomically through staging; partial failure cleans staging;
+  - `created_at` and derived `superseded_by` are dropped; migration provenance records source version/ID;
+  - linked record references (`basis_record_ids`, `target_record_ids`, typed record refs, reversibility links) are remapped in dependency order after new identities are computed;
+  - dangling, self or cyclic links, unknown envelope fields, duplicate keys, truncated input, unsupported versions, forward links and legacy projection content fail closed;
+  - repeated migration is byte-deterministic and input bytes remain unchanged.
+- Existing pilot workspace formats remain unchanged; adapter output is a separate sidecar.
 
 ## 8. Streaming, Disk-Backed Operation and Interfaces
 
-### 8.1 Bounded Read-Only Adapter
+### 8.1 Bounded Adapter and Safety Limits
 
-`w3_adapter.py` implements these interfaces:
+- `ManifestStream` incrementally parses the top-level manifest with configurable chunk size, duplicate-key rejection, invalid-constant rejection, nesting/error conversion and `max_item_chars`/manifest byte limits.
+- Adapter output must be a new directory outside the resolved read-only workspace including symlink/parent aliases; manifest symlinks rejected; manifest byte/record item size checked.
+- Temporary SQLite occurrence map uses bounded cache/file TempStore and is removed before final atomic staging rename; partial staging is removed on failure.
+- `ExternalBundleWriter` uses bounded chunks and multi-pass fan-in merge with `max_open_files` (default 64) so file descriptors stay bounded; temporary chunks are removed.
+- `write_bundle`, public disclosure and migration use staging plus atomic rename and refuse existing outputs.
 
-- `ManifestStream`: incremental UTF-8 JSON reader over the top-level pilot manifest object with configurable chunk size; streams array items without loading the whole manifest.
-- Disk-backed occurrence lookup using a temporary SQLite database with bounded cache and file-backed TempStore; removed after success.
-- `ExternalBundleWriter`: external merge sort of canonical record lines in bounded chunks (default 4,000 records) using disk-backed run files, producing deterministic sorted `records.jsonl` and bundle manifest.
-- Sidecar output must be a new directory outside the read-only workspace. Source archives and workspace files are never modified.
+### 8.2 Commands
 
-The adapter maps manifest `records` to `ObservationRecord`s, `missing` to unresolved/conflicting/refused `RelationshipRecord`s, and `source_affine` entries to explicitly inferred policy `RelationshipRecord`s. Manifest strings are recorded as `raw_bytes_available: false`; source archive and manifest pins and temporal archive-member-mtime evidence are retained without claiming capture time.
-
-### 8.2 Interfaces and Commands
-
-- Producer CLI: `python3 -m geocities_rebuild.w3_evidence synthetic <new-dir>`, `project <source-bundle> <new-dir>`, `migrate <legacy.jsonl> <new-dir> [--dry-run]`.
-- Adapter CLI: `python3 -m geocities_rebuild.w3_adapter project-baseline --workspace <read-only-workspace> --output <new-sidecar-dir>`.
-- Independent verifier CLI: `python3 -m geocities_rebuild.w3_verifier verify <bundle> [--schema <schema>] [--public] [--source-bundle <source>] [--payload-store <store>] [--emit-receipt <new-file>]`.
+- Producer CLI: `python3 -m geocities_rebuild.w3_evidence synthetic <new-dir>`, `disclose <source-bundle> <new-dir> [--scope-hex <64hex>] [--private-audit <path>]`, `migrate <legacy.jsonl> <new-dir> [--dry-run]`.
+- Adapter CLI: `python3 -m geocities_rebuild.w3_adapter project-baseline --workspace <read-only-workspace> --output <new-sidecar-dir>` with optional limits (`--max-open-files`, `--max-manifest-bytes`, `--max-item-chars`).
+- Independent verifier CLI: `python3 -m geocities_rebuild.w3_verifier verify <bundle> [--schema <schema>] [--public] [--payload-store <store>] [--work-dir <dir>] [--emit-receipt <new-file>]` and `verify-disclosure-audit <source-bundle> <disclosure-bundle> <audit-receipt>`.
 
 ### 8.3 Independent Verification
 
-`w3_verifier.py` deliberately does not import the producer or adapter. It independently implements canonical JSON, schema/record-family semantics, identity recomputation, cross-reference resolution through a disk-backed SQLite index, reversibility graph checks, optional payload-store fixity, privacy-boundary checks and projection replay. It validates the schema document identity and version when supplied. Failure codes are specific and fail closed.
+`w3_verifier.py` does not import producer or adapter. It independently implements strict parsing, canonical bytes, schema identity/version check, record identities, semantic family rules, bounded record streaming, SQLite reference index, reversibility active-source graph, disclosure receipt/allowlist/public-ID checks, optional payload fixity and private disclosure audit verification.
 
 ## 9. Acceptance Evidence and Remaining Limits
 
-Measured synthetic and retained-baseline results, adversarial test coverage, resource use and scaling limitations are recorded in [W3 research prototype results](W3-RESEARCH-PROTOTYPE-RESULTS.md). This specification remains proposal-only until separately reviewed and accepted; it does not authorise production schema activation, UI/browsing changes, reconstruction policy changes or additional data processing beyond the bounded read-only measurements reported there.
+Synthetic/adversarial tests, development conformance checks, resource safety findings, migration assessment and privacy analysis are recorded in [GEO60.3 review](W3-INDEPENDENT-CONFORMANCE-REVIEW.md), [privacy threat model](W3-PRIVACY-THREAT-MODEL.md) and [prototype results](W3-RESEARCH-PROTOTYPE-RESULTS.md). The retained-baseline measurement from GEO60.2 remains the only bounded real-sidecar measurement; no material output change required repeating it, and no full-collection or production claim is made. This specification remains research-only until separately reviewed and accepted; it authorises no production schema activation, browsing change, reconstruction policy change, frozen-study change or additional retrieval.

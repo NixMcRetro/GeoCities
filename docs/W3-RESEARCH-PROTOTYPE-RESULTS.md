@@ -1,5 +1,7 @@
 # 🧪 W3 Evidence Architecture Research and Research-Only Prototype Results
 
+**GEO60.3 correction note (2nd January 2027):** the original 1.0 public projection described in Sections 2, 3 and 5 was reviewed and found to retain correlation-prone private IDs/source roots and rely on field-name redaction. It is withdrawn and rejected by default. Current specification and privacy-safe disclosure corrections are in [W3 Evidence Record Specification 1.1](W3-EVIDENCE-RECORD-SPEC.md), [privacy threat model](W3-PRIVACY-THREAT-MODEL.md) and [independent review](W3-INDEPENDENT-CONFORMANCE-REVIEW.md). Original 1.0 fixtures/schema and the GEO60.2 retained-baseline measurements are preserved as historical evidence; GEO60.3 did not materially change adapter record generation and did not repeat the expensive baseline run.
+
 **Status:** research-only work completed 2nd January 2027 under the accepted W3 research and bounded synthetic prototyping direction. **Nothing is activated in production reconstruction, browsing, selection policy or frozen studies.** No automatic substitution, live fallback, network retrieval, package installation, original archive change or workspace mutation occurred. Detailed private sidecar outputs and timing receipts remain outside Git; this document publishes public-safe synthetic fixtures and aggregate measurements only.
 
 ## 1. Summary of Delivered Artifacts

@@ -57,6 +57,20 @@ This index preserves unsuccessful experiments, rejected approaches, corrected fa
 | Treating projection source record ID or manifest/summary hashes as insufficient provenance | Reversibility requires pinning source and output roots without copying private payloads | Bundle manifest pins source root and policy; source root checked during replay; private sidecar remains outside Git |
 | Retaining an untrusted or noncanonical public bundle because it hashes successfully | Hash consistency alone does not prove canonicality, schema compatibility, privacy or semantic validity | Independent verifier checks canonical bytes, ordering, IDs, references, reversibility graph, temporal constraints, projection and optional payload fixity |
 
+## GEO60.3 Conformance and Privacy Review Rejected Alternatives
+
+| Alternative considered | Why rejected or deferred | Current position |
+| --- | --- | --- |
+| Keeping field-name redaction and extending the removed path list | Fails open on new fields/arbitrary strings, retained private IDs and deterministic source hashes, and public verifier cannot assess private string safety | Withdrawn 1.0 public projection; replaced by positive allowlist sanitised public disclosure |
+| Deterministic pseudonyms or keyed HMACs of private IDs | Deterministic pseudonyms preserve equality/correlation; HMAC needs key management and cannot be publicly verified without shared secret or verifier service | Rejected for standalone public verification; private audit mapping remains private |
+| Public-key signatures or selective-disclosure credentials | Requires key, revocation, trust-anchor and governance infrastructure beyond this prototype | Deferred as future authenticity option; no signing/key service claimed |
+| Lenient duplicate-key JSON parsing | Duplicate keys create parser-dependent meaning and canonicalisation ambiguity | Strict duplicate-key rejection in producer, verifier and adapter |
+| Retaining old active-child graph inference based on all retired targets | Did not clearly define correction of correction, retraction of correction/retraction or mixed chains | Replaced by explicit active-source semantics and tests; earlier records remain immutable |
+| Migration that only drops volatile fields and recomputes IDs | Left linked `basis_record_ids`, targets, typed record refs and reversibility links dangling after identity changes | Fixed dependency-ordered remapping plus partial-failure staging cleanup |
+| Opening all external-sort run files at once; unbounded record/manifest reads; direct partial output directories | Risk of file-descriptor exhaustion, memory blow-up and partial outputs after failure | Bounded fan-in merge, byte/record limits, atomic staging and symlink/path checks |
+| Treating JSON Schema validation or structurally valid hashes as sufficient conformance/privacy proof | Schema misses hash/reference/graph/allowlist semantics; valid records can still leak or contradict | Schema 1.1 published as structural contract; independent verifier and explicit privacy threat model remain authoritative |
+| Claiming unrestricted RFC 8785 compliance from restricted tests | Restricted no-float profile lacks general floating-point JCS behaviour; maintained `rfc8785` not installed/executed | Explicitly restricted profile; no unrestricted compliance claim |
+
 ## Deferred, Superseded and Unresolved Matters
 
 - **Superseded documents:** early single-archive manifest layouts lack later fields and are not migrated; legacy Phase 3/4/5 research branches and detailed engineering logs remain historical evidence rather than current instructions.

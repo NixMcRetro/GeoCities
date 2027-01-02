@@ -94,8 +94,12 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **Evidence record bundle** | A directory containing canonical `records.jsonl` and a deterministic `manifest.json` pinning record count and exact record root hash. |
 | **Restricted JCS profile** | The W3 no-float, exact-integer subset of RFC 8785 JSON canonicalisation with UTF-16 key ordering and ECMAScript string escaping, implemented independently by producer and verifier. |
 | **Append-only supersession and retraction** | New records carrying backward `supersedes` or `retracts` record IDs; earlier hashed records are never edited and retired state is derived by the verifier. |
-| **Public projection** | A deterministic derived bundle with new record identities, fixed redaction policy, remapped internal record references, source-root pin and no private target values. |
-| **Projection replay** | Independent verifier recomputation of every projected record identity from the private source bundle and pinned policy; exact set equality is required. |
+| **Public projection (withdrawn)** | The original 1.0 derived-bundle design; withdrawn after GEO60.3 found correlation-prone private IDs/source root retention and insufficient field-name redaction. Preserved historical fixtures are rejected by default. |
+| **Public disclosure** | The corrected profile: separately scoped public identifiers, positive allowlist sanitised records, fixed public metadata, a public disclosure receipt and a private-only audit mapping. |
+| **Public scope identifier** | A `pubscope:v1:` scope value used with ordinal and kind to derive `pubocc`/`pubref`/`pubpayload` IDs without encoding private IDs or content. |
+| **Disclosure receipt** | Canonical public receipt pinning scope, policy, public record count/root and complete public ID registry, checked independently by the verifier. |
+| **Private audit receipt** | Private mapping of source records/public IDs/pins kept outside public disclosure bundles and Git. |
+| **Active-source graph semantics** | Derived append-only state in which only links from active records retire targets; corrections/retractions can be corrected/retracted without mutating earlier records. |
 | **Sidecar output** | A separate evidence output directory outside the read-only reconstruction workspace. It does not alter or replace workspace manifests, payloads or presentation files. |
 
 ## Reading and Navigation Terms
