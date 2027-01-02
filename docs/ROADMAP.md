@@ -39,6 +39,14 @@ step is separately approved targeted payload retrieval/SHA-256 verification for
 the 23 exact non-conflict targets, then conflict targets separately; no
 additional transfers/NAS mount/extraction without approval.
 
+**GEO56 payload recovery is approval-gated (2 Jan 2027):** research found
+Arquivo.pt original-payload retrieval requires target URL/timestamp in replay
+URLs; no documented WARC filename/offset-only retrieval route was found. The
+selected 23-target no-conflict batch (28 exact records, 0 revisits) is ready for
+a separately approved 28-request retrieval, but no private target URL was sent
+and no payload was fetched. The 14 conflict targets remain separate. See
+[GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
+
 **Next substantive reconstruction task:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed
 aggregate baseline (R10/R3). The [bounded research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md)
