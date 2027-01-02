@@ -35,6 +35,15 @@ goal: a private reconstruction that can eventually incorporate the full Archive
 Team collection and complementary sources. Successful browsing of the current
 collection is an interim milestone, not the finish line.
 
+Our longer-term ambition is a **credible reference implementation for
+evidence-driven historical web reconstruction**: transparent provenance,
+reproducible and independently verifiable results, non-destructive preservation
+of conflicting versions, open documented formats and modular components that
+can be reused by other historical web preservation initiatives where genuinely
+useful. That ambition must be balanced against delivery: no abstraction without
+a real preservation need, and no recovered page at the expense of historical
+fidelity.
+
 ## 🏛️ Digital Archaeology
 
 The early web was not just a prototype for today's internet. It was a place with
@@ -182,7 +191,9 @@ HOLD conditions remain in force.
    missing resources and versions without automatic substitution.
 4. **Keep R10/R3 frozen on HOLD** until the owner decides whether to archive it
    or authorise a separately pre-registered selective-review protocol.
-5. **Plan for scale and backup separately.** The 1 TB source and 2 TB working
+5. **Plan for scale, open interfaces, backup and long-term stewardship
+   separately.** Documented schemas and adapter boundaries should be designed
+   for reuse without premature generalisation. The 1 TB source and 2 TB working
    drives are not installed; no substantial download or erasure decision is
    authorised. GEO59.1 retrieval remains a separate unapproved gate.
 
