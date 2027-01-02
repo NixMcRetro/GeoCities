@@ -71,6 +71,19 @@ This index preserves unsuccessful experiments, rejected approaches, corrected fa
 | Treating JSON Schema validation or structurally valid hashes as sufficient conformance/privacy proof | Schema misses hash/reference/graph/allowlist semantics; valid records can still leak or contradict | Schema 1.1 published as structural contract; independent verifier and explicit privacy threat model remain authoritative |
 | Claiming unrestricted RFC 8785 compliance from restricted tests | Restricted no-float profile lacks general floating-point JCS behaviour; maintained `rfc8785` not installed/executed | Explicitly restricted profile; no unrestricted compliance claim |
 
+## GEO61 W4 Selective Adjudication Rejected Alternatives
+
+| Alternative considered | Why rejected or deferred | Current position |
+| --- | --- | --- |
+| Full manual adjudication of the 200 frozen R10/R3 targets | Owner workload rejection; existing frozen study remains HOLD and must not be changed | Synthetic demonstration uses full manual review only as a benchmark/baseline; no real bulk manual review |
+| Single confidence threshold or model-auto-accept for all labels | Miscalibration, leakage, false historical certainty and no evidence sufficiency or independent audit | Deterministic rules only for identity/byte claims; calibrated model limited to low-risk/abstention with audit; zero false auto-accept gate |
+| LLM or annotation platform as decision authority | Hallucination, nondeterminism, prompt injection, privacy/network, licence and compute risks; Community annotation platforms lack RBAC or are in maintenance mode | No LLM/annotation platform in initial synthetic core; local embeddings/LLM only optional advisory comparator after separate approval |
+| Active learning without random/stratified controls or separate evaluation | Biased selection, noise/outlier concentration and invalid performance estimates | Predeclared mixed quotas and separate development/calibration/evaluation split; evaluation never entered by active learning |
+| Fake/assumed human timing from simulated reviewer | Simulator can test mechanics but cannot estimate real human workload/usability | Report simulated and real human roles separately; actual timing only via separately authorised synthetic human exercise |
+| Cloud/SaaS annotation or model API; stale/cloud active-learning package (`modAL` name collision) | External service/privacy boundary; cloud-oriented or stale packages | Local-only design; `modAL`/modal-python and stale/cloud tools rejected |
+| Reusing or modifying frozen R10/R3 labels, 200-target sample or holdout | Prohibited contamination and HOLD violation | W4 is separate future methodology and synthetic protocol only; no frozen-study access/change |
+| Treating JSON Schema validation or structurally valid hashes as sufficient privacy/conformance proof | Already rejected in GEO60.3; public graph/semantic categories can still correlate | W3 remains research-only, conditional acceptance with residual limits documented |
+
 ## Deferred, Superseded and Unresolved Matters
 
 - **Superseded documents:** early single-archive manifest layouts lack later fields and are not migrated; legacy Phase 3/4/5 research branches and detailed engineering logs remain historical evidence rather than current instructions.

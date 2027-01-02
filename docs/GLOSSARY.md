@@ -80,9 +80,9 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **GEO59.1** | The proposed, unapproved future bounded external validation retrieval gate described in the GEO59 package. It is not approved or executed. |
 | **R10/R3** | The frozen missing-reference and shared-resource recovery study, including its Phase 0 sample, synthetic trial, Phase 2 preparation and privately frozen target truth. Stage A and real Phase 2 execution remain HOLD. |
 | **Stage A** | The candidate-generation stage of the frozen R10/R3 Phase 2 protocol. It has not been executed against the real sample. |
-| **W1-W5** | The accepted development sequence from GEO60: W1 planning consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty architecture proposal; W4 selective automation-first adjudication proposal; W5 local supplement and partitioned-scale design. W4 and W5 are not commenced. |
+| **W1-W5** | The accepted development sequence from GEO60: W1 planning consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty architecture proposal; W4 selective automation-first adjudication proposal; W5 local supplement and partitioned-scale design. W4 research/planning is complete for independent review with no demonstration implemented; W5 is not commenced. |
 | **Option C** | The accepted balanced incremental delivery strategy for the project, balancing practical reconstruction delivery with scientific rigour, engineering quality and long-term public benefit. |
-| **Evidence and uncertainty record (W3 proposal)** | A proposed, not-yet-implemented versioned record connecting references, candidates, decisions, provenance, temporal context and uncertainty in a reversible, independently verifiable form. |
+| **Evidence and uncertainty record (W3)** | Research-only versioned record design (specification 1.1) connecting references, candidates, decisions, provenance, temporal context and uncertainty in a reversible, independently verifiable form; conditionally accepted research-only, not activated in production. |
 | **Design for extraction** | Keeping domain-specific GeoCities adapters separate from general evidence, fixity and verification components so reusable parts can later be extracted without premature framework-building. |
 | **Negative result register** | The explicit index of unsuccessful experiments, rejected approaches and unresolved questions retained so future work does not repeat them unknowingly. |
 | **Reproducibility receipt** | A captured record of commands, inputs, outputs, resource use and environment sufficient for independent re-checking. |
@@ -101,6 +101,21 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **Private audit receipt** | Private mapping of source records/public IDs/pins kept outside public disclosure bundles and Git. |
 | **Active-source graph semantics** | Derived append-only state in which only links from active records retire targets; corrections/retractions can be corrected/retracted without mutating earlier records. |
 | **Sidecar output** | A separate evidence output directory outside the read-only reconstruction workspace. It does not alter or replace workspace manifests, payloads or presentation files. |
+
+## W4 Selective Adjudication Terms
+
+| Term | Meaning in This Project |
+| --- | --- |
+| **Selective adjudication** | Research-only proposal for tiered deterministic verification, calibrated automated assessment/abstention, independent corroboration, human judgement and explicit unresolved outcomes rather than full manual review or unconditional automation. |
+| **Deterministic verification tier** | Cases resolved by explicit rule-checkable facts within a bounded evidence packet, such as exact/byte matches, bounded no-evidence, explicit conflict or malformed/unsupported syntax; not historical truth outside the packet. |
+| **Automated evidence assessment** | Calibrated scoring of structured evidence features for triage or abstention; not ground truth or authority for identity/alias/capture-time claims. |
+| **Calibrated abstention** | Explicit refusal to give a definitive label when evidence is insufficient, uncertain or conflicting, with abstention rate and coverage-risk reported. |
+| **Active learning (W4 proposal)** | Using uncertainty/risk/diversity/random quotas to select a bounded development-pool review batch; unsuitable as an unbiased evaluation sample without independent audit. |
+| **Stratified quality assurance** | Predeclared random/stratified audit of automated decisions and high-risk strata with per-stratum error/coverage reporting. |
+| **Blind control** | Review item shown without model suggestion to detect anchoring/confirmation bias. |
+| **Candidate-output leakage** | Unauthorised presence of candidate method outputs, scores, rankings, truth labels or prior reviewer labels in reviewer/evidence inputs; prohibited and tested. |
+| **Circular validation** | Using frozen evaluation truth or its derivative to train/tune the method claimed to be evaluated; prohibited by split and provenance controls. |
+| **Simulated reviewer** | Scripted synthetic reviewer used only to test workflow/disagreement mechanics; does not establish real human workload or usability. |
 
 ## Reading and Navigation Terms
 
