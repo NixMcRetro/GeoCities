@@ -20,7 +20,7 @@ systems.**
 1. Read [Current Project Status](docs/CURRENT-STATUS.md) for the concise current state, active work packages and holds.
 2. Read the [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) for the accepted Option C balanced incremental direction, W1-W5 sequence, long-term viability assessment and owner decisions.
 3. Read [Architecture](docs/ARCHITECTURE.md) and [Glossary](docs/GLOSSARY.md) for how the platform is organised and the vocabulary used across documents.
-4. Review [W2 reproducible test-bed demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md) and the [W3 evidence and uncertainty architecture proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md).
+4. Review [W2 reproducible test-bed demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md), the [W3 evidence and uncertainty architecture proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md), the [W3 evidence record specification](docs/W3-EVIDENCE-RECORD-SPEC.md) and the [W3 prototype results](docs/W3-RESEARCH-PROTOTYPE-RESULTS.md).
 5. Check [Licensing and Attribution](docs/LICENSING-AND-ATTRIBUTION.md), [Negative Results and Rejected Approaches](docs/NEGATIVE-RESULTS-AND-REJECTED-APPROACHES.md), [Research Register](docs/RESEARCH-REGISTER.md) and [Roadmap](docs/ROADMAP.md).
 6. Use the dated GEO55-GEO60 and specialist reports for evidence and history. Dated reports remain authoritative for their own results and limitations, but historical instructions inside them do not override current status or holds.
 
@@ -161,7 +161,7 @@ The pipeline is designed to be resumable, auditable and reversible:
 | Conflict and safety research | GEO58.3 conflict closure: 14 conflict targets, 32 verified payloads, 24 pairs, 23 attributed-footer token-only near-duplicates and 1 meaningful difference, bounded to that sample. GEO59 comparator: 27/27 synthetic tests including legacy HTML context, complete rule identity and field predicates; research-only, not a production policy. |
 | Storage migration | Migration to the dedicated encrypted research workspace accepted under GEO51 Gate 1; Gate 2 cleanup complete and owner-accepted on 2nd January 2027; reboot/crash recovery checks remain deferred maintenance |
 | Recovery study | R10/R3 Phase 0 sampling, Phase 1 synthetic hardening and Phase 2 target-truth preparation complete and privately frozen; Stage A and real M0 to M4 execution remain on **HOLD**; owner has rejected bulk manual review of 200 labels |
-| Current direction and work packages | **Option C balanced incremental delivery accepted** with the Long-Term Preservation and Open Development Mandate; W1-W5 accepted as the development sequence subject to documented boundaries. W1 planning consolidation and W2 reproducible demonstration are complete; W3 evidence/uncertainty architecture proposal is published and not activated; W4 and W5 remain on the roadmap but are not commenced. See [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md). |
+| Current direction and work packages | **Option C balanced incremental delivery accepted** with the Long-Term Preservation and Open Development Mandate; W1-W5 accepted as the development sequence subject to documented boundaries. W1 planning consolidation and W2 reproducible demonstration are complete; W3 standards research, versioned specification, synthetic goldens, research-only producer/independent verifier and bounded sidecar measurements are published and remain research-only without activation; W4 and W5 remain on the roadmap but are not commenced. See [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) and [W3 prototype results](docs/W3-RESEARCH-PROTOTYPE-RESULTS.md). |
 | Synthetic validation | Current hosted CI run `53262697344` (run 273): all six Ubuntu 26.04 compatibility jobs passed at code commit `e0b27a9`. Repository has 80 test modules and 517 discovered test method definitions; exact run logs and historical baselines remain in [Current Project Status](docs/CURRENT-STATUS.md). |
 
 See [Current Project Status](docs/CURRENT-STATUS.md) for the full dated record,
@@ -189,7 +189,7 @@ CI references, limitations and approval gates.
 
 1. **W1 planning consolidation** established the current reading path, glossary, licensing/attribution boundaries and negative-results index while preserving historical evidence and untracked drafts.
 2. **W2 demonstration** provides verified public synthetic reproduction and read-only private test-bed verification.
-3. **W3 proposal** researches standards, reusable interfaces, versioned schemas, compatibility, provenance, migration and independent verification without implementing or activating them.
+3. **W3 research-only prototype** completed standards research, a minimal versioned specification, synthetic golden fixtures, a research-only producer, bounded read-only adapter and independent verifier with adversarial tests and retained-baseline sidecar measurements. It is **not activated** in production, browsing or selection policy.
 4. **Keep R10/R3 frozen on HOLD** unless a separately pre-registered future methodology is authorised; W4 has not commenced.
 5. **Plan for scale, open interfaces, backup and long-term stewardship separately.** Full-collection scalability remains unproven; the 1 TB source and 2 TB working drives are not installed, no substantial download or erasure decision is authorised, and GEO59.1 retrieval remains a separate unapproved gate.
 
@@ -243,7 +243,10 @@ preview publicly.
 | [Licensing and Attribution](docs/LICENSING-AND-ATTRIBUTION.md) | AGPL software licence, archive-content boundaries, attribution and third-party policy |
 | [Negative Results and Rejected Approaches](docs/NEGATIVE-RESULTS-AND-REJECTED-APPROACHES.md) | Explicit index of rejected approaches, corrected failures and unresolved matters |
 | [W2 Reproducible Test-Bed Demonstration](docs/W2-REPRODUCIBLE-TEST-BED-DEMONSTRATION.md) | Public synthetic reproduction and private read-only verification baseline |
-| [W3 Evidence and Uncertainty Architecture Proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md) | Research-first proposal for versioned evidence records, interfaces, migration and verification |
+| [W3 Evidence and Uncertainty Architecture Proposal](docs/W3-EVIDENCE-AND-UNCERTAINTY-ARCHITECTURE-PROPOSAL.md) | Initial research-first proposal for versioned evidence records, interfaces, migration and verification |
+| [W3 Evidence Record Specification 1.0](docs/W3-EVIDENCE-RECORD-SPEC.md) | Research-only minimal versioned record, canonicalisation, identity, projection and migration specification |
+| [W3 Standards Research](docs/W3-STANDARDS-RESEARCH.md) | Verified standards, version, licence, maintenance and implementation research for W3 |
+| [W3 Research Prototype Results](docs/W3-RESEARCH-PROTOTYPE-RESULTS.md) | Synthetic goldens, adversarial tests, independent verification and bounded retained-baseline measurements; research-only |
 | [Historical 2022 Implementation](https://github.com/NixMcRetro/GeoCities/tree/2022-archived) | Preserved original pipeline and history; do not execute unreviewed scripts |
 
 ## 🛡️ Preservation Principles

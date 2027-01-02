@@ -42,6 +42,21 @@ This index preserves unsuccessful experiments, rejected approaches, corrected fa
 | GEO59 old HTMLParser context checker | Depth tracking and last-angle-bracket heuristic accepted legacy raw-text/plaintext, mismatched raw closing, malformed attribute and unclosed foreign-content contexts | Conservative lexical scanner added; 18 previously accepted synthetic cases now refused; 27/27 tests pass | `docs/GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md` |
 | GEO59 v1 statistics overclaim | Joint 5-per-class thresholds were unattainable in the fixed 6-pair S4 design | Protocol v1.1 corrected before outcomes; exact-byte controls separated; exploratory pilot only | `docs/GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md` |
 
+## W3 Prototype Rejected Alternatives
+
+| Alternative considered | Why it was rejected or deferred | Current position |
+| --- | --- | --- |
+| Putting volatile `created_at` or runtime timing inside hashed evidence records | The same evidence would receive different identities depending on production time, and duplicate IDs could disagree in bytes | No creation timestamp in records; semantic time stays in `content.temporal` or provenance; timing stays in separate reports |
+| Persisting `superseded_by` on original immutable records | Maintaining a forward pointer would require rewriting an earlier hashed record | Records store backward `supersedes` and `retracts` links only; verifier derives retired state |
+| Using free-form floating-point JSON or an unflagged custom canonical encoder | Free-form JSON can produce ambiguous number and key ordering; a general encoder needs JCS/I-JSON review | Restricted no-float RFC 8785-compatible profile with independent implementations and explicit test vectors |
+| Adopting RDF/OWL/JSON-LD, PROV-O serialisation or a graph database as a runtime requirement | Too much dependency and deployment complexity for the minimal evidence contract | Plain JSON fields informed by PROV/PREMIS/OAIS concepts; RDF export remains a future option |
+| Adding `rfc8785`, `jsonschema`, `bagit` or `ocfl-py` as runtime dependencies immediately | Standard-library pilot constraint; the restricted profile and minimal verifier do not require them; BagIt/OCFL packaging is not yet needed | Versions, licences and maintenance recorded; all remain optional/not installed; future adoption requires concrete need and review |
+| Exposing private source record IDs as public record IDs or leaving private record references dangling in public projections | Would either break append-only derivation or create unresolved references in a standalone public bundle | Public projection creates distinct content-derived IDs, removes pinned private fields and remaps internal record references in dependency order |
+| Publishing a public projection with policy-redacted paths still present | A missing per-record redaction entry could leak private values even when the policy lists them | Verifier rejects any prevented private key or any field named in the policy even if the per-record list omitted it |
+| Loading the 248 MB baseline manifest with one `json.load` into memory | Whole-manifest loading is unsuitable for bounded memory and the larger collection | Incremental manifest stream, disk-backed SQLite lookup, external merge sort and separate sidecar |
+| Treating projection source record ID or manifest/summary hashes as insufficient provenance | Reversibility requires pinning source and output roots without copying private payloads | Bundle manifest pins source root and policy; source root checked during replay; private sidecar remains outside Git |
+| Retaining an untrusted or noncanonical public bundle because it hashes successfully | Hash consistency alone does not prove canonicality, schema compatibility, privacy or semantic validity | Independent verifier checks canonical bytes, ordering, IDs, references, reversibility graph, temporal constraints, projection and optional payload fixity |
+
 ## Deferred, Superseded and Unresolved Matters
 
 - **Superseded documents:** early single-archive manifest layouts lack later fields and are not migrated; legacy Phase 3/4/5 research branches and detailed engineering logs remain historical evidence rather than current instructions.

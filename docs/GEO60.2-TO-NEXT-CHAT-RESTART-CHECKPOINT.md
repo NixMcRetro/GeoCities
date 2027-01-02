@@ -1,6 +1,6 @@
 # 🌐 GEO60.2 To Next-Chat Public Restart Checkpoint
 
-**Recorded:** 2nd January 2027 AEDT. **Status:** GEO60.2 research-only W3 prototype is running in the existing GeoCities OpenCode Desktop; no result is yet reported. This is a checkpoint, not an implementation, test receipt, approval or completed milestone.
+**Recorded:** 2nd January 2027 AEDT. **Status:** historical in-progress checkpoint; GEO60.2 W3 research-only prototype and bounded retained-baseline measurements later completed on 2nd January 2027. See [W3 prototype results](W3-RESEARCH-PROTOTYPE-RESULTS.md), [W3 evidence record specification](W3-EVIDENCE-RECORD-SPEC.md) and [W3 standards research](W3-STANDARDS-RESEARCH.md). The checkpoint text below is preserved as the earlier restart record; its operational holds remain unchanged and no result is activated in production.
 
 ## Authoritative Public Status
 

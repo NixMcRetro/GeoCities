@@ -87,6 +87,17 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **Negative result register** | The explicit index of unsuccessful experiments, rejected approaches and unresolved questions retained so future work does not repeat them unknowingly. |
 | **Reproducibility receipt** | A captured record of commands, inputs, outputs, resource use and environment sufficient for independent re-checking. |
 
+## W3 Research Prototype Terms
+
+| Term | Meaning in This Project |
+| --- | --- |
+| **Evidence record bundle** | A directory containing canonical `records.jsonl` and a deterministic `manifest.json` pinning record count and exact record root hash. |
+| **Restricted JCS profile** | The W3 no-float, exact-integer subset of RFC 8785 JSON canonicalisation with UTF-16 key ordering and ECMAScript string escaping, implemented independently by producer and verifier. |
+| **Append-only supersession and retraction** | New records carrying backward `supersedes` or `retracts` record IDs; earlier hashed records are never edited and retired state is derived by the verifier. |
+| **Public projection** | A deterministic derived bundle with new record identities, fixed redaction policy, remapped internal record references, source-root pin and no private target values. |
+| **Projection replay** | Independent verifier recomputation of every projected record identity from the private source bundle and pinned policy; exact set equality is required. |
+| **Sidecar output** | A separate evidence output directory outside the read-only reconstruction workspace. It does not alter or replace workspace manifests, payloads or presentation files. |
+
 ## Reading and Navigation Terms
 
 | Term | Meaning in This Project |
