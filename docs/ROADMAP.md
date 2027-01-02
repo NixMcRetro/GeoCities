@@ -26,6 +26,19 @@ backup audit, storage migration or infrastructure expansion is required. Automat
 recovery and interrupted-work orchestration are deferred. Mainframe untouched;
 privileged/destructive commands only with owner approval.
 
+**GEO55 pilot result (2 Jan 2027):** the offline Arquivo.pt Geocities CDXJ
+pilot is complete and documented in
+[GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md). Of the frozen
+200-target sample, 39 have at least one index candidate (37 exact-URL, 17
+variant, 2 variant-only), 161 have no hit in this index, and 23 digest-conflict
+groups affect 14 targets; no payload was retrieved and frozen study artifacts
+are unchanged. Owner-reported NAS holdings (~703.75 GiB; 1,553 numbered 7z
+sets / 7,751 volumes, no numbering gaps) were compared with public IA metadata
+without payload hashing; no large numbered archive volume is missing. Next
+step is separately approved targeted payload retrieval/SHA-256 verification for
+the 23 exact non-conflict targets, then conflict targets separately; no
+additional transfers/NAS mount/extraction without approval.
+
 **Next substantive reconstruction task:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed
 aggregate baseline (R10/R3). The [bounded research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md)
