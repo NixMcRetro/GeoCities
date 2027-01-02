@@ -38,12 +38,15 @@ class W5DemoError(RuntimeError):
     pass
 
 
-def _tree_bytes(root: Path):
+def _tree_bytes(root: Path, *, allow_symlinks_in=()):
     if not root.exists():
         return 0
     total = 0
+    allowed = tuple(Path(p) for p in allow_symlinks_in)
     for item in root.rglob("*"):
         if item.is_symlink():
+            if any(item == prefix or prefix in item.parents for prefix in allowed):
+                continue
             raise W5DemoError("symlink_in_workspace:" + str(item))
         if item.is_file():
             total += item.stat().st_size
@@ -628,7 +631,7 @@ def run_demonstration(protocol_path, fixtures_dir, output_dir, controls_module="
             "fixture_total_ms": fixture_total_ms,
             "max_scenario_wall_ms": max(r["scenario_wall_ms"] for r in scenarios_result.values()),
             "network_attempts": network_attempts,
-            "workspace_bytes": _tree_bytes(output),
+            "workspace_bytes": _tree_bytes(output, allow_symlinks_in=(output / "controls",)),
             "disk_free_bytes_after": _disk_free(output),
             "thermal_max_millidegrees_c": _thermal_max_millidegrees(),
             "deterministic_bundle_sha256": deterministic_root,

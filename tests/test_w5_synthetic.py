@@ -327,6 +327,23 @@ class W5StoreDisclosureTests(unittest.TestCase):
                          self.base_receipt["roots"]["logical_record_root_sha256"])
 
 
+class W5DemoWorktreeTests(unittest.TestCase):
+    def test_workspace_scan_allows_only_controls_symlinks(self):
+        from geocities_rebuild import w5_demo
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "data.txt").write_bytes(b"12345")
+            link = root / "controls" / "symlink-store"
+            link.parent.mkdir()
+            link.symlink_to(root / "missing-target")
+            with self.assertRaises(w5_demo.W5DemoError):
+                w5_demo._tree_bytes(root)
+            self.assertEqual(
+                w5_demo._tree_bytes(root, allow_symlinks_in=(root / "controls",)), 5)
+            with self.assertRaises(w5_demo.W5DemoError):
+                w5_demo._tree_bytes(root, allow_symlinks_in=(root / "other",))
+
+
 class W5VerifierIndependenceTests(unittest.TestCase):
     def test_verifier_source_is_standalone_stdlib_only(self):
         source = Path(verifier.__file__).read_text(encoding="utf-8")
