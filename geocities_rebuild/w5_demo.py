@@ -180,8 +180,16 @@ def _deterministic_store_manifest(store: Path):
     for rel, path in _tree_inventory(store):
         if rel == "index.sqlite" or rel.startswith("index.sqlite") or rel == ".w5-write.lock":
             continue
-        data = path.read_bytes()
-        entries.append({"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        # Stream file hashing in bounded chunks. Reading whole disclosure
+        # files into the orchestrator would inflate its own peak RSS and the
+        # pre-exec memory inherited by later child processes.
+        file_hasher = hashlib.sha256()
+        size = 0
+        with path.open("rb") as stream:
+            while chunk := stream.read(1 << 20):
+                file_hasher.update(chunk)
+                size += len(chunk)
+        entries.append({"path": rel, "bytes": size, "sha256": file_hasher.hexdigest()})
     hasher = hashlib.sha256()
     for entry in entries:
         hasher.update(entry["path"].encode("utf-8") + b"\n" + entry["sha256"].encode("ascii") + b"\n")

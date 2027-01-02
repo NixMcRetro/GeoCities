@@ -328,6 +328,20 @@ class W5StoreDisclosureTests(unittest.TestCase):
 
 
 class W5DemoWorktreeTests(unittest.TestCase):
+    def test_deterministic_manifest_streams_hashes_and_skips_index(self):
+        from geocities_rebuild import w5_demo
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "segment-sets").mkdir()
+            (root / "segment-sets" / "a.jsonl").write_bytes(b"abc\n")
+            (root / "index.sqlite").write_bytes(b"ignored")
+            manifest = w5_demo._deterministic_store_manifest(root)
+            self.assertEqual(len(manifest["entries"]), 1)
+            entry = manifest["entries"][0]
+            self.assertEqual(entry["path"], "segment-sets/a.jsonl")
+            self.assertEqual(entry["bytes"], 4)
+            self.assertEqual(entry["sha256"], hashlib.sha256(b"abc\n").hexdigest())
+
     def test_workspace_scan_allows_only_controls_symlinks(self):
         from geocities_rebuild import w5_demo
         with tempfile.TemporaryDirectory() as temp:
