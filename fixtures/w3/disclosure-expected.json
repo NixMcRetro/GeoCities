@@ -1,0 +1,18 @@
+{
+  "bundle_root_sha256": "6c84fe5bc0a583eab66fd8eab1000f0d50e2431c3518f34cf91b1b1886e5c7ec",
+  "disclosure_id": "discl:v1:712cb5fd7211e6e805d5bde7afce16bc04cb4f08118131b737d2fea01c8790a2",
+  "fixture": "w3-disclosure-public-v1",
+  "note": "Synthetic invented disclosure only; private source markers and mappings are not linked by any public hash.",
+  "public_id_count": 1,
+  "receipt_sha256": "6eeb2a470faa4d1272cee04170daccb285f7913d8fd5ffcb344185c267ea3e97",
+  "record_count": 3,
+  "record_types": {
+    "DecisionRecord": 1,
+    "ObservationRecord": 1,
+    "RelationshipRecord": 0,
+    "ReviewRecord": 1,
+    "VerificationReceipt": 0
+  },
+  "result": "PASS",
+  "scope_id": "pubscope:v1:a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5"
+}

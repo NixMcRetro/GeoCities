@@ -1,0 +1,1629 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/NixMcRetro/GeoCities/schemas/w3/evidence-record-v1.1.schema.json",
+  "title": "GeoCities W3 Evidence Record v1.1",
+  "description": "Research-only W3 evidence record schema v1.1 with public-disclosure scoped reference types and tightened temporal constraints. Proposal/research only; not activated in production reconstruction.",
+  "x-geocities-schema-version": "1.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "record_type",
+    "record_id",
+    "content"
+  ],
+  "properties": {
+    "schema": {
+      "const": "geocities.evidence.record"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "record_type": {
+      "type": "string",
+      "enum": [
+        "ObservationRecord",
+        "RelationshipRecord",
+        "DecisionRecord",
+        "ReviewRecord",
+        "VerificationReceipt"
+      ]
+    },
+    "record_id": {
+      "type": "string",
+      "pattern": "^rec:v1:[0-9a-f]{64}$"
+    },
+    "content": {
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "record_type": {
+          "const": "ObservationRecord"
+        },
+        "content": {
+          "$ref": "#/$defs/observationContent"
+        }
+      }
+    },
+    {
+      "properties": {
+        "record_type": {
+          "const": "RelationshipRecord"
+        },
+        "content": {
+          "$ref": "#/$defs/relationshipContent"
+        }
+      }
+    },
+    {
+      "properties": {
+        "record_type": {
+          "const": "DecisionRecord"
+        },
+        "content": {
+          "$ref": "#/$defs/decisionContent"
+        }
+      }
+    },
+    {
+      "properties": {
+        "record_type": {
+          "const": "ReviewRecord"
+        },
+        "content": {
+          "$ref": "#/$defs/reviewContent"
+        }
+      }
+    },
+    {
+      "properties": {
+        "record_type": {
+          "const": "VerificationReceipt"
+        },
+        "content": {
+          "$ref": "#/$defs/receiptContent"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "hash64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "recordId": {
+      "type": "string",
+      "pattern": "^rec:v1:[0-9a-f]{64}$"
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reasonCode": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "typedRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "occurrence"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^occ:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "reference"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^ref:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "payload"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "record"
+            },
+            "id": {
+              "$ref": "#/$defs/recordId"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "bundle"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^bundle:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-occurrence"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^pubocc:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-reference"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^pubref:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-payload"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^pubpayload:v1:[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "descriptor",
+        "identity_sha256"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "version": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "descriptor": {
+          "type": "object"
+        },
+        "identity_sha256": {
+          "$ref": "#/$defs/hash64"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "parameters",
+        "identity_sha256"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "version": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "parameters": {
+          "type": "object"
+        },
+        "identity_sha256": {
+          "$ref": "#/$defs/hash64"
+        }
+      }
+    },
+    "provenanceSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "source_archive_sha256": {
+          "$ref": "#/$defs/hash64"
+        },
+        "member_ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "manifest_record_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "manifest_reference_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/hash64"
+        },
+        "locator": {
+          "type": "string"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "producer",
+        "rule"
+      ],
+      "properties": {
+        "producer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "version"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "version": {
+              "$ref": "#/$defs/nonEmptyString"
+            }
+          }
+        },
+        "rule": {
+          "$ref": "#/$defs/rule"
+        },
+        "source": {
+          "$ref": "#/$defs/provenanceSource"
+        },
+        "migration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from_schema_version",
+            "source_record_id"
+          ],
+          "properties": {
+            "from_schema_version": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "source_record_id": {
+              "$ref": "#/$defs/nonEmptyString"
+            }
+          }
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "classification"
+      ],
+      "properties": {
+        "classification": {
+          "type": "string",
+          "enum": [
+            "public",
+            "public-synthetic",
+            "private",
+            "private-synthetic",
+            "public-projection"
+          ]
+        }
+      }
+    },
+    "reversibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supersedes",
+        "retracts"
+      ],
+      "properties": {
+        "supersedes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/recordId"
+          }
+        },
+        "retracts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/recordId"
+          }
+        }
+      }
+    },
+    "originalReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "encoding",
+        "bytes_hex",
+        "raw_bytes_available",
+        "source_encoding"
+      ],
+      "properties": {
+        "encoding": {
+          "const": "hex"
+        },
+        "bytes_hex": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{2})*$"
+        },
+        "raw_bytes_available": {
+          "type": "boolean"
+        },
+        "source_encoding": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis"
+      ],
+      "properties": {
+        "basis": {
+          "type": "string",
+          "enum": [
+            "manifest-recorded",
+            "standards-compliant",
+            "unresolved"
+          ]
+        },
+        "resolved": {
+          "type": "string"
+        }
+      }
+    },
+    "payloadIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "byte_length"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/hash64"
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "archive_digest": {
+          "type": "string"
+        }
+      }
+    },
+    "temporal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "start",
+        "end",
+        "precision",
+        "timezone_known",
+        "capture_time_claim"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "archive-member-mtime",
+            "authored-claim",
+            "capture-evidence",
+            "inferred-period",
+            "unknown"
+          ]
+        },
+        "start": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "precision": {
+          "type": "string",
+          "enum": [
+            "instant",
+            "day",
+            "month",
+            "year",
+            "unknown"
+          ]
+        },
+        "timezone_known": {
+          "type": "boolean"
+        },
+        "capture_time_claim": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "capture_time_claim": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "capture-evidence"
+              },
+              "timezone_known": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "archive-member-mtime"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "capture_time_claim": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "precision": {
+                "const": "unknown"
+              },
+              "start": {
+                "type": "null"
+              },
+              "end": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "precision": {
+                "const": "unknown"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "unknown"
+              },
+              "start": {
+                "type": "null"
+              },
+              "end": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "precision": {
+                "const": "instant"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "timezone_known": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy",
+        "source_record_id",
+        "redacted_paths"
+      ],
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/policy"
+        },
+        "source_record_id": {
+          "$ref": "#/$defs/recordId"
+        },
+        "redacted_paths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*$"
+          }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9.-]*:[a-z0-9._-]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/extensionValue"
+      }
+    },
+    "commonProperties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "observed",
+          "candidate-only",
+          "unresolved",
+          "ambiguous",
+          "conflicting",
+          "inferred",
+          "refused",
+          "verified-exact",
+          "verified-byte-identical",
+          "verified-context"
+        ]
+      },
+      "evidence_tier": {
+        "type": "string",
+        "enum": [
+          "layer-1-original-recorded-identity",
+          "layer-2-standards-resolution",
+          "layer-3-historical-alias-or-redirect",
+          "layer-4-byte-identical-content",
+          "layer-5-probable-intended-resource",
+          "layer-6-ambiguous-or-unresolved",
+          "policy-decision",
+          "review-adjudication",
+          "verification-receipt"
+        ]
+      },
+      "reason_codes": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {
+          "$ref": "#/$defs/reasonCode"
+        }
+      },
+      "provenance": {
+        "$ref": "#/$defs/provenance"
+      },
+      "privacy": {
+        "$ref": "#/$defs/privacy"
+      },
+      "reversibility": {
+        "$ref": "#/$defs/reversibility"
+      },
+      "defines": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/defineRef"
+        }
+      },
+      "subject_refs": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "$ref": "#/$defs/typedRef"
+        }
+      },
+      "object_refs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/typedRef"
+        }
+      },
+      "alternatives": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/typedRef"
+        }
+      },
+      "original_reference": {
+        "$ref": "#/$defs/originalReference"
+      },
+      "resolution": {
+        "$ref": "#/$defs/resolution"
+      },
+      "payload_identity": {
+        "$ref": "#/$defs/payloadIdentity"
+      },
+      "temporal": {
+        "$ref": "#/$defs/temporal"
+      },
+      "projection": {
+        "$ref": "#/$defs/projection"
+      },
+      "extensions": {
+        "$ref": "#/$defs/extensions"
+      }
+    },
+    "observationContent": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "candidate-only",
+                "unresolved",
+                "ambiguous",
+                "conflicting",
+                "inferred",
+                "refused",
+                "verified-exact",
+                "verified-byte-identical",
+                "verified-context"
+              ]
+            },
+            "evidence_tier": {
+              "type": "string",
+              "enum": [
+                "layer-1-original-recorded-identity",
+                "layer-2-standards-resolution",
+                "layer-3-historical-alias-or-redirect",
+                "layer-4-byte-identical-content",
+                "layer-5-probable-intended-resource",
+                "layer-6-ambiguous-or-unresolved",
+                "policy-decision",
+                "review-adjudication",
+                "verification-receipt"
+              ]
+            },
+            "reason_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            },
+            "privacy": {
+              "$ref": "#/$defs/privacy"
+            },
+            "reversibility": {
+              "$ref": "#/$defs/reversibility"
+            },
+            "defines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "subject_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "object_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "original_reference": {
+              "$ref": "#/$defs/originalReference"
+            },
+            "resolution": {
+              "$ref": "#/$defs/resolution"
+            },
+            "payload_identity": {
+              "$ref": "#/$defs/payloadIdentity"
+            },
+            "temporal": {
+              "$ref": "#/$defs/temporal"
+            },
+            "projection": {
+              "$ref": "#/$defs/projection"
+            },
+            "extensions": {
+              "$ref": "#/$defs/extensions"
+            }
+          },
+          "required": [
+            "status",
+            "evidence_tier",
+            "reason_codes",
+            "provenance",
+            "privacy",
+            "reversibility",
+            "defines",
+            "subject_refs"
+          ]
+        },
+        {
+          "properties": {
+            "observation_kind": {
+              "type": "string",
+              "enum": [
+                "occurrence",
+                "missing-reference",
+                "temporal-claim",
+                "payload-observation"
+              ]
+            }
+          },
+          "required": [
+            "observation_kind"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "relationshipContent": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "candidate-only",
+                "unresolved",
+                "ambiguous",
+                "conflicting",
+                "inferred",
+                "refused",
+                "verified-exact",
+                "verified-byte-identical",
+                "verified-context"
+              ]
+            },
+            "evidence_tier": {
+              "type": "string",
+              "enum": [
+                "layer-1-original-recorded-identity",
+                "layer-2-standards-resolution",
+                "layer-3-historical-alias-or-redirect",
+                "layer-4-byte-identical-content",
+                "layer-5-probable-intended-resource",
+                "layer-6-ambiguous-or-unresolved",
+                "policy-decision",
+                "review-adjudication",
+                "verification-receipt"
+              ]
+            },
+            "reason_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            },
+            "privacy": {
+              "$ref": "#/$defs/privacy"
+            },
+            "reversibility": {
+              "$ref": "#/$defs/reversibility"
+            },
+            "defines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "subject_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "object_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "original_reference": {
+              "$ref": "#/$defs/originalReference"
+            },
+            "resolution": {
+              "$ref": "#/$defs/resolution"
+            },
+            "payload_identity": {
+              "$ref": "#/$defs/payloadIdentity"
+            },
+            "temporal": {
+              "$ref": "#/$defs/temporal"
+            },
+            "projection": {
+              "$ref": "#/$defs/projection"
+            },
+            "extensions": {
+              "$ref": "#/$defs/extensions"
+            }
+          },
+          "required": [
+            "status",
+            "evidence_tier",
+            "reason_codes",
+            "provenance",
+            "privacy",
+            "reversibility",
+            "defines",
+            "subject_refs"
+          ]
+        },
+        {
+          "properties": {
+            "relationship": {
+              "type": "string",
+              "enum": [
+                "reference-unresolved",
+                "conflicting-versions",
+                "contextual-candidate",
+                "temporal-ambiguity",
+                "source-affine-policy",
+                "case-variant-candidate"
+              ]
+            },
+            "basis_record_ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/recordId"
+              }
+            }
+          },
+          "required": [
+            "relationship",
+            "basis_record_ids"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "decisionContent": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "candidate-only",
+                "unresolved",
+                "ambiguous",
+                "conflicting",
+                "inferred",
+                "refused",
+                "verified-exact",
+                "verified-byte-identical",
+                "verified-context"
+              ]
+            },
+            "evidence_tier": {
+              "type": "string",
+              "enum": [
+                "layer-1-original-recorded-identity",
+                "layer-2-standards-resolution",
+                "layer-3-historical-alias-or-redirect",
+                "layer-4-byte-identical-content",
+                "layer-5-probable-intended-resource",
+                "layer-6-ambiguous-or-unresolved",
+                "policy-decision",
+                "review-adjudication",
+                "verification-receipt"
+              ]
+            },
+            "reason_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            },
+            "privacy": {
+              "$ref": "#/$defs/privacy"
+            },
+            "reversibility": {
+              "$ref": "#/$defs/reversibility"
+            },
+            "defines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "subject_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "object_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "original_reference": {
+              "$ref": "#/$defs/originalReference"
+            },
+            "resolution": {
+              "$ref": "#/$defs/resolution"
+            },
+            "payload_identity": {
+              "$ref": "#/$defs/payloadIdentity"
+            },
+            "temporal": {
+              "$ref": "#/$defs/temporal"
+            },
+            "projection": {
+              "$ref": "#/$defs/projection"
+            },
+            "extensions": {
+              "$ref": "#/$defs/extensions"
+            }
+          },
+          "required": [
+            "status",
+            "evidence_tier",
+            "reason_codes",
+            "provenance",
+            "privacy",
+            "reversibility",
+            "defines",
+            "subject_refs"
+          ]
+        },
+        {
+          "properties": {
+            "policy": {
+              "$ref": "#/$defs/policy"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "preserve-unresolved",
+                "preserve-conflict",
+                "preserve-ambiguity",
+                "show-alternatives-refuse-selection",
+                "refuse-equivalence",
+                "display-exact-capture",
+                "display-byte-identical",
+                "defer",
+                "show-temporal-uncertainty"
+              ]
+            },
+            "basis_record_ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/recordId"
+              }
+            }
+          },
+          "required": [
+            "policy",
+            "outcome",
+            "basis_record_ids"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "reviewContent": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "candidate-only",
+                "unresolved",
+                "ambiguous",
+                "conflicting",
+                "inferred",
+                "refused",
+                "verified-exact",
+                "verified-byte-identical",
+                "verified-context"
+              ]
+            },
+            "evidence_tier": {
+              "type": "string",
+              "enum": [
+                "layer-1-original-recorded-identity",
+                "layer-2-standards-resolution",
+                "layer-3-historical-alias-or-redirect",
+                "layer-4-byte-identical-content",
+                "layer-5-probable-intended-resource",
+                "layer-6-ambiguous-or-unresolved",
+                "policy-decision",
+                "review-adjudication",
+                "verification-receipt"
+              ]
+            },
+            "reason_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            },
+            "privacy": {
+              "$ref": "#/$defs/privacy"
+            },
+            "reversibility": {
+              "$ref": "#/$defs/reversibility"
+            },
+            "defines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "subject_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "object_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "original_reference": {
+              "$ref": "#/$defs/originalReference"
+            },
+            "resolution": {
+              "$ref": "#/$defs/resolution"
+            },
+            "payload_identity": {
+              "$ref": "#/$defs/payloadIdentity"
+            },
+            "temporal": {
+              "$ref": "#/$defs/temporal"
+            },
+            "projection": {
+              "$ref": "#/$defs/projection"
+            },
+            "extensions": {
+              "$ref": "#/$defs/extensions"
+            }
+          },
+          "required": [
+            "status",
+            "evidence_tier",
+            "reason_codes",
+            "provenance",
+            "privacy",
+            "reversibility",
+            "defines",
+            "subject_refs"
+          ]
+        },
+        {
+          "properties": {
+            "reviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id",
+                "limitations"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "independent",
+                    "automated"
+                  ]
+                },
+                "id": {
+                  "$ref": "#/$defs/nonEmptyString"
+                },
+                "limitations": {
+                  "$ref": "#/$defs/nonEmptyString"
+                }
+              }
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "confirm",
+                "correct",
+                "retract",
+                "refuse"
+              ]
+            },
+            "target_record_ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/recordId"
+              }
+            },
+            "rationale_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "confidence_category": {
+              "type": "string",
+              "enum": [
+                "not-assessed",
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          },
+          "required": [
+            "reviewer",
+            "verdict",
+            "target_record_ids",
+            "rationale_codes",
+            "confidence_category"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "receiptContent": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "candidate-only",
+                "unresolved",
+                "ambiguous",
+                "conflicting",
+                "inferred",
+                "refused",
+                "verified-exact",
+                "verified-byte-identical",
+                "verified-context"
+              ]
+            },
+            "evidence_tier": {
+              "type": "string",
+              "enum": [
+                "layer-1-original-recorded-identity",
+                "layer-2-standards-resolution",
+                "layer-3-historical-alias-or-redirect",
+                "layer-4-byte-identical-content",
+                "layer-5-probable-intended-resource",
+                "layer-6-ambiguous-or-unresolved",
+                "policy-decision",
+                "review-adjudication",
+                "verification-receipt"
+              ]
+            },
+            "reason_codes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/reasonCode"
+              }
+            },
+            "provenance": {
+              "$ref": "#/$defs/provenance"
+            },
+            "privacy": {
+              "$ref": "#/$defs/privacy"
+            },
+            "reversibility": {
+              "$ref": "#/$defs/reversibility"
+            },
+            "defines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "subject_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "object_refs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "alternatives": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/typedRef"
+              }
+            },
+            "original_reference": {
+              "$ref": "#/$defs/originalReference"
+            },
+            "resolution": {
+              "$ref": "#/$defs/resolution"
+            },
+            "payload_identity": {
+              "$ref": "#/$defs/payloadIdentity"
+            },
+            "temporal": {
+              "$ref": "#/$defs/temporal"
+            },
+            "projection": {
+              "$ref": "#/$defs/projection"
+            },
+            "extensions": {
+              "$ref": "#/$defs/extensions"
+            }
+          },
+          "required": [
+            "status",
+            "evidence_tier",
+            "reason_codes",
+            "provenance",
+            "privacy",
+            "reversibility",
+            "defines",
+            "subject_refs"
+          ]
+        },
+        {
+          "properties": {
+            "verifier": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "version",
+                "implementation"
+              ],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/nonEmptyString"
+                },
+                "version": {
+                  "$ref": "#/$defs/nonEmptyString"
+                },
+                "implementation": {
+                  "$ref": "#/$defs/nonEmptyString"
+                }
+              }
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "input_bundle_root_sha256": {
+              "$ref": "#/$defs/hash64"
+            },
+            "checks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "result"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/nonEmptyString"
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "PASS",
+                      "FAIL"
+                    ]
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            },
+            "record_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "verifier",
+            "result",
+            "input_bundle_root_sha256",
+            "checks",
+            "record_count"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "defineRef": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "occurrence"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^occ:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "reference"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^ref:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-occurrence"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^pubocc:v1:[0-9a-f]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "public-reference"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^pubref:v1:[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "extensionValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/extensionValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/extensionValue"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -53,16 +53,30 @@ def _reject_constant(value):
     raise ValueError(f"Unsupported JSON constant: {value}")
 
 
+def _reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise EvidenceError("manifest-duplicate-json-key")
+        result[key] = value
+    return result
+
+
 class ManifestStream:
     """Incremental JSON reader for a top-level pilot manifest object."""
 
-    def __init__(self, path, chunk_size: int = 1 << 20):
+    def __init__(self, path, chunk_size: int = 1 << 20,
+                 max_item_chars: int = 16 * 1024 * 1024):
+        if type(max_item_chars) is not int or max_item_chars < 1:
+            raise EvidenceError("max-item-chars-invalid")
+        self.max_item_chars = max_item_chars
         self.path = Path(path)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         self._fd = os.open(self.path, flags)
         self._stream = os.fdopen(self._fd, "rb", buffering=0)
         self._decoder = codecs.getincrementaldecoder("utf-8")("strict")
-        self._json = json.JSONDecoder(parse_constant=_reject_constant)
+        self._json = json.JSONDecoder(parse_constant=_reject_constant,
+                                      object_pairs_hook=_reject_duplicate_keys)
         self.chunk_size = chunk_size
         self.buf = ""
         self.pos = 0
@@ -129,10 +143,16 @@ class ManifestStream:
                 raise EvidenceError("manifest-truncated")
             try:
                 value, end = self._json.raw_decode(self.buf, self.pos)
+            except RecursionError as error:
+                raise EvidenceError("manifest-nesting-limit") from error
             except json.JSONDecodeError as error:
+                if len(self.buf) - self.pos > self.max_item_chars:
+                    raise EvidenceError("manifest-record-too-large") from error
                 if not self._fill():
                     raise EvidenceError("manifest-truncated") from error
                 continue
+            if end - self.pos > self.max_item_chars:
+                raise EvidenceError("manifest-record-too-large")
             if end == len(self.buf) and not self.eof:
                 # Re-check after refill so a number split on a chunk boundary
                 # cannot be decoded as a shorter prefix.
@@ -403,22 +423,28 @@ def _source_affine_record(item: dict, manifest_sha: str, occurrences: sqlite3.Co
     return make_record("RelationshipRecord", content, SCHEMA_VERSION)
 
 
-def project_baseline(workspace, output_dir, *, chunk_records: int = 4000) -> dict:
+def project_baseline(workspace, output_dir, *, chunk_records: int = 4000,
+                     max_open_files: int = 64, max_manifest_bytes: int = 2 * 1024 ** 3,
+                     max_item_chars: int = 16 * 1024 * 1024) -> dict:
     workspace = Path(workspace).resolve(strict=True)
     manifest_path = workspace / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise EvidenceError("Invalid or missing pilot manifest")
     output = Path(output_dir)
-    if output.exists():
+    if output.exists() or output.is_symlink():
         raise EvidenceError("Use a new sidecar output directory outside the workspace")
-    if output.resolve().is_relative_to(workspace):
+    if output.resolve().is_relative_to(workspace) or output.parent.resolve().is_relative_to(workspace):
         raise EvidenceError("Sidecar output must not be inside the read-only workspace")
-    output.mkdir(parents=True, mode=0o700)
-    work_db = output / ".adapter-work.sqlite"
-    created = True
+    manifest_bytes = manifest_path.stat().st_size
+    if manifest_bytes > max_manifest_bytes:
+        raise EvidenceError("Manifest exceeds configured byte limit")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    import tempfile as _tempfile
+    staging = Path(_tempfile.mkdtemp(prefix=f".{output.name}.tmp-", dir=output.parent))
+    os.chmod(staging, 0o700)
+    work_db = staging / ".adapter-work.sqlite"
     try:
         manifest_sha = _sha256_file(manifest_path)
-        manifest_bytes = manifest_path.stat().st_size
         connection = sqlite3.connect(work_db)
         try:
             connection.execute("PRAGMA journal_mode=OFF")
@@ -430,13 +456,14 @@ def project_baseline(workspace, output_dir, *, chunk_records: int = 4000) -> dic
                 "occurrence_id TEXT NOT NULL, record_id TEXT NOT NULL, "
                 "archive_sha256 TEXT NOT NULL)"
             )
-            writer = ExternalBundleWriter(output, chunk_records=chunk_records)
+            writer = ExternalBundleWriter(staging, chunk_records=chunk_records,
+                                          max_open_files=max_open_files)
             counts = {"ObservationRecord": 0, "RelationshipRecord": 0}
             observation_kinds = {"occurrence": 0}
             scalar = {}
             archives = []
             seen = set()
-            with ManifestStream(manifest_path) as stream:
+            with ManifestStream(manifest_path, max_item_chars=max_item_chars) as stream:
                 fields = _ManifestObject(stream)
                 for key in fields.fields():
                     if key not in ALLOWED_TOP_LEVEL:
@@ -486,7 +513,7 @@ def project_baseline(workspace, output_dir, *, chunk_records: int = 4000) -> dic
         finally:
             connection.close()
         result = writer.finish()
-        records_bytes = (output / "records.jsonl").stat().st_size
+        records_bytes = (staging / "records.jsonl").stat().st_size
         report = {
             "result": "PASS",
             "input_manifest_sha256": manifest_sha,
@@ -497,13 +524,20 @@ def project_baseline(workspace, output_dir, *, chunk_records: int = 4000) -> dic
             "records_jsonl_bytes": records_bytes,
             "record_root_sha256": result["record_root_sha256"],
             "archives_seen": len(archives),
-            "projection_policy": "none (private sidecar projection)",
+            "merge_passes": result.get("merge_passes", 0),
+            "disclosure_policy": "none (private sidecar output; no public disclosure)",
         }
-        (output / "adapter-report.json").write_bytes(canonical_json_bytes(report) + b"\n")
+        (staging / "adapter-report.json").write_bytes(canonical_json_bytes(report) + b"\n")
+        try:
+            work_db.unlink()
+        except FileNotFoundError:
+            pass
+        if output.exists() or output.is_symlink():
+            raise EvidenceError("Sidecar output appeared during projection")
+        staging.rename(output)
         return report
     except Exception:
-        if created:
-            shutil.rmtree(output, ignore_errors=True)
+        shutil.rmtree(staging, ignore_errors=True)
         raise
     finally:
         try:
@@ -515,13 +549,19 @@ def project_baseline(workspace, output_dir, *, chunk_records: int = 4000) -> dic
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    project = sub.add_parser("project-baseline", help="Read-only sidecar projection of a pilot workspace")
+    project = sub.add_parser("project-baseline", help="Read-only private evidence sidecar of a pilot workspace")
     project.add_argument("--workspace", required=True)
     project.add_argument("--output", required=True)
     project.add_argument("--chunk-records", type=int, default=4000)
+    project.add_argument("--max-open-files", type=int, default=64)
+    project.add_argument("--max-manifest-bytes", type=int, default=2 * 1024 ** 3)
+    project.add_argument("--max-item-chars", type=int, default=16 * 1024 * 1024)
     args = parser.parse_args(argv)
     try:
-        result = project_baseline(args.workspace, args.output, chunk_records=args.chunk_records)
+        result = project_baseline(
+            args.workspace, args.output, chunk_records=args.chunk_records,
+            max_open_files=args.max_open_files, max_manifest_bytes=args.max_manifest_bytes,
+            max_item_chars=args.max_item_chars)
     except (EvidenceError, OSError, ValueError, sqlite3.Error) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

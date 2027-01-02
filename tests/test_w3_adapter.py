@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
+from unittest import mock
 import tarfile
 import unittest
 
@@ -12,7 +13,7 @@ from geocities_rebuild.international_pilot import build
 from geocities_rebuild.w3_adapter import ManifestStream, _ManifestObject, project_baseline
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = ROOT / "schemas" / "w3" / "evidence-record-v1.schema.json"
+SCHEMA = ROOT / "schemas" / "w3" / "evidence-record-v1.1.schema.json"
 
 
 class W3AdapterTests(unittest.TestCase):
@@ -160,6 +161,80 @@ class W3AdapterTests(unittest.TestCase):
                 if json.loads(line)["record_type"] == "RelationshipRecord"
             ][0]
             self.assertEqual(len(relationship["content"]["basis_record_ids"]), 1)
+
+
+    def test_manifest_stream_duplicate_key_and_record_size_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dup = base / "dup.json"
+            dup.write_text('{"value":{"a":1,"a":2}}\n')
+            with self.assertRaises(w3_evidence.EvidenceError) as caught:
+                with ManifestStream(dup, chunk_size=3) as stream:
+                    for key in _ManifestObject(stream).fields():
+                        stream.decode_value()
+            self.assertIn("manifest-duplicate-json-key", str(caught.exception))
+            huge = base / "huge.json"
+            huge.write_text('{"a":"' + ("x" * 200) + '"}\n')
+            with self.assertRaises(w3_evidence.EvidenceError) as caught:
+                with ManifestStream(huge, chunk_size=8, max_item_chars=32) as stream:
+                    for key in _ManifestObject(stream).fields():
+                        stream.decode_value()
+            self.assertIn("manifest-record-too-large", str(caught.exception))
+
+    def test_adapter_bounds_fds_manifest_limits_and_cleans_partial_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _, workspace, _ = self._workspace(base)
+            sidecar = base / "sidecar"
+            report = project_baseline(
+                workspace, sidecar, chunk_records=1, max_open_files=2, max_item_chars=1024 * 1024)
+            self.assertEqual(report["result"], "PASS")
+            self.assertGreaterEqual(report["merge_passes"], 1)
+            self.assertTrue((sidecar / "manifest.json").is_file())
+            self.assertFalse((sidecar / ".adapter-work.sqlite").exists())
+            # Manifest byte limit fails before creating output.
+            limited = base / "limited"
+            with self.assertRaises(w3_evidence.EvidenceError) as caught:
+                project_baseline(workspace, limited, max_manifest_bytes=10)
+            self.assertIn("Manifest exceeds", str(caught.exception))
+            self.assertFalse(limited.exists())
+            # Malformed/truncated manifest fails closed with no partial output.
+            bad = base / "bad-workspace"
+            bad.mkdir()
+            (bad / "manifest.json").write_bytes(b'{"payload_layout":"sha256-v1"')
+            rejected = base / "rejected"
+            with self.assertRaises(w3_evidence.EvidenceError):
+                project_baseline(bad, rejected)
+            self.assertFalse(rejected.exists())
+            self.assertFalse(any(path.name.startswith(".rejected.tmp-") for path in base.iterdir()))
+            # A simulated write failure removes staging and leaves no final output.
+            failed = base / "failed"
+            with mock.patch("geocities_rebuild.w3_adapter.ExternalBundleWriter.finish",
+                            side_effect=OSError("simulated failure")):
+                with self.assertRaises(OSError):
+                    project_baseline(workspace, failed)
+            self.assertFalse(failed.exists())
+            self.assertFalse(any(path.name.startswith(".failed.tmp-") for path in base.iterdir()))
+
+    def test_adapter_rejects_symlink_alias_and_manifest_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            _, workspace, _ = self._workspace(base)
+            alias = base / "workspace-alias"
+            alias.symlink_to(workspace, target_is_directory=True)
+            with self.assertRaises(w3_evidence.EvidenceError):
+                project_baseline(workspace, alias / "inside")
+            linked_output = base / "linked-output"
+            linked_output.symlink_to(workspace)
+            with self.assertRaises(w3_evidence.EvidenceError):
+                project_baseline(workspace, linked_output)
+            bad = base / "symlink-manifest"
+            bad.mkdir()
+            (bad / "summary.json").write_text("{}")
+            (bad / "manifest.json").symlink_to(workspace / "manifest.json")
+            with self.assertRaises(w3_evidence.EvidenceError):
+                project_baseline(bad, base / "symlink-output")
+            self.assertFalse((base / "symlink-output").exists())
 
 
 if __name__ == "__main__":
