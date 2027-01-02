@@ -4,7 +4,7 @@ _Last updated: 2nd January 2027 (AEDT unless otherwise noted)._
 
 A preservation-first, private/local reconstruction of GeoCities from the Archive Team collections. See the [README](../README.md) for the project overview and the [current handover](HANDOVER.md) for restart details.
 
-For a concise new-chat restart map, see the [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). GEO58.1 conflict payload recovery, GEO58.2 offline payload comparison and GEO58.3 research closure are complete and accepted on reported evidence. The proposed next milestone is offline-only GEO59; GEO59.1 retrieval is a separate, unapproved future gate and no new retrieval is authorised. See the consolidated [GEO58.3 research closure](GEO58.3-RESEARCH-CLOSURE.md).
+For the current new-chat restart map, see the [GEO58 to GEO59 checkpoint](GEO58-TO-GEO59-RESTART-CHECKPOINT.md). The [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md) remains historical. GEO58.1 conflict payload recovery, GEO58.2 offline payload comparison and GEO58.3 research closure are complete and accepted on reported evidence. The proposed next milestone is offline-only GEO59; GEO59.1 retrieval is a separate, unapproved future gate and no new retrieval is authorised. See the consolidated [GEO58.3 research closure](GEO58.3-RESEARCH-CLOSURE.md).
 
 ## 📊 Current Snapshot
 
