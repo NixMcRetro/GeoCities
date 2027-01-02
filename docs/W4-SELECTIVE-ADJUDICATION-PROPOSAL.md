@@ -1,6 +1,6 @@
 # 🧭 W4 Selective Adjudication Proposal and Synthetic Demonstration Protocol
 
-**Status:** research and planning proposal only (2nd January 2027). No demonstration has been implemented or executed; no real R10/R3 adjudication, candidate generation, scoring or frozen-study change is authorised; no W3 production activation, dependency installation, model download, infrastructure change or W5 work is authorised. This proposal follows the evidence and comparative assessment in [W4 research](W4-SELECTIVE-ADJUDICATION-RESEARCH.md), Option C and the Long-Term Preservation and Open Development Mandate.
+**Status:** planning proposal published 2nd January 2027, followed by the authorised `GEO61.1` dependency-free synthetic demonstration (`G0` protocol freeze, `G1` deterministic baseline and `G3` synthetic evaluation) recorded in [W4 synthetic protocol](W4-SYNTHETIC-DEMONSTRATION-PROTOCOL.md) and [W4 synthetic results](W4-SYNTHETIC-DEMONSTRATION-RESULTS.md). This proposal text remains the original planning record; the synthetic demonstration used invented data only. `G2` calibrated-model work remains on HOLD and `G4` independent review and owner decision remain separate. No real R10/R3 adjudication, candidate generation, scoring or frozen-study change is authorised or executed; no W3 production activation, dependency installation, model download, infrastructure change or W5 work is authorised. This proposal follows the evidence and comparative assessment in [W4 research](W4-SELECTIVE-ADJUDICATION-RESEARCH.md), Option C and the Long-Term Preservation and Open Development Mandate.
 
 ## 1. Executive Proposal
 
@@ -62,7 +62,7 @@ A future demonstration policy should be frozen before running and must include a
 
 ### 3.1 Status and Boundary
 
-This is a **proposed protocol only**. No demonstration script, fixture, model, package installation or run is created by W4. If separately authorised later, it uses invented synthetic data only and must not read or modify the frozen R10/R3 sample, truth labels, holdout or archives.
+This was the proposed protocol at planning time. The separately authorised `GEO61.1` synthetic follow-up froze the protocol and implemented the dependency-free demonstration recorded in [W4 synthetic protocol](W4-SYNTHETIC-DEMONSTRATION-PROTOCOL.md) and [W4 synthetic results](W4-SYNTHETIC-DEMONSTRATION-RESULTS.md). It uses invented synthetic data only and does not read or modify the frozen R10/R3 sample, truth labels, holdout or archives.
 
 ### 3.2 Invented Test Bed
 
@@ -193,3 +193,33 @@ These criteria are proposed to be frozen and reviewed before any demonstration i
 ## 8. Limitations
 
 This proposal relies on documented methods and public software/model metadata as of 2nd January 2027; no package or model was installed, trained, timed or benchmarked, and no synthetic demonstration has yet run. Proposed thresholds are planning targets for a future synthetic protocol, not demonstrated performance or guarantees. Synthetic data cannot establish real historical accuracy, real human workload reduction or population rates. Conformal/statistical guarantees depend on exchangeability/representative calibration and do not automatically apply to frozen non-probability studies. All holds and boundaries remain in force.
+
+
+## 9. Post-Demonstration Risk Register Update (2nd January 2027)
+
+The original R1 to R19 risk register above is retained unchanged as the planning baseline. The authorised synthetic demonstration exercised the following controls on 168 invented cases and did not change any frozen-study, production or host boundary. Full evidence is in [W4 synthetic results](W4-SYNTHETIC-DEMONSTRATION-RESULTS.md) and `fixtures/w4/results/`.
+
+| Risk | Demonstration evidence | Residual status |
+| --- | --- | --- |
+| R1 Candidate/truth leakage | Forbidden packet keys and hidden labels rejected; hidden truth generated only after producer/reviewer subprocess exit; audit-hook sentinel test showed no truth file open; 0 suggestion exposures | Controls passed on synthetic data; procedural isolation is not OS sandboxing and independent review remains G4 |
+| R2 Circular validation | Disjoint 60-case dev and 108-case frozen evaluation fixtures; truth withheld from producer/reviewer; no tuning after viewing evaluation results | Passed synthetically; shared repository authorship and future real-study independence remain open |
+| R3 Anchoring/blindness | All 52 review records blind; 0 suggestions exposed; automated outcomes not passed into review mechanics | Passed synthetically; no human blinding exercise occurred |
+| R4 Active-learning bias | No active-learning or model-selection step was executed | Unchanged; relevant only if G2 is separately authorised |
+| R5 Incorrect automated acceptance | 0 incorrect automated acceptances; 0 incorrect definitive identity acceptances; 103/108 useful final coverage with 5 incomplete escalations | Passed synthetically; real-world edge cases remain unproven |
+| R6 Calibration/overconfidence | No model or confidence score was used; optional G2 criteria reported not applicable | Unchanged on HOLD |
+| R7 Synthetic-to-real shift | All 168 cases invented; public results and reports state synthetic-only limits | High residual; no real-study claim made |
+| R8 LLM/prompt risk | No LLM, embedding or model installed, downloaded or called | Unchanged; deferred |
+| R9 Privacy/telemetry | Synthetic-only data; zero network attempts in both official runs; hidden truth outside Git and absent from public results | Passed synthetically; no real-data privacy claim |
+| R10/R11 Licence/supply chain | Python standard library only; no package or model installed; no external dependency added | Passed for this demonstration; future G2 requires separate review |
+| R12 N100 resources | Both runs under 1 second wall, under 25 MiB peak RSS, 199,377 persistent artefact bytes and 0 network attempts against 120 s, 1 GiB, 100 MiB and 0 gates | Passed for synthetic scale; larger collections remain W5 and unproven |
+| R13 W3 resource carry-forward | W3 not activated or changed; synthetic demonstration did not use W3 storage/graph code | Unchanged and carried to W5 |
+| R14 Reviewer fatigue/disagreement | 40 evaluation simulated touches and 12 setup touches; 3 documented simulated disagreements preserved as unresolved-disagreement; actual human touches 0 | Mechanics passed; real human workload and fatigue remain unmeasured |
+| R15 Frozen-study contamination | No R10/R3, GEO59.1, archive or real target access or modification; synthetic-only outputs | Passed; all holds unchanged |
+| R16 Automation bias | Reports distinguish automated, reviewed, unresolved and synthetic statuses; no claim of truth authority | Communication risk remains; G4 review required |
+| R17 Absence overclaim | Incomplete packets escalate; bounded absence only for complete attested packets; all-abstain control fails coverage | Passed synthetically; packet-scope construction remains a policy responsibility |
+| R18 Nondeterminism | Two independent pinned runs produced byte-identical deterministic outputs and root `83a00491dd098ae8ef1c15270b1f64f2627dc4f412f3ce7064fcc4a0a4d2192e` | Passed on same host/version; cross-version reproducibility not claimed |
+| R19 Production misrepresentation | Synthetic-only labels, explicit G2 HOLD and G4 gate, no production activation or real-study claim | Controlled by review and documentation; G4 external review remains pending |
+
+## 10. Review Package and Next Gate
+
+Public protocol, fixtures, producer, simulated reviewer, scorer, independent verifier, tests and public-safe results are committed in the repository. The self-contained external review archive includes the relevant W4 documentation, public fixtures, source modules, tests, public results and local/CI receipts outside Git; hidden synthetic truth and private run paths are excluded. `G4` independent review and owner decision remain pending. `G2` remains on HOLD, W5 is not commenced and all frozen-study, retrieval, infrastructure and production holds remain unchanged.
