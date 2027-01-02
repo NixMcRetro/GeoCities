@@ -15,6 +15,8 @@ development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
+**GEO60 proposed strategic review (2nd January 2027; proposals only, not yet owner-accepted):** the [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md) reassesses the whole project after GEO59 and its corrective review. It finds that the maintained end-to-end core is the bounded three-archive `international_pilot` workflow, while catalogue/storage/7z/native work is mostly valuable research evidence; external GEO55 to GEO59 evidence is rigorous but small and unintegrated; and planning documents contain duplicated or stale guidance. It recommends balanced incremental delivery: consolidate current planning truth (W1), stabilise a reproducible private test-bed demonstration (W2), add a reversible evidence and uncertainty layer to the browser (W3), propose an automation-first selective adjudication protocol for future studies without altering frozen R10/R3 (W4), and prepare local-supplement/partitioned-scale design without downloads or hardware assumptions (W5). Full-collection architecture remains gated on planned drives and approval; GEO59.1 remains a separate unapproved retrieval gate. These are proposed changes for owner decision; existing accepted milestones and HOLD conditions below remain in force until accepted.
+
 **Storage migration status (2nd January 2027):** Gate 1 is **owner-accepted PASS**
 under the [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
 (existing sources, repository, OpenCode config/sessions/attachments and

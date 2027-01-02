@@ -139,11 +139,12 @@ The pipeline is designed to be resumable, auditable and reversible:
 | Bounded real pilot | A private HTTP pilot served archived HTML and assets, including international GeoCities hosts, on 14th December 2026. Operator-reported functional milestone; not complete restoration or production acceptance. |
 | Test-bed baseline | 82,071 entries, 77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS sources, 2,350 browser candidate site groups across 27 hosts |
 | Reference research | 1,057,027 parsed reference occurrences; 604,346 missing references including 483 conflicts; 978 exact-URL conflict keys; 192 meta-refresh elements classified |
-| External evidence | GEO55 offline Arquivo.pt pilot complete: 39 of 200 sample targets have at least one index candidate. Candidates only; payload retrieval handled separately by GEO56.1. |
-| Payload recovery | GEO56.1 complete: **28 of 28** exact records across 23 targets verified as raw original payloads; all matched archive Base32 SHA-1, expected Content-Type and magic; **464,688 bytes** received and stored privately; 5 byte-identical two-record targets; 0 redirects or errors. |
-| Storage migration | Migration to the dedicated encrypted research workspace accepted under GEO51 Gate 1; Gate 2 cleanup complete and owner-accepted on 2nd January 2027 |
-| Recovery study | R10/R3 Phase 0 sampling and Phase 2 target-truth preparation complete and privately frozen; Stage A and real M0 to M4 execution remain on **HOLD** |
-| Synthetic validation | Latest recorded cumulative baseline (15th December 2026): 410 test identities, 408 passed, 2 documented capability skips. Later hardening added targeted synthetic tests and CI runs. |
+| External evidence | GEO55 offline Arquivo.pt index pilot complete: 39 of 200 sample targets have at least one index candidate. GEO56.1 and GEO58.1 recovered **60 approved record bodies representing 55 unique verified payloads** across **37/37 exact-hit sample targets**; all archive digests, expected Content-Type/magic and bounded request controls matched, with 5 duplicate records retained separately. GEO59 completed the offline whole-index census (18,338,146 records), context-bound comparator hardening and validation pre-registration. **GEO59.1 retrieval remains unapproved and unexecuted.** |
+| Conflict and safety research | GEO58.3 conflict closure: 14 conflict targets, 32 verified payloads, 24 pairs, 23 attributed-footer token-only near-duplicates and 1 meaningful difference, bounded to that sample. GEO59 comparator: 27/27 synthetic tests including legacy HTML context, complete rule identity and field predicates; research-only, not a production policy. |
+| Storage migration | Migration to the dedicated encrypted research workspace accepted under GEO51 Gate 1; Gate 2 cleanup complete and owner-accepted on 2nd January 2027; reboot/crash recovery checks remain deferred maintenance |
+| Recovery study | R10/R3 Phase 0 sampling, Phase 1 synthetic hardening and Phase 2 target-truth preparation complete and privately frozen; Stage A and real M0 to M4 execution remain on **HOLD**; owner has rejected bulk manual review of 200 labels |
+| Current strategic review | GEO60 review (proposed, not yet owner-accepted) recommends balanced incremental delivery, planning consolidation, a reproducible private demo, an evidence/uncertainty layer and automation-first selective review. See [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md). |
+| Synthetic validation | Current hosted CI run `53262697344` (run 273): all six Ubuntu 26.04 compatibility jobs passed at code commit `e0b27a9`. Repository has 80 test modules and 517 discovered test method definitions; exact run logs and historical baselines remain in [Current Project Status](docs/CURRENT-STATUS.md). |
 
 See [Current Project Status](docs/CURRENT-STATUS.md) for the full dated record,
 CI references, limitations and approval gates.
@@ -166,26 +167,26 @@ CI references, limitations and approval gates.
 
 ## 🗺️ Roadmap
 
-1. **Close preservation gaps.** Obtain independent off-device copies for the
-   four restricted supplement archives and finish owner read-only diagnostics
-   before treating any host as disposable. The original machine is not yet
-   declared safe to erase.
-2. **Build on the completed GEO56.1 batch.** The 23-target non-conflict batch is
-   recovered and verified privately. No further external retrieval is approved.
-   Any proposal for the 14 digest-conflict targets, variant-only targets or wider
-   searches needs separate scoping and approval, with all conflict versions
-   preserved and no automatic winner.
-3. **Confirm the recovery study.** Complete owner and human confirmation of the
-   frozen R10/R3 truth labels, then consider explicit Stage A approval. No real
-   candidate generation or scoring runs before that approval.
-4. **Research the hard historical problems.** Improve URL and identity evidence,
-   temporal coherence, shared-resource recovery, archive handling and regression
-   fixtures drawn from real quirks.
-5. **Plan for scale, not now.** The planned dedicated 1 TB source and 2 TB
-   working drives are not installed. Large-collection architecture and any
-   substantial download remain future, separately approved work.
+The [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) proposes a balanced
+incremental path: **stabilise the existing private test-bed demonstration, add
+an evidence and uncertainty layer to the browser, replace bulk manual review
+with automation-first selective review for future studies, and keep external
+retrieval and full-collection expansion behind separate gates.** These are
+proposals for owner consideration, not accepted roadmap decisions; existing
+HOLD conditions remain in force.
 
-See the [roadmap](docs/ROADMAP.md) and [research register](docs/RESEARCH-REGISTER.md).
+1. **Consolidate current planning truth** and preserve historical evidence
+   without contradictory current instructions.
+2. **Demonstrate the verified bounded test bed** reproducibly in private.
+3. **Make evidence and uncertainty inspectable** for references, conflicts,
+   missing resources and versions without automatic substitution.
+4. **Keep R10/R3 frozen on HOLD** until the owner decides whether to archive it
+   or authorise a separately pre-registered selective-review protocol.
+5. **Plan for scale and backup separately.** The 1 TB source and 2 TB working
+   drives are not installed; no substantial download or erasure decision is
+   authorised. GEO59.1 retrieval remains a separate unapproved gate.
+
+See the [roadmap](docs/ROADMAP.md), [GEO60 strategic review](docs/GEO60-STRATEGIC-REVIEW.md) and [research register](docs/RESEARCH-REGISTER.md).
 
 ## 🚀 Try It
 
@@ -228,6 +229,9 @@ preview publicly.
 | [Editorial Style](docs/EDITORIAL-STYLE.md) | Australian English, voice, typography, emoji and historical-accuracy standard for project prose |
 | [GEO55 External Evidence Pilot](docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md) | Privacy-safe aggregate results of the offline Arquivo.pt index lookup |
 | [GEO56 Payload Recovery Pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md) | Approved bounded historical payload recovery and verified aggregate results |
+| [GEO58.3 Research Closure](docs/GEO58.3-RESEARCH-CLOSURE.md) | Consolidated conflict recovery, comparison findings, corrected totals and interpretation limits |
+| [GEO59 Offline Safety Census](docs/GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md) | Whole-index census, context-bound comparator, validation pre-registration and unapproved GEO59.1 gate |
+| [GEO60 Strategic Review](docs/GEO60-STRATEGIC-REVIEW.md) | Proposed strategic direction, feature map audit, architecture review, source strategy and next work packages |
 | [Historical 2022 Implementation](https://github.com/NixMcRetro/GeoCities/tree/2022-archived) | Preserved original pipeline and history; do not execute unreviewed scripts |
 
 ## 🛡️ Preservation Principles

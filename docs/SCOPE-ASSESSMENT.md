@@ -23,6 +23,8 @@ replaces, [CURRENT-STATUS.md](CURRENT-STATUS.md),
 [PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md),
 [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and [ROADMAP.md](ROADMAP.md).
 
+**GEO60 note (2nd January 2027, proposals only):** this document remains the dated 1st January 2027 baseline for scope, storage feasibility and upstream review. Later GEO58/GEO59 evidence and the proposed balanced incremental roadmap, feature matrix and architecture recommendations are consolidated in the [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md). The GEO60 proposals do not alter the storage analysis or authorise new processing, downloads or hardware changes.
+
 ## 1. Current Implementation Against the Objective
 
 ### What Already Works

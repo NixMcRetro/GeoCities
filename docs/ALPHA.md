@@ -1,6 +1,8 @@
 # 🚧 Alpha Scope - 14th December 2026
 
-**Current alpha position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md). Bounded synthetic cross-archive integration and recovery have passed earlier cumulative CI; native-scale integration, fidelity and deployment remain unapproved. The current checkpoint requires no N100 access or terminal intervention. The operator procedures below are historical/conditional and do not confer new approval.
+**GEO60 note (2nd January 2027):** this alpha scope remains a historical 14th December 2026 pilot guide. Current status, aggregate evidence and proposed strategic direction are in [Current Project Status](CURRENT-STATUS.md) and the [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md). The operator procedures below remain conditional historical guidance and do not confer new approval.
+
+**Historical alpha position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md). Bounded synthetic cross-archive integration and recovery have passed earlier cumulative CI; native-scale integration, fidelity and deployment remain unapproved. The current checkpoint requires no N100 access or terminal intervention. The operator procedures below are historical/conditional and do not confer new approval.
 
 The first bounded real TAR.GZ reconstruction was operated successfully on the
 intended Ubuntu server. Actual HTML and image requests were served over a

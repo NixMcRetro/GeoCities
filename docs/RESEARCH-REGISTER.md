@@ -1,6 +1,6 @@
 # 🗂️ GeoCities Research Register
 
-1st January 2027, with GEO59 addendum 2nd January 2027. This durable working register keeps track of research
+1st January 2027, with GEO59 and GEO60 addenda 2nd January 2027. This durable working register keeps track of research
 questions, sources, verified findings, unverified claims, reusable
 functionality, candidate approaches, experiments, decisions, unresolved
 questions and prioritised next actions so useful leads do not disappear into
@@ -247,15 +247,16 @@ already invested. Historical scripts are evidence, not executable instructions.
   independently quantified in this test subset.
 - Current test bed is a small non-probability subset; counts do not extrapolate to
   the full collection. No full main-collection ingestion or capacity forecast.
-- GEO49/GEO51 Gate 1 migration and cutover are owner-accepted on Samsung, but
-  privileged systemd installation, live bindfs apply/stop, reboot auto-recovery
-  of managed units, OpenCode authentication persistence across systemd restarts
-  and synthetic isolated-v2.7.0 interruption qualification remain separate
-  untested gates; the accepted Gate 1 service start is not reboot-persistence
-  proof. Independent off-N100 backup custody for restricted supplements and
-  LUKS recovery copy remain outstanding; Samsung is not an independent backup.
-  Gate 2 cleanup/removal is HOLD. `/srv/geocities/preservation` contents and
-  underlying `/home/n100` metadata require owner/root inventory.
+- GEO49/GEO51 Gate 1 migration and cutover are owner-accepted on Samsung, and
+  Gate 2 cleanup/removal is complete and owner-accepted on 2nd January 2027
+  (owner confirmed backups and waived further backup audit/verification/creation
+  for that cleanup). Reboot auto-recovery of managed units, OpenCode
+  authentication persistence across systemd restarts and isolated-v2.7.0
+  interruption qualification remain separate untested maintenance gates.
+  Independent durable backup custody for restricted supplement archives and the
+  refreshed package remains unconfirmed in the preservation audit and must be
+  clarified by the owner before any N100 erasure decision; Samsung is not an
+  independent backup. Preservation-area contents and underlying legacy home metadata require owner/root inventory.
 - Planned 1 TB/2 TB drives are not installed; capacity estimates use nominal
   decimal units, estimated filesystem overhead and rounded historical counts.
 - Local non-root test environment shows one pre-existing root-only permission error
@@ -428,3 +429,23 @@ inventory/migration-plan maps.
 3. GEO59.1 remains a separate, unapproved future retrieval gate. Independently review GEO59, the review-follow-up corrections and the private review package (protocol v1.1, approval packet, regenerated request manifest with unchanged rows, pinned rule v2, selector/verification implementation, collector and tests, aggregate receipts and integrity manifest), then seek explicit written owner approval for the exact new private request manifest SHA-256 before any network request. Any manifest change requires a new hash and new review.
 4. R10/R3 Phase 2 frozen inputs, truth labels, masked holdout and candidate methods remain unchanged; Stage A, Stage A2, M0 to M4, human truth finalisation, holdout evaluation, scoring and reconstruction integration remain HOLD.
 5. Preserve all private evidence, seeds, manifests, locators and payloads outside Git; publish only public-safe aggregate results and link the [GEO59 report](GEO59-OFFLINE-EVIDENCE-SAFETY-CENSUS.md).
+
+## 11. GEO60 Strategic Roadmap, Feature Map and Architecture Addendum (2nd January 2027)
+
+**Status:** proposed strategic review published for owner consideration; recommendations are not accepted or activated. Full report: [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md).
+
+### Principal Findings
+
+- The maintained end-to-end product is the bounded standard-library `international_pilot` workflow over three verified archives (82,071 entries, 70,310 payloads, 30,959 HTML plus 60 CSS text sources, 27 hosts, 604,346 missing references); catalogue/dependency/7z/native work is mostly experimental evidence and should not dominate the active roadmap.
+- External GEO55 to GEO59 work is methodologically rigorous but covers a small bounded sample (37 exact-hit sample targets, 55 unique payloads) and is not integrated into reconstruction; source independence remains unresolved. GEO59.1 remains unapproved.
+- The largest missing capability is a reversible, first-class evidence and uncertainty record linking original references, candidates, temporal context, decisions and reasons in the browser. The pilot's in-memory manifest is near its practical scale limit at the test-bed size.
+- Bulk manual review of 200 R10/R3 labels conflicts with the owner's workload preference. Future methodologies should use deterministic evidence checks, selective risk-based adjudication, blind packets and stratified quality assurance rather than changing frozen R10/R3.
+- Planning documents duplicate milestone prose and contain stale status (README progress, ARCHITECTURE checkpoint, RESEARCH-REGISTER Gate 2, backup wording); consolidate current truth and preserve historical evidence separately.
+- Current N100 environment is adequate for bounded test-bed work (4 vCPU, about 15 GiB RAM, 432 GiB free on Samsung, Python 3.14.4/SQLite 3.46.1) but not full-main-collection scale; planned 1 TB and 2 TB drives remain uninstalled.
+
+### Proposed Questions, Decisions and Next Actions
+
+- **Strategic path proposal:** balanced incremental delivery (Option C) over reconstruction-first or evidence-first; owner decision requested.
+- **Proposed work packages:** W1 planning/state consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty records in the maintained pilot; W4 automation-first selective adjudication protocol proposal; W5 local-supplement and partitioned-scale design. No original-data processing, download, retrieval or deployment is authorised by these proposals.
+- **Genuine owner decisions:** accept/revise strategic path; decide GEO59.1 separately; decide R10/R3 disposition; confirm durable off-N100 backup state before N100 erasure; approve/defer local supplement processing and hardware; decide whether obsolete experiments/tests may be archived from active maintenance.
+- **Unresolved questions:** user-facing temporal/version uncertainty; minimum evidence before showing candidate alternatives; independent capture-time/source evidence; authenticity and archive-generated modification classification; reconstruction quality metrics beyond link counts; native scale boundary and backup verification.

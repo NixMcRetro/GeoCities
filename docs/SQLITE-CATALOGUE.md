@@ -1,6 +1,8 @@
 # SQLite catalogue prototype
 
-**Current checkpoint (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) for the concise acceptance state and active CI. This document remains the detailed append-only engineering log; older measurements and proposed actions are dated. The existing physical storage format is v1; the detached v2 source interning experiment is not activated.
+**GEO60 note (2nd January 2027, proposals only):** this is an append-only historical engineering log of catalogue, query and storage experiments. The [GEO60 strategic review](GEO60-STRATEGIC-REVIEW.md) recommends freezing further synthetic storage/capacity profiling, retaining V1 as the reference layout and treating V2/V3, dependency layouts and collection prototypes as research evidence unless a concrete requirement arises. No backend, default or threshold change is activated.
+
+**Historical checkpoint (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) for the concise acceptance state and active CI. This document remains the detailed append-only engineering log; older measurements and proposed actions are dated. The existing physical storage format is v1; the detached v2 source interning experiment is not activated.
 
 This is a separate, disposable metadata experiment. It does not replace
 the JSON manifest, resolver, object store, or running preview. No payloads

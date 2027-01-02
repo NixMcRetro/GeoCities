@@ -6,6 +6,8 @@ constraints with dated experiment notes; read the current objective and
 [Current Project Status](CURRENT-STATUS.md) first, and treat older sections as
 evidence rather than automatic instructions.
 
+**GEO60 architecture review (2nd January 2027; proposals only):** the maintained end-to-end architecture is the bounded standard-library `international_pilot` stack: immutable content-addressed payloads, occurrence/provenance manifests, conservative reference rewriting, explicit conflict/missing records and private loopback browsing. The SQLite catalogue/query and dependency layouts, 7z/containment/native diagnostics and external GEO55-GEO59 evidence tooling are research tracks or private evidence layers, not production components. The largest architectural gap is a first-class, reversible evidence and uncertainty record linking original references, candidate outcomes and reconstruction decisions; next scale boundary is disk-backed streaming metadata with on-demand presentation rather than in-memory monolithic manifests. GEO60 [strategic review](GEO60-STRATEGIC-REVIEW.md) records the full architecture findings and proposed sequence (W1-W5); no architecture change is activated here.
+
 ## Controlling Long-Term Objective and Development Test Bed (1st January 2027)
 
 The ultimate objective is a **historically faithful, practically browsable private
@@ -51,7 +53,7 @@ development platform, not the permanent capacity limit. The planned drives are n
 installed; current versus future feasibility and storage accounting are documented
 in [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md).
 
-**Current architecture position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md). The bounded alpha uses content-addressed loose payloads, streaming SQLite metadata and independently pinned derived presentation/dependency seals in synthetic integration; no final backend selection. Dependency format v1 is current; source interning v2 is detached, opt-in and untested. Earlier proposals and observations below remain dated evidence; the controlling long-term clarification above supersedes any suggestion that the current pilot or one physical host is the final scope.
+**Historical architecture checkpoint (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md) and [SQLite catalogue](SQLITE-CATALOGUE.md). The bounded alpha uses content-addressed loose payloads, streaming SQLite metadata and independently pinned derived presentation/dependency seals in synthetic integration; no final backend selection. Dependency format v1 is current; source interning v2 is detached, opt-in and untested. Earlier proposals and observations below remain dated evidence; the controlling long-term clarification above supersedes any suggestion that the current pilot or one physical host is the final scope.
 
 Checkpoint: 13th December 2026. Design proposals, not implemented features.
 Sole target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 26.04 container CI.
