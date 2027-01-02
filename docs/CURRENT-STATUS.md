@@ -4,7 +4,9 @@ _Last updated: 2nd January 2027 (AEDT unless otherwise noted)._
 
 A preservation-first, private/local reconstruction of GeoCities from the Archive Team collections. See the [README](../README.md) for the project overview and the [current handover](HANDOVER.md) for restart details.
 
-For a concise new-chat restart map, see the [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). The former GEO56.1 recovery and GEO57 editorial milestones are complete; any GEO58 conflict-target retrieval requires a fresh, exact owner approval.\n\n## 📊 Current Snapshot
+For a concise new-chat restart map, see the [GEO57 to GEO58 checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md). The former GEO56.1 recovery and GEO57 editorial milestones are complete; any GEO58 conflict-target retrieval requires a fresh, exact owner approval.
+
+## 📊 Current Snapshot
 
 | Item | Current State |
 | --- | --- |
@@ -26,9 +28,9 @@ For a concise new-chat restart map, see the [GEO57 to GEO58 checkpoint](GEO57-TO
 
 ### Next Steps
 
-1. **GEO56.1 follow-up:** no further external retrieval is currently authorised. Keep the recovered batch private and separate; any proposal for the 14 digest-conflict targets, variant-only targets or wider external searches requires a new scope and explicit approval, with no automatic version winner.
-2. **Conflict policy:** if separately approved later, handle each digest-conflict target by preserving all versions separately and never auto-selecting a winner.
-3. **R10/R3 confirmation:** complete owner/human confirmation of the frozen target truth; only then consider explicit Stage A approval. Do not start real candidate generation, scoring, Stage A, Stage A2 or holdout evaluation beforehand.
+1. **GEO58 research proposal:** examine the 14 exact digest-conflict targets privately, assess every archived version and revisit reference, and estimate requests, transfer, privacy disclosure and resource limits. Submit the exact next retrieval scope for explicit owner approval; **no new private-target network request is authorised**. See the [GEO57 to GEO58 restart checkpoint](GEO57-TO-GEO58-RESTART-CHECKPOINT.md).
+2. **Conflict policy:** if separately approved later, preserve all historical payload versions separately, report contradictions and date uncertainty, and never auto-select a preferred version or automatically substitute into reconstructed websites.
+3. **R10/R3 HOLD:** the existing private Stage A preflight requires a complete human-adjudicated truth freeze and separate owner approval. No Stage A, Stage A2, real M0-M4, holdout or scoring. The owner does not want an immediate 200-item manual review; any alternative experimental methodology must preserve frozen evidence and pass independent review and approval.
 4. **Preservation gaps:** establish durable off-N100 copies for the four restricted supplement archives (~17.52 GB) and optionally the refreshed local package; complete owner read-only diagnostics before any N100 disposal decision.
 5. **Future expansion:** plan against the not-yet-installed 1 TB source and 2 TB working drives; no substantial downloads, NAS mounts, USB transfers or infrastructure changes without separate approval.
 
