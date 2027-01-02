@@ -36,7 +36,7 @@ class W5FixtureProtocolTests(unittest.TestCase):
     def test_protocol_frozen_identity_and_no_floats(self):
         p = self.protocol
         self.assertEqual(p["protocol_id"], fx.PROTOCOL_ID)
-        self.assertEqual(p["protocol_version"], "1.0")
+        self.assertEqual(p["protocol_version"], "1.1")
         self.assertEqual(p["status"], "frozen-before-evaluation")
         self.assertEqual(p["seed"], fx.PROTOCOL_SEED)
         self.assertTrue(p["synthetic_only"])
@@ -79,6 +79,16 @@ class W5FixtureProtocolTests(unittest.TestCase):
                     vector["value"]["scope_id"], vector["value"]["ordinal"]),
                     vector["public_record_id"])
         self.assertEqual(verifier.verify_vectors(self.protocol, FIXTURES_DIR / "golden-vectors.json"), 11)
+
+    def test_mixed16_review_targets_are_unique_bijection_and_mixed_cross_partition(self):
+        generator = fx.RecordGenerator(self.protocol, "mixed120")
+        clusters = 120000 // fx.CLUSTER_SIZE
+        for tag in ("confirm", "correct", "retract"):
+            targets = [generator._mixed_review_target_cluster(c, tag) for c in range(clusters)]
+            self.assertEqual(len(set(targets)), clusters)
+            self.assertTrue(all(0 <= t < clusters for t in targets))
+            cross = sum(1 for c, t in enumerate(targets) if c // 300 != t // 300)
+            self.assertTrue(0.45 <= cross / clusters <= 0.55, (tag, cross / clusters))
 
     def test_partition_assignment_skew_and_segment_limits(self):
         self.assertEqual(sum(fx.SKEW_COUNTS_64.values()), 120000)

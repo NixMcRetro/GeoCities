@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 PROTOCOL_ID = "geocities.w5.partitioned-scale-synthetic-demonstration"
-PROTOCOL_VERSION = "1.0"
+PROTOCOL_VERSION = "1.1"
 PROTOCOL_SEED = "geocities-w5-geo62.1-2027-01-02"
 SCHEMA_ID = "geocities.w5.synthetic.record"
 SCHEMA_VERSION = "1.0"

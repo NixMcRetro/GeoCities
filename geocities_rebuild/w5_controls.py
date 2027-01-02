@@ -864,6 +864,7 @@ def run_controls(protocol_path, fixtures_dir, work_dir, output_path):
 
     def c_scope_freeze():
         _fail_if(protocol.get("protocol_id") != "geocities.w5.partitioned-scale-synthetic-demonstration", "protocol id")
+        _fail_if(protocol.get("protocol_version") != "1.1", "protocol version mismatch")
         _fail_if(protocol.get("status") != "frozen-before-evaluation", "protocol not frozen")
         _fail_if(protocol.get("synthetic_only") is not True, "synthetic_only flag")
         _fail_if(protocol.get("seed") != "geocities-w5-geo62.1-2027-01-02", "seed mismatch")

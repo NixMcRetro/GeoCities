@@ -15,9 +15,9 @@ import sys
 from geocities_rebuild.w5_netguard import install_from_env
 
 GENERATOR = "geocities_rebuild.w5_fixtures"
-GENERATOR_VERSION = "1.0"
+GENERATOR_VERSION = "1.1"
 PROTOCOL_ID = "geocities.w5.partitioned-scale-synthetic-demonstration"
-PROTOCOL_VERSION = "1.0"
+PROTOCOL_VERSION = "1.1"
 PROTOCOL_SEED = "geocities-w5-geo62.1-2027-01-02"
 SCHEMA_ID = "geocities.w5.synthetic.record"
 SCHEMA_VERSION = "1.0"
@@ -735,15 +735,23 @@ class RecordGenerator:
         })
         return content
 
+    def _mixed_review_target_cluster(self, cluster: int, tag: str) -> int:
+        """Return a unique target cluster with about half cross-partition edges.
+
+        Each tag uses a fixed rotation over the 4,800 mixed16 clusters. A
+        rotation is a bijection, so every review record type targets each
+        cluster exactly once overall and no record receives two active removal
+        reviews. Offsets near half a 300-cluster partition give approximately
+        half same-partition and half cross-partition targets.
+        """
+        cluster_count = self.records // CLUSTER_SIZE
+        offset = {"confirm": 149, "correct": 151, "retract": 147}[tag.split("-")[0]]
+        return (cluster + offset) % cluster_count
+
     def _target_review_record(self, cluster: int, index: int, tag: str, slot: int, record_type: str) -> dict:
         if self.mode != "mixed16":
             return self._record_without_cache(cluster * CLUSTER_SIZE + slot)
-        # Mixed corpus: alternate target between same and another partition.
-        h = int(self._digest("review-target", index, tag)[:16], 16)
-        source_partition = cluster // 300
-        cross = (h % 2 == 1)
-        target_partition = source_partition if not cross else (source_partition + 1 + h % 15) % 16
-        target_cluster = target_partition * 300 + (h % 300)
+        target_cluster = self._mixed_review_target_cluster(cluster, tag)
         return self._record_without_cache(target_cluster * CLUSTER_SIZE + slot)
 
     def _record_content(self, index: int):
@@ -778,6 +786,7 @@ def build_protocol() -> dict:
     return {
         "protocol_id": PROTOCOL_ID,
         "protocol_version": PROTOCOL_VERSION,
+        "revision_note": "v1.1 fixes the mixed16 review-target mapping after the preserved v1.0 failed evaluation found multiple active removal sources; thresholds and other corpora are unchanged.",
         "status": "frozen-before-evaluation",
         "frozen_on": "2027-01-02",
         "seed": PROTOCOL_SEED,
