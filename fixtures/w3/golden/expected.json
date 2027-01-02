@@ -1,0 +1,19 @@
+{
+  "bundle_root_sha256": "b485300c9b6ffc82b030efe89df7428fc53248b73dc410f696044272e9943bad",
+  "fixture": "w3-synthetic-golden-v1",
+  "note": "Synthetic invented records only; not historical evidence.",
+  "record_count": 18,
+  "record_types": {
+    "DecisionRecord": 5,
+    "ObservationRecord": 7,
+    "RelationshipRecord": 3,
+    "ReviewRecord": 2,
+    "VerificationReceipt": 1
+  },
+  "result": "PASS",
+  "reversibility": {
+    "active": 16,
+    "retracted": 1,
+    "superseded": 1
+  }
+}
