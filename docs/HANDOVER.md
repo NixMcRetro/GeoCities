@@ -2,7 +2,7 @@
 
 _Last updated: 2nd January 2027 (AEDT unless otherwise noted)._
 
-This is the current restart point for contributors and coding agents. Recent
+This is the current restart point for contributors and coding agents. Start with the [GEO58 to GEO59 restart checkpoint](GEO58-TO-GEO59-RESTART-CHECKPOINT.md) and the [GEO58.3 research closure](GEO58.3-RESEARCH-CLOSURE.md). Recent
 acceptance checkpoints appear first; earlier dated entries remain below as
 historical records rather than current task instructions. Follow the
 [repository editorial standard](EDITORIAL-STYLE.md) for prose changes and see
