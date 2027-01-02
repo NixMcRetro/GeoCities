@@ -5,7 +5,7 @@ trail of historical GEO milestones below. Proposals stay proposals until
 evidence and approval say otherwise, and dated entries are historical records
 rather than an automatic task list.
 
-**Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint and
+**Current priorities (2nd January 2027):** the 1st January 2027 owner checkpoint and
 directive in [Current Project Status](CURRENT-STATUS.md), the
 [research register](RESEARCH-REGISTER.md), [preservation audit](PRESERVATION-AUDIT.md),
 [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) and
@@ -61,7 +61,11 @@ substitution, bulk download or Mainframe change occurred. The 14 digest-conflict
 targets, variant-only targets and wider external searches remain outside
 approval. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
-**Next substantive reconstruction task:** conduct a bounded, evidence-led
+**GEO58 conflict recovery, comparison and research closure complete (2nd January 2027):** GEO58.0 and GEO58.0.1 investigated the 14 exact digest-conflict targets offline and prepared a fail-closed separate collector; revisit dependencies are inferred and exact-root replay remains unverified. Under owner approval, GEO58.1 recovered **32/32** verified payloads across **14/14** conflict targets (**494,226** payload bytes; 36 recovery files and **657,904** bytes including metadata; zero retries, redirects or failures). GEO58.2 compared all 32 payloads across **14** targets and **24** within-target pairs: **0** byte-identical, **23** differing only in attributed analytics-footer token fields after exact masking, and **1** meaningful textual difference with associated resource-reference, script/style, metadata/date and token differences. Synthetic validation passed 11/11 with zero network events. Reconciled GEO55, GEO56.1 and GEO58 totals are **60** approved payload requests and stored record bodies, **55** unique payloads, **37/37 exact-hit sample targets** covered, **958,914** total payload bytes, **766,506** unique payload bytes and **5** duplicate records (192,408 bytes). Two variant-only sample targets, two associated non-exact conflict digests, exact-root replay and merged-dataset revisit/timestamp provenance remain unresolved. Twelve payloads require heuristic cp1252 decoding with one C1-byte ambiguity; inert parsing does not model rendered layout or script execution. Qualified attribution: the footer evidence strongly supports a shared server-generated GeoCities/Yahoo visit-analytics footer, but does not independently prove origin server, injector layer or timestamp semantics. The GEO58.2 global substring mask has a safety defect outside the verified footer context; its 23/24 result is valid only for the bounded conflict sample, and context-bound, fail-closed comparison rules are required before wider reuse. The [GEO58.3 research closure](GEO58.3-RESEARCH-CLOSURE.md) consolidates findings, corrected statistics and a reusable six-layer methodology without production integration.
+
+**Recommended next milestone (proposed only): GEO59 - Offline External Evidence Safety Census and Validation-Sample Pre-Registration.** This bounded offline proposal covers read-only analysis of existing index evidence, offline token-context safety checks, review of remaining variant-only index records and pre-registration of a separately designed validation sample. It authorises no network retrieval, package installation, archive mutation, infrastructure change or reconstruction integration. **GEO59.1 retrieval is a separate, unapproved future gate** requiring its own pre-registered manifest, context-bound fail-closed rule, privacy review and explicit owner approval. R10/R3 Phase 2 frozen inputs, truth labels, masked holdout and candidate methods remain unchanged; Stage A, A2, M0 to M4, human truth finalisation, holdout evaluation, scoring and reconstruction integration remain HOLD.
+
+**R10/R3 task remains HOLD; proposed next research milestone is GEO59 above:** conduct a bounded, evidence-led
 missing-reference and shared-resource recovery study from the existing test-bed
 aggregate baseline (R10/R3). The [bounded research and experimental plan](R10-R3-RECOVERY-STUDY-PLAN.md)
 was amended after independent CONDITIONAL GO review; **Phase 1 synthetic
