@@ -80,7 +80,7 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **GEO59.1** | The proposed, unapproved future bounded external validation retrieval gate described in the GEO59 package. It is not approved or executed. |
 | **R10/R3** | The frozen missing-reference and shared-resource recovery study, including its Phase 0 sample, synthetic trial, Phase 2 preparation and privately frozen target truth. Stage A and real Phase 2 execution remain HOLD. |
 | **Stage A** | The candidate-generation stage of the frozen R10/R3 Phase 2 protocol. It has not been executed against the real sample. |
-| **W1-W5** | The accepted development sequence from GEO60: W1 planning consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty architecture proposal; W4 selective automation-first adjudication proposal; W5 local supplement and partitioned-scale design. W4 research/planning is complete for independent review with no demonstration implemented; W5 is not commenced. |
+| **W1-W5** | The accepted development sequence from GEO60: W1 planning consolidation; W2 reproducible private test-bed demonstration; W3 evidence and uncertainty architecture proposal; W4 selective automation-first adjudication proposal; W5 local supplement and partitioned-scale design. W3 and W4 research/planning are complete with conditional research-only acceptance; W5 research and proposal are complete for independent review only with no W5 implementation, demonstration or real local metadata scan executed. |
 | **Option C** | The accepted balanced incremental delivery strategy for the project, balancing practical reconstruction delivery with scientific rigour, engineering quality and long-term public benefit. |
 | **Evidence and uncertainty record (W3)** | Research-only versioned record design (specification 1.1) connecting references, candidates, decisions, provenance, temporal context and uncertainty in a reversible, independently verifiable form; conditionally accepted research-only, not activated in production. |
 | **Design for extraction** | Keeping domain-specific GeoCities adapters separate from general evidence, fixity and verification components so reusable parts can later be extracted without premature framework-building. |
@@ -116,6 +116,24 @@ This glossary defines the terms used by the GeoCities reconstruction project so 
 | **Candidate-output leakage** | Unauthorised presence of candidate method outputs, scores, rankings, truth labels or prior reviewer labels in reviewer/evidence inputs; prohibited and tested. |
 | **Circular validation** | Using frozen evaluation truth or its derivative to train/tune the method claimed to be evaluated; prohibited by split and provenance controls. |
 | **Simulated reviewer** | Scripted synthetic reviewer used only to test workflow/disagreement mechanics; does not establish real human workload or usability. |
+
+## W5 Partitioned-Scale and Local Evidence Terms
+
+| Term | Meaning in This Project |
+| --- | --- |
+| **Partitioned evidence store** | Proposed immutable canonical segment files grouped by deterministic logical partitions, with separately generated partition/segment/global manifests and rebuildable derived indexes; research-only and not implemented or activated. |
+| **Logical hash bucket** | Fixed deterministic bucket assignment in a versioned hash domain derived from a stable content key; order-independent and independent of physical partition count when the logical record set and bucket rule are unchanged. |
+| **Global record root** | Proposed deterministic root over sorted content-derived record identities and canonical record hashes, independent of physical layout, segment grouping, compression and processing order. |
+| **Layout root** | Proposed deterministic root over partition/boundary/segment layout metadata; pins how the logical records were physically arranged without changing the logical global record root. |
+| **Rebuildable index** | Derived SQLite metadata/reference/edge index that can be discarded and rebuilt deterministically from authoritative canonical segments; never evidence authority and never used to repair segment bytes. |
+| **Disk-backed graph verification** | Proposed bounded-memory verification of cross-partition reference resolution, cycles, multiple active corrections and active-source reversibility using external sort/SQLite temporary tables rather than collection-wide in-memory graphs. |
+| **Generation and commit marker** | Immutable set of committed segments and manifests published atomically by a generation manifest/commit marker; uncommitted staging is invisible to readers. |
+| **Quarantine** | Explicit labelled retention of uncommitted, partial, stale or corrupt recovery material for inspection instead of silent deletion or acceptance. |
+| **Streaming public disclosure** | Proposed partition-by-partition positive-allowlist public projection with fresh public scope, scoped public IDs, public receipt and private-only audit mapping; still subject to residual graph-correlation risk and not authorised for real private disclosure. |
+| **Local evidence discovery index** | Proposed private rebuildable metadata index over already locally preserved collections for candidate discovery; distinct from evidence adjudication, version selection and reconstruction substitution. |
+| **Exact original URL/path spelling** | Losslessly preserved original bytes/case/encoding/query of a recorded reference or path; derived lookup keys (casefold, SURT, percent-normalised) remain separate and never replace the original. |
+| **Capture-time uncertainty** | Explicit separation of archive member mtime, index/CDXJ timestamp, authored date claim, inferred period and unknown time; none is automatically treated as verified capture time. |
+| **Bounded-index absence** | A no-result outcome scoped to the supplied local discovery index and recorded coverage; never a global historical absence claim. |
 
 ## Reading and Navigation Terms
 
