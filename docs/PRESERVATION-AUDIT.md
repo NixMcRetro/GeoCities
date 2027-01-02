@@ -1,15 +1,15 @@
-# Preservation, reproducibility and research chronology audit
+# 🛡️ Preservation, Reproducibility and Research Chronology Audit
 
-**GEO49 Gate 2 completion (2 January 2027):** the owner confirmed independent
+**GEO49 Gate 2 completion (2nd January 2027):** the owner confirmed independent
 off-device backups exist and waived further backup auditing, checksum
-verification and creation; the historical 1 January backup status below is
+verification and creation; the historical 1st January backup status below is
 retained as provenance. The owner executed the hardened cleanup and accepted
 Gate 2 PASS (Ubuntu SSD usage 11% → 5%, approximately 25.75 GiB reclaimed;
 tmpfs 6% → 1%; Samsung healthy at 6%). Root-only receipts remain private; see
 the [GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md).
 
-1 January 2027. This document is the authoritative preservation and reproducibility
-record following the 1 January 2027 owner scope checkpoint. It records what exists,
+1st January 2027. This document is the authoritative preservation and reproducibility
+record following the 1st January 2027 owner scope checkpoint. It records what exists,
 what is only on the N100, what was experimentally verified, and what remains before
 the N100 can safely be erased. Sensitive contents, private paths and raw historical
 manifests stay outside Git; only sanitised technical findings are published here.
@@ -24,7 +24,7 @@ off-N100 backup, and part of `/home/n100` remains unreadable to the `geocities`
 account. The local N100 package was refreshed after that copy with recovery
 metadata, a Git bundle through commit `abfa5f2`, aggregate reference/redirect/
 missing-audit evidence, private meta-refresh observation records, GEO49 private
-recovery/migration artifacts and updated validation records (SHA-256
+recovery/migration artefacts and updated validation records (SHA-256
 `5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`); it is not yet
 separately off-N100.
 
@@ -39,7 +39,7 @@ torrent metadata is retained in the private package. The four supplement archive
 torrent and no verified public mirror was found. Treat those four as irreplaceable
 until a durable off-N100 copy or authorised source is established.
 
-## 1. Method and scope
+## 1. Method and Scope
 
 Read-only inventory of all 32 mounted research directories, the public Git repository
 and user-accessible locations on the intended Ubuntu Server 26.04.1 LTS x86-64 N100.
@@ -57,7 +57,7 @@ Observed software environment: Ubuntu 26.04.1 LTS, kernel 7.0.0-56-generic, 4 CP
 GNU tar 1.35, XZ Utils 5.8.3, 7-Zip 26.00, GCC 15.2.0, no system `sqlite3` CLI and
 no `/usr/include/lzma.h`. No system packages were installed.
 
-## 2. Accessible research inventory
+## 2. Accessible Research Inventory
 
 All 32 entries under the read-only research mount tree were inventoried: 229,816
 regular files, 26,992,259,290 bytes (25.14 GiB). Logical stage names below omit the
@@ -110,7 +110,7 @@ Inaccessible or unverified locations:
   were not accessible from this session.
 - Mainframe infrastructure was neither inspected nor modified.
 
-## 3. Research chronology reconstructed from mounts and Git
+## 3. Research Chronology Reconstructed from Mounts and Git
 
 Private `GeoXX` directory labels and public commit labels overlap but are not always
 one-to-one; mapping below uses file contents, blob identity, commits and dates.
@@ -193,7 +193,7 @@ one-to-one; mapping below uses file contents, blob identity, commits and dates.
   databases (combined main bytes 51,113,984 / 44,064,768 / 33,120,256) and retained
   reports and databases.
 - **Geo41-43 (16th December 2026).** Bounded dependency collection code and
-  documentation are in Git only. The 1 January 2027 owner checkpoint explicitly
+  documentation are in Git only. The 1st January 2027 owner checkpoint explicitly
   makes these proposed stages optional rather than prerequisites for a useful
   scoped private browsing result.
 
@@ -207,7 +207,7 @@ live fs-verity returned ENOTTY and delegated cgroup capability remained unavaila
 in hosted CI; Stage D, Phase 5F and production deployment were never activated.
 These items are not reopened by this audit.
 
-## 4. Reconciliation with GitHub and missing artifacts
+## 4. Reconciliation with GitHub and Missing Artefacts
 
 - The public repository is authoritative for code, documentation, tests and CI
   history. All five public refs (`main`, `2022-archived`, `WIP-Ubuntu-22.04`,
@@ -224,7 +224,7 @@ These items are not reopened by this audit.
   observation streams, logs, synthetic fixtures, native experiment scripts, C
   launchers and captured native evidence. They are the main knowledge that exists
   only on the N100.
-- Some accepted findings depend on these private artifacts: Geo39/40 evidence
+- Some accepted findings depend on these private artefacts: Geo39/40 evidence
   pins and streams, Geo37 probe aggregate derivation (generator script missing),
   Geo38 selection binding, and Geo14-20 native evidence. Public summaries alone are
   not sufficient to reconstruct or verify those exact historical runs without
@@ -239,9 +239,9 @@ These items are not reopened by this audit.
   streams independently. This has not been attempted because it requires original
   archive access/ingestion approval and potentially long runs.
 
-## 5. Artifact classification
+## 5. Artefact Classification
 
-| Artifact | Classification | Evidence / disposition |
+| Artefact | Classification | Evidence / disposition |
 | --- | --- | --- |
 | Public repository and all refs | Reproducible from GitHub; offline copy retained | Fresh clone verified at `25da882e`; Git bundle in private package |
 | Four Geo21 main-collection source files (606,903,954 B: mirrors/unmangled SpindleyQ, two 7z sample pieces) | Recoverable via public patched torrent subject to peer availability; local copies still unique on N100 | MD5/SHA-1 match Archive.org metadata; paths/sizes present in patched torrent; local mirrors file matched first 12 full 16 MiB piece hashes (201,326,592 B); Archive.org HTTP data files restricted (401) |
@@ -260,13 +260,13 @@ These items are not reopened by this audit.
 | `7zz` copies, liblzma development package | Downloadable/pinned or redundant | One copy of 7zz and headers are in package as convenience; upstream pins recorded in existing decoder gate |
 | `/home/n100` unlisted entries, external SSD, private Drive | Uncertain/inaccessible | Must be inventoried or explicitly accounted for before erasure |
 
-## 6. Private preservation package
+## 6. Private Preservation Package
 
 A private archive was created at the local ignored path
 `.geocities-private/preservation-2027-01-01.tar.xz` (26,064,184 bytes; refreshed
 1st January 2027 with recovery metadata, Git bundle through `abfa5f2`, aggregate
 reference/redirect/missing-audit evidence, private meta-refresh observation records,
-GEO49 private recovery/migration artifacts and updated validation records; exact
+GEO49 private recovery/migration artefacts and updated validation records; exact
 SHA-256 in the sidecar file), verified by extracting and checking all 565 entries.
 **Off-N100 copy milestone (1st January 2027):** the owner copied the initial package
 to MacBook Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
@@ -299,7 +299,7 @@ Geo26C catalogue (experimentally reproducible), the 259 MB reconstructed
 sites/payloads and the 216 MB Geo40E databases (reproducible outputs); exact rebuild
 instructions and pins are retained.
 
-## 7. Experimentally verified reproducibility
+## 7. Experimentally Verified Reproducibility
 
 | Experiment | Result |
 | --- | --- |
@@ -326,7 +326,7 @@ and Geo24-JCN full reconstructions, Geo40E regeneration from streams, and Geo14-
 native capability experiments requiring cgroup/fs-verity facilities. They retain
 exact code/input pins but should be rechecked on the replacement host when needed.
 
-## 8. Clean-install reconstruction instructions
+## 8. Clean-Install Reconstruction Instructions
 
 Target: Ubuntu Server 26.04.1 LTS x86-64, dedicated unprivileged account, case-sensitive
 ext4 workspace, read-only source archives, at least 4 GiB free scratch for the
@@ -414,7 +414,7 @@ bounded pilot and additional space for full multi-archive work.
 | `geocities-d-n.7z.001` | 29,638,873 | `0ca5662463dac88a808b2beb9d87b1224dc80029a94ee100eeb2d12d2318fd5e` | `2009-archiveteam-geocities-part2` / `geocities-d-n.7z.001` |
 | `geocities-G-e.7z.001` | 31,598,740 | `d75cb33049f7b8de82672a462b3694cc7806b907545ab1be5f9156a8560b862a` | `2009-archiveteam-geocities-part6` / `geocities-G-e.7z.001` |
 
-## 9. Outstanding preservation and reproducibility work
+## 9. Outstanding Preservation and Reproducibility Work
 
 Priority before declaring the N100 disposable:
 
@@ -425,7 +425,7 @@ Priority before declaring the N100 disposable:
    intact.
 2. Obtain owner/root inventory or explicit confirmation for the unlisted entries
    under `/home/n100`, the external SSD and the private Drive handover; determine
-   whether any further unique research artifacts exist; run the targeted read-only
+   whether any further unique research artefacts exist; run the targeted read-only
    diagnostics in Section 11.
 3. Prioritise durable backup of the four supplement source archives
    (17,523,763,033 bytes; not established as publicly recoverable), and ideally all
@@ -443,9 +443,9 @@ Priority before declaring the N100 disposable:
 6. Keep all private evidence outside Git; never commit original archives, raw
    manifests, streams or credentials.
 
-## 10. Roadmap revision after the owner checkpoint
+## 10. Roadmap Revision After the Owner Checkpoint
 
-The 1 January 2027 owner checkpoint and long-term objective clarification remain
+The 1st January 2027 owner checkpoint and long-term objective clarification remain
 controlling. The bounded current collection is a research, development and
 validation test bed for an eventual historically faithful reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
@@ -453,10 +453,10 @@ Preservation independence and a useful, private, preservation-safe test-bed
 browsing milestone take precedence over speculative storage or collection
 architecture, but the test-bed milestone is not the overall project completion.
 
-- **P0 — preserve and decouple from the N100:** complete the checklist in Section 9;
+- **P0: preserve and decouple from the N100:** complete the checklist in Section 9;
   maintain this audit and the private package; keep tested reconstruction
   instructions current.
-- **P1 — test-bed browsing milestone and long-term historical fidelity:** the
+- **P1: test-bed browsing milestone and long-term historical fidelity:** the
   existing `international_pilot` already builds and serves a private static site,
   retains raw payloads and occurrences, reports missing/conflicting references and
   supports browse/replay/case/date views from clean-install stdlib software. A
@@ -478,14 +478,14 @@ architecture, but the test-bed milestone is not the overall project completion.
   host changes, production deployment, archived-code execution and public exposure
   still require separate approval. V3 remains opt-in; V1 remains default.
 
-## 11. Owner read-only diagnostics for inaccessible locations
+## 11. Owner Read-Only Diagnostics for Inaccessible Locations
 
 These commands request only file metadata, names and checksums; they read no
 archived page contents and make no changes. Run as the `n100` owner (or an
 administrator where required), keep raw output private, and return only the
-sanitised summary/names of additional artifacts to the project.
+sanitised summary/names of additional artefacts to the project.
 
-### 11.1 Minimal information required
+### 11.1 Minimal Information Required
 
 1. Names and top-level metadata of any `/home/n100` entries not among the 32 mounted
    research directories, plus file counts/sizes for those extras.

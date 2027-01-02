@@ -1,4 +1,4 @@
-# GEO56 - Targeted Historical Payload Recovery Pilot
+# 📦 GEO56 - Targeted Historical Payload Recovery Pilot
 
 2nd January 2027. Privacy-safe aggregate record. Target identifiers, captured
 payloads and detailed evidence remain private outside Git.
@@ -56,7 +56,7 @@ URLs / 28 exact records**:
 - Requests were restricted to HTTPS, host `arquivo.pt`, and the approved
   `/noFrame/replay/<capture_timestamp>id_/<target_url>` path prefix.
 - Only one attempt per record was issued: 28 attempted GET requests, retry limit
-  0, serialized with at least 1 second spacing using a monotonic clock.
+  0, serialised with at least 1 second spacing using a monotonic clock.
 - Per-request limits: 30 second socket timeout, 60 second total request deadline,
   4 MiB raw response cap, 16 MiB decoded response cap, no redirect following.
 - No sample IDs, labels, evidence packets or bulk target list were uploaded.

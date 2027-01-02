@@ -1,4 +1,4 @@
-# Reconstruction scope, functionality and upstream assessment
+# 🧭 Reconstruction Scope, Functionality and Upstream Assessment
 
 1st January 2027. This document compares the current implementation with the
 controlling long-term objective: a **historically faithful, practically browsable,
@@ -23,9 +23,9 @@ replaces, [CURRENT-STATUS.md](CURRENT-STATUS.md),
 [PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md),
 [HISTORICAL-COHERENCE.md](HISTORICAL-COHERENCE.md) and [ROADMAP.md](ROADMAP.md).
 
-## 1. Current implementation against the objective
+## 1. Current Implementation Against the Objective
 
-### What already works
+### What Already Works
 
 The bounded `international_pilot` supports:
 
@@ -57,7 +57,7 @@ missing references and 978 conflicting URL keys. This is a substantive browsable
 private test-bed collection for an interim milestone, not merely a synthetic demo
 and not completion of the overall project.
 
-### Gaps and classification
+### Gaps and Classification
 
 | Gap | Classification | Assessment / action |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ and not completion of the overall project.
 | Geo41D2B exact/folded union, Geo41D2C missing-ID shifts, Geo41E integration, V3 default promotion, more collection/query architecture | **Deferred unless a concrete need appears** | Retain code and evidence, do not treat as prerequisites for scoped browsing or the long-term objective absent evidence |
 | Further Phase 5E containment/decoder/cgroup/fs-verity validation | **Deferred specialist assurance stream** | Suspended by owner scope; needed only when larger/more varied archive decoding is selected; keep gates documented and revisit for 7z/full-collection expansion |
 
-### Conclusion against the objective
+### Conclusion Against the Objective
 
 The current implementation meets the **bounded test-bed browsing milestone** for
 the existing three-archive baseline when supplied with its verified source archives:
@@ -92,9 +92,9 @@ classification and reversible reconstruction decisions, plus future larger-colle
 architecture on the planned drives. New architecture should be driven by concrete
 evidence and user-facing need, not by an assumed historical milestone sequence.
 
-## 2. Full Archive Team collection: current and planned-storage feasibility
+## 2. Full Archive Team Collection: Current and Planned-Storage Feasibility
 
-### Storage accounting (decimal versus binary and ext4 overhead)
+### Storage Accounting (Decimal Versus Binary and ext4 Overhead)
 
 The planned future configuration is a dedicated **1 TB source/archive drive** and a
 dedicated **2 TB working/processing drive**. Those drives are not installed now;
@@ -106,8 +106,8 @@ nominal drive size, filesystem usable space and full extraction overhead.
 | --- | ---: | ---: |
 | 1 TB nominal drive | 1,000,000,000,000 B | 931.32 GiB / 0.909 TiB |
 | 2 TB nominal drive | 2,000,000,000,000 B | 1,862.65 GiB / 1.819 TiB |
-| 1 TB ext4 usable, ~90–95% after reserved/journal/metadata | ~900–950 GB | ~838–885 GiB |
-| 2 TB ext4 usable, ~90–95% after reserved/journal/metadata | ~1,800–1,900 GB | ~1,676–1,769 GiB |
+| 1 TB ext4 usable, ~90 to 95% after reserved/journal/metadata | ~900 to 950 GB | ~838 to 885 GiB |
+| 2 TB ext4 usable, ~90 to 95% after reserved/journal/metadata | ~1,800 to 1,900 GB | ~1,676 to 1,769 GiB |
 | Patched main torrent (compressed, 7,855 files) | 688,701,020,706 B | 641.40 GiB |
 | Four supplement archives (compressed) | 17,523,763,033 B | 16.32 GiB |
 | Main torrent plus supplements (compressed) | 706,224,783,739 B | 657.72 GiB |
@@ -115,17 +115,17 @@ nominal drive size, filesystem usable space and full extraction overhead.
 | Legacy reported apparent raw main collection only | ~884.1 GB | ~823.38 GiB |
 
 On the 1 TB source drive, the compressed main torrent plus supplements occupy
-657.7 GiB, leaving roughly **180–227 GiB** of headroom at 90–95% filesystem
+657.7 GiB, leaving roughly **180 to 227 GiB** of headroom at 90 to 95% filesystem
 usability. That comfortably fits the verified compressed source corpus and leaves
 reasonable room for checksum manifests and small indexes, but not a second full
 extracted copy.
 
 On the 2 TB working drive, the legacy raw expansion is approximately 849 GiB
 apparent for ~39.6 million reported items (rounded historical counts, not a current
-measurement). With ext4 allocation overhead — roughly 9.4 GiB for 256-byte inodes
-and about 76–151 GiB of 4 KiB block slack depending on file-size distribution, plus
-directory metadata — the full raw expansion may consume roughly **0.93–1.04 TiB**
-of allocated space. That leaves roughly **0.6–0.8 TiB** of the usable 1.64–1.73 TiB
+measurement). With ext4 allocation overhead: roughly 9.4 GiB for 256-byte inodes
+and about 76 to 151 GiB of 4 KiB block slack depending on file-size distribution, plus
+directory metadata: the full raw expansion may consume roughly **0.93 to 1.04 TiB**
+of allocated space. That leaves roughly **0.6 to 0.8 TiB** of the usable 1.64 to 1.73 TiB
 drive for indexes, temporary extraction, databases and derived output. It is
 feasible for the raw collection and streaming indexes, but **not** for a naive
 current-pilot-style duplicate of all raw payloads plus a full static presentation
@@ -133,7 +133,7 @@ tree plus a giant monolithic JSON manifest. The current monolithic pilot also
 enforces 100,000-record and 2,000,000-reference limits, so the full collection would
 not run through one monolithic workspace in any case.
 
-### Value and coverage of the main collection
+### Value and Coverage of the Main Collection
 
 - The main Archive Team snapshot is reported at roughly 38.3 million items /
   884.1 GB raw, against roughly 1.26 million items across the four supplement
@@ -153,7 +153,7 @@ not run through one monolithic workspace in any case.
   disc/network durability, file count and indexing time remain significant
   operational decisions requiring separate approval.
 
-### Incremental, direct and upstream indexing options
+### Incremental, Direct and Upstream Indexing Options
 
 - **Selective retrieval:** the patched torrent is multi-file; individual files or
   archive groups can be downloaded and extracted without the whole 688.7 GB. The
@@ -176,7 +176,7 @@ not run through one monolithic workspace in any case.
   scratch/quota measurement and security treatment. No full extraction should be
   attempted solely to test the concept on current hardware.
 
-### How the current architecture can accommodate the larger collection
+### How the Current Architecture Can Accommodate the Larger Collection
 
 The existing primitives are aligned with a later expansion and do not require a
 rewrite: immutable content-addressed payloads, stable source-member identities
@@ -207,7 +207,7 @@ planned drives exist and are approved, evaluate a selective-first or partitioned
 full-main ingestion with streaming/on-demand architecture and measured capacity,
 rather than attempting a monolithic extraction.
 
-## 2A. Historical URL resolution and identity research
+## 2A. Historical URL Resolution and Identity Research
 
 Controlling requirements and empirical test-bed findings are recorded in
 [HISTORICAL-ADDRESSING-AND-RESOLUTION.md](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
@@ -243,7 +243,7 @@ Key implications for the objective and roadmap:
   preserve the original reference, provenance, confidence, reason and temporal
   validity, and remain reversible.
 
-## 3. Source recoverability (1st January 2027)
+## 3. Source Recoverability (1st January 2027)
 
 - Archive.org item metadata reports `access-restricted-item: true` and marks original
   GeoCities data files `private: true`; direct data-file HTTP requests returned
@@ -265,7 +265,7 @@ Key implications for the objective and roadmap:
 - The torrent metadata is retained in the private package; it is not deliberately
   published to Git.
 
-## 4. Necessary versus deferrable engineering stages
+## 4. Necessary Versus Deferrable Engineering Stages
 
 **Necessary next (operational, partly owner-assisted):**
 
@@ -327,7 +327,7 @@ and separately approved (not current priorities):**
 - Additional containment/decoder/7z/Phase 5E/5F work without a concrete archive
   format or ingestion requirement.
 
-## 5. Implementation completed on 1st January 2027
+## 5. Implementation Completed on 1st January 2027
 
 Added `geocities_rebuild/international_pilot.py` command `verify-workspace`:
 
@@ -385,7 +385,7 @@ Local verification results:
   Ubuntu 26.04 reconstruction-fast (run 53079250619) and catalogue-fast (run
   53079250526) both completed success at `eeae4c0`. The refreshed private package
   carries bundle through `abfa5f2`, audit aggregates, private redirect evidence,
-  missing-audit output and GEO49 private recovery/migration artifacts
+  missing-audit output and GEO49 private recovery/migration artefacts
   (26,064,184 bytes, 566 checksums verified).
 - Commit `66d2f0a` adds manifest-only `missing-audit`, finding 264,729 unique
   missing target strings across 604,346 occurrences: 71,779 repeated targets cover
@@ -403,11 +403,11 @@ Local verification results:
   compatibility run `53092159038` completed success all six jobs at `4210cec`.
   The refreshed private package carries bundle through `abfa5f2`, audit
   aggregates, private redirect evidence, missing-audit output and GEO49 private
-  artifacts (26,064,184 bytes, 566 checksums verified). Privileged deployment,
+  artefacts (26,064,184 bytes, 566 checksums verified). Privileged deployment,
   live bindfs apply, migration and independent off-N100 backups remain untested/
   pending owner approval.
 
-## 6. Upstream projects and existing solutions review
+## 6. Upstream Projects and Existing Solutions Review
 
 Public source metadata and documentation were inspected; no third-party repository
 code was executed or added to this project. Licences and maintenance dates are as
@@ -429,7 +429,7 @@ observed on 1st January 2027 from public repository metadata/READMEs.
 No reviewed upstream project supplies a turnkey, offline, preservation-safe private
 browser for the preserved compressed ArchiveTeam sources with the project's safety
 constraints. The current standard-library pilot remains the smallest adequate
-implementation for the bounded test-bed milestone; the only upstream artifact
+implementation for the bounded test-bed milestone; the only upstream artefact
 adopted for recovery is the public patched torrent metadata.
 
 Established archival methodology and prior research already recorded in
@@ -445,7 +445,7 @@ access restrictions. Reuse these concepts where compatible, but keep the project
 stricter provenance, reversibility, no-default-version-selection and
 no-live-fallback rules.
 
-## 7. Residual limitations and uncertainties
+## 7. Residual Limitations and Uncertainties
 
 - The full main collection and the four supplement archives are not verified as
   publicly downloadable; only the patched torrent path for the four main-collection
@@ -453,7 +453,7 @@ no-live-fallback rules.
 - Archive.org item access and torrent peer availability can change; periodic
   availability checks and durable local backup are necessary.
 - Planned 1 TB and 2 TB drives are not installed; capacity figures in Section 2 are
-  estimates using nominal decimal drive sizes, 90–95% ext4 usability and rounded
+  estimates using nominal decimal drive sizes, 90 to 95% ext4 usability and rounded
   historical item counts/sizes. Actual filesystem allocation, inode sizing, block
   slack and drive health must be measured on the installed hardware before a full
   collection download.

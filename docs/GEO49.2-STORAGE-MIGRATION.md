@@ -1,4 +1,4 @@
-# GeoCities immediate storage migration procedure
+# 💾 GeoCities Immediate Storage Migration Procedure
 
 1st January 2027. **Owner-operated, single practical runbook.** Moves the existing
 GeoCities environment from the Ubuntu system SSD to the encrypted Samsung
@@ -17,7 +17,7 @@ copy staged at `/srv/geocities/work/GeoCities`, HEAD/clean status verified. The
 owner commands below re-sync the latest committed repository and perform all
 root-only copies/cutover.
 
-### Gate 1 execution findings and corrections (1 January 2027)
+### Gate 1 Execution Findings and Corrections (1st January 2027)
 
 - Root-staged release tools/inventory/identity, 32 historical research copies,
   repository copy, owner-only preservation and admin inputs were verified.
@@ -45,24 +45,24 @@ root-only copies/cutover.
   The pinned `geo49-1.1.0` release package remains frozen for Gate 1 staging;
   Block 6 runs the corrected repository preflight directly. No new release
   candidate was built.
-- Gate 1 was owner-accepted on 1 January 2027 (see below). The owner confirmed
+- Gate 1 was owner-accepted on 1st January 2027 (see below). The owner confirmed
   independent off-device backups exist and waived further backup auditing/checksum
   verification/creation. **Gate 2 cleanup was executed by the owner and accepted
-  PASS on 2 January 2027** (aggregate reclaim approximately 25.75 GiB on the
+  PASS on 2nd January 2027** (aggregate reclaim approximately 25.75 GiB on the
   Ubuntu SSD, 11% → 5%; tmpfs 6% → 1%; Samsung healthy at 6%); see the
   [Gate 2 cleanup completion record](GEO49-GATE2-CLEANUP-PROPOSAL.md). Root-only
   receipts remain private; preserved Samsung provenance and Mainframe were
   untouched.
 
-### Gate 1 owner acceptance (1 January 2027)
+### Gate 1 Owner Acceptance (1st January 2027)
 
-**Gate 1 result: PASS — independently accepted by the owner.**
+**Gate 1 result: PASS; independently accepted by the owner.**
 
 Independent owner terminal checks and OpenCode Desktop functional checks
 completed successfully:
 
-- `GEO49_GATE1_VERIFICATION_OK` — exit 0.
-- `GEO51_OLD_STORAGE_ISOLATION_OK` — exit 0.
+- `GEO49_GATE1_VERIFICATION_OK`: exit 0.
+- `GEO51_OLD_STORAGE_ISOLATION_OK`: exit 0.
 - Active repository at acceptance:
   `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`.
 - Research access: 32/32 trees readable, traversable and read-only; 31/31
@@ -101,7 +101,7 @@ Two owner approval gates:
 - **Gate 2 (separate):** after validation and verified independent backups,
   remove superseded system-SSD copies and old mounts.
 
-## Block 1 — Stage root-owned tools, validate inventory/identity, prepare Samsung dirs
+## Block 1: Stage Root-Owned Tools, Validate Inventory/Identity, Prepare Samsung Dirs
 
 ```sh
 sudo bash -euo pipefail -s <<'GEO49_GATE1_BLOCK1'
@@ -184,7 +184,7 @@ Expected output includes `GEO49_MANIFEST_VALID`, `GEO49_INVENTORY_VALID 32`,
 `GEO49_STORAGE_IDENTITY_VALID /srv/geocities ext4` and
 `GEO49_GATE1_BLOCK1_OK`. Stop on any nonzero exit.
 
-## Block 2 — Copy/verify historical research sources
+## Block 2: Copy/Verify Historical Research Sources
 
 Uses root-validated `/root/geo49-staging/research-mounts.tsv`, verifies full tree
 including top-directory metadata/xattrs/ACLs/content with `migrate.py verify` +
@@ -241,7 +241,7 @@ Expected: thirty-two `"result": "PASS"` outputs from `verify`, no root-check
 mismatch, final `GEO49_GATE1_SOURCES_OK`. Stop on any failure; originals remain
 untouched. Do not recursively `chmod`/`chown` the copied source trees.
 
-## Block 3 — Sync repository as geocities, copy owner-only preservation
+## Block 3: Sync Repository as GeoCities, Copy Owner-Only Preservation
 
 Repository copy and Git checks run as `geocities`; failures halt the block:
 
@@ -303,7 +303,7 @@ GEO49_GATE1_ADMIN
 Expected: `GEO49_REPO_OK <head>`, preservation `"result": "PASS"`, sidecar OK,
 `GEO49_ADMIN_INPUTS_OK`.
 
-## Block 4 — Stop old OpenCode and copy quiescent state + temporary attachments
+## Block 4: Stop Old OpenCode and Copy Quiescent State + Temporary Attachments
 
 Checkpoint work first. Run from an independent shell; this stops the current
 agent session. Proceed only after no old server/port remains:
@@ -373,7 +373,7 @@ Expected: `GEO49_STATE_AND_ATTACHMENTS_OK`; old `/tmp/opencode` retained at
 `/tmp/opencode.geo49-rollback`, and `/tmp/opencode` points to Samsung with the
 same inode/device as the Samsung path.
 
-## Block 5 — Cut over repository paths/bootstrap environment and restart OpenCode
+## Block 5: Cut Over Repository Paths/Bootstrap Environment and Restart OpenCode
 
 ```sh
 sudo bash -euo pipefail -s <<'GEO49_GATE1_CUTOVER'
@@ -466,7 +466,7 @@ under `/srv/geocities/work/opencode/...` and tmp under
 authentication remains from copied `~/.config/opencode/service.json`; do not
 print or paste secrets.
 
-## Block 6 — Post-cutover verification (owner-accepted 1 January 2027)
+## Block 6: Post-Cutover Verification (Owner-Accepted 1st January 2027)
 
 ```sh
 sudo bash -euo pipefail -s <<'GEO49_GATE1_VERIFY'
@@ -531,7 +531,7 @@ Then verify in the existing OpenCode Desktop/Tailscale client:
   `~/.local/state/opencode`, `~/.config/opencode`) or `/tmp/opencode` (now a
   compatibility symlink to Samsung).
 
-## Rollback (Gate 1 failure; old originals retained)
+## Rollback (Gate 1 Failure; Old Originals Retained)
 
 Stop the new service and restore all paths/state, including `/tmp/opencode`:
 
@@ -588,15 +588,15 @@ echo "GEO49_OLD_SERVICE_STARTED pid=$(cat /home/geocities/opencode-rollback.pid)
 GEO49_GATE1_ROLLBACK_START
 ```
 
-## Gate 2 — owner-confirmed backups and cleanup approval
+## Gate 2: Owner-Confirmed Backups and Cleanup Approval
 
-**Backup requirement satisfied (2 January 2027):** the owner explicitly confirmed
+**Backup requirement satisfied (2nd January 2027):** the owner explicitly confirmed
 that independent off-device backups exist and waived further backup auditing,
 backup checksum verification and backup creation for Gate 2. Do not repeat backup
 work; the prior backup list/procedure below is retained only as historical
 provenance.
 
-**Cleanup COMPLETE — owner-accepted PASS (2 January 2027).** The two dry-run
+**Cleanup COMPLETE: owner-accepted PASS (2nd January 2027).** The two dry-run
 validation defects (explicit `read_mountinfo` path; expected pre-unmount bindfs
 source pairing) were corrected and regression-tested before owner execution.
 The owner ran the approved staged dry-run, apply and post-check with exit status

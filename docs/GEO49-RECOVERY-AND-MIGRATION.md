@@ -1,4 +1,4 @@
-# GEO49 — persistent recovery, preservation and migration package
+# 🔄 GEO49: Persistent Recovery, Preservation and Migration Package
 
 1st January 2027. Status: **implementation and synthetic validation complete;
 privileged deployment has NOT been run**. This document is the controlling
@@ -11,7 +11,7 @@ no deletion or live migration, no reading/disclosure of authentication secrets,
 no private historical content in public repositories or hosted models. Mainframe
 infrastructure is not modified. Stop at the privileged deployment gate.
 
-## 0. GEO49.1 hardening revision (1 January 2027)
+## 0. GEO49.1 Hardening Revision (1st January 2027)
 
 Production deployment remains on HOLD. GEO49.1 supersedes the original
 agent-checkout root install instructions and hardens the package:
@@ -52,7 +52,7 @@ direct `deploy/geo49/install.py` checkout invocation below is **not permitted**
 for production root use; use the staged release package commands in the owner
 runbook.
 
-## 1. Upstream research and design basis
+## 1. Upstream Research and Design Basis
 
 Reviewed 1st January 2027; no packages installed and no live configuration
 changed.
@@ -71,9 +71,9 @@ exact active command arguments; owner-verified reboot result showing `/srv/geoci
 unlocks/mounts and the three-area access matrix; the prior preservation audit and
 package; the aggregate storage inventory recorded below.
 
-## 2. Stage A — persistent recovery implementation
+## 2. Stage A: Persistent Recovery Implementation
 
-### 2.1 Package contents
+### 2.1 Package Contents
 
 - `geocities_rebuild/geo49/mounts.py` → installed root-owned as
   `/usr/local/libexec/geocities/geo49_mounts.py` (0755):
@@ -149,7 +149,7 @@ It is installed root-owned `0640 root:geocities` at
 `/etc/geocities/research-mounts.tsv` so the unprivileged preflight can read it;
 it contains only source/target path names, no historical content or credentials.
 
-### 2.2 Owner-operated installation (privileged approval gate; NOT YET RUN)
+### 2.2 Owner-Operated Installation (Privileged Approval Gate; NOT YET RUN)
 
 Prerequisites: owner/root approval; current live manual OpenCode remains running
 and untouched during install; `/srv/geocities` and 32 research mounts remain
@@ -198,7 +198,7 @@ validation; do not delete service state. If needed, the owner may supply a
 root-only `EnvironmentFile` (`/etc/geocities/opencode.env`, optional in unit)
 without committing secrets; this package does not create or read it.
 
-### 2.3 Stage A rollback
+### 2.3 Stage A Rollback
 
 ```sh
 sudo /usr/bin/python3 -I -P -B \
@@ -215,9 +215,9 @@ unmounts only GEO49-owned matching mounts and leaves manual mounts established
 outside GEO49 mounted; busy/unexpected mounts cause refusal rather than
 lazy/forced unmount.
 
-## 3. Stage B — preservation and migration plan
+## 3. Stage B: Preservation and Migration Plan
 
-### 3.1 Read-only inventory results (1st January 2027)
+### 3.1 Read-Only Inventory Results (1st January 2027)
 
 Private detailed inventory: `.geocities-private/geo49/inventory-2027-01-01.json`
 (SHA-256 `60fbc62449e736426b73a5b2213b0564aac80ff1a747378928a71e478e2d7784`).
@@ -228,7 +228,7 @@ private prioritised backup list of the four restricted supplements and essential
 recovery materials: `.geocities-private/geo49/backup-priority-plan.json`
 (17,523,763,033 supplement bytes; SHA-256
 `2874294d4b249ff1b94fd5cc87daecf63ae58873c13057aaca4cb8fb150d094c`). These are
-private, owner-approved artifacts; do not publish contents.
+private, owner-approved artefacts; do not publish contents.
 
 Observed metadata-only aggregates:
 
@@ -251,7 +251,7 @@ are not copied to preservation/public Git. `/home/n100` parent is unreadable to
 the unprivileged agent; underlying source metadata must be inventoried/copied by
 owner/root, not through the bindfs view (to avoid losing original uid/gid/mode).
 
-### 3.2 Canonical layout and relocation decisions
+### 3.2 Canonical Layout and Relocation Decisions
 
 ```
 /srv/geocities/
@@ -317,10 +317,10 @@ owner/root, not through the bindfs view (to avoid losing original uid/gid/mode).
   materials. Use `migrate.py backup` with `--independent-off-n100-confirmed`;
   tool enforces different filesystem/device, refuses destination inside
   `/srv/geocities`, uses rsync without delete, and verifies SHA-256 manifests; it
-  cannot technically prove physical independence—owner must confirm detached/
+  cannot technically prove physical independence; owner must confirm detached/
   offline/off-host custody. Keep originals until verified.
 
-### 3.3 Staged copy/verification procedure (owner approval; NOT YET RUN)
+### 3.3 Staged Copy/Verification Procedure (Owner Approval; NOT YET RUN)
 
 Use only on an approved maintenance window with owner/root; no `--delete`; no
 source mutation. Example for one research tree (repeat or script after review;
@@ -370,12 +370,12 @@ independent off-device backups exist and waived further backup
 auditing/checksum verification/creation; the backup gate is satisfied. The
 reconciled cleanup inventory, approval commands and post-cleanup checks are in
 [GEO49 Gate 2 cleanup completion](GEO49-GATE2-CLEANUP-PROPOSAL.md); the owner
-executed cleanup and accepted Gate 2 PASS on 2 January 2027. Original research
+executed cleanup and accepted Gate 2 PASS on 2nd January 2027. Original research
 source removal is never inferred from a same-host Samsung copy.
 
-## 4. Cold-boot recovery runbook (Stage C)
+## 4. Cold-Boot Recovery Runbook (Stage C)
 
-### Safe continuation and queued-work gate (owner GEO50 requirement)
+### Safe Continuation and Queued-Work Gate (Owner GEO50 Requirement)
 
 Before any approved reboot, service cutover or migration stop window: checkpoint
 active agent work, record queued/in-flight operations and confirm no irreversible,
@@ -425,7 +425,7 @@ Validate the existing private Tailscale HTTPS Desktop connection and existing
 session/authentication using the client, not by printing secrets. Do not start a
 second server on port 49374 or against the same database.
 
-### Failure handling (fail-closed; do not improvise permissions)
+### Failure Handling (Fail-Closed; Do Not Improvise Permissions)
 
 | Symptom | Safe action |
 | --- | --- |
@@ -437,7 +437,7 @@ second server on port 49374 or against the same database.
 | Mount stop busy / unexpected mount | Manager refuses rather than force/lazy unmount; inspect processes; owner graceful stop order OpenCode then mounts; retry approved stop |
 | Storage full/read-only | Do not migrate/delete to make room without approval; check `df -h /srv/geocities`; free-space gate; stop writes if full |
 
-### Rollback and verification checks
+### Rollback and Verification Checks
 
 - Stage A rollback: installer `--rollback <backup_id>` above; verify units
   disabled/absent, original files restored, `systemctl daemon-reload`; manual
@@ -452,7 +452,7 @@ second server on port 49374 or against the same database.
   explicit VM readiness/dependency and documented cold-boot runbook, independent
   of GeoCities unit names. Do not share credentials or storage.
 
-## 5. Demonstrated results versus untested capabilities
+## 5. Demonstrated Results Versus Untested Capabilities
 
 Demonstrated on N100 (unprivileged, read-only/synthetic only):
 

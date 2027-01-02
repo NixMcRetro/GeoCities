@@ -1,10 +1,10 @@
-# GEO49.1 production acceptance checklist
+# 📋 GEO49.1 Production Acceptance Checklist
 
 1st January 2027. **Status: NOT ACCEPTED; production deployment on HOLD.**
 Every checkbox must be evidenced by actual owner-approved deployment/validation;
 synthetic or read-only results do not satisfy live items.
 
-## A. Release candidate and operator gate
+## A. Release Candidate and Operator Gate
 
 - [ ] Approved release package `geo49-1.1.0` copied to root-controlled staging
       (`/root/geo49-staging/...`, root-owned, not group/world writable).
@@ -19,7 +19,7 @@ synthetic or read-only results do not satisfy live items.
 - [ ] Approved Samsung filesystem UUID confirmed by owner and passed to install
       without publishing it.
 
-## B. Dry-run and privileged installation
+## B. Dry-Run and Privileged Installation
 
 - [ ] Package/root-control/expected-manifest validation succeeds.
 - [ ] Dry-run reports `DRY_RUN`, release package kind, live storage identity
@@ -35,7 +35,7 @@ synthetic or read-only results do not satisfy live items.
 - [ ] Existing manually established research mounts remain mounted and are not
       unmounted by GEO49 stop/rollback.
 
-## C. Storage identity and mounts
+## C. Storage Identity and Mounts
 
 - [ ] `/srv/geocities` mounted ext4 with `rw,nosuid,nodev,noexec`; approved UUID
       device major/minor and root device match storage identity.
@@ -50,7 +50,7 @@ synthetic or read-only results do not satisfy live items.
 - [ ] No fallback writes on Ubuntu system SSD under any missing/misconfigured
       storage path.
 
-## D. OpenCode recovery, credentials and continuation
+## D. OpenCode Recovery, Credentials and Continuation
 
 - [ ] Controlled cutover performed only after saving/checkpointing active work and
       queued operations; no destructive/externally billed/externally mutating/
@@ -68,7 +68,7 @@ synthetic or read-only results do not satisfy live items.
       (graceful SIGTERM and SIGKILL session persistence); synthetic fake result
       alone does not satisfy this live item.
 
-## E. Rollback and reboot
+## E. Rollback and Reboot
 
 - [ ] Rollback tested against real systemd: stop/disable verification, backup
       validation refusal, pre-existing active/enablement restoration, manual
@@ -82,9 +82,9 @@ synthetic or read-only results do not satisfy live items.
 - [ ] Reboot persistence declared PASS only from actual post-reboot results, not
       from process startup alone.
 
-## F. Preservation, migration and cleanup
+## F. Preservation, Migration and Cleanup
 
-- [x] Independent off-N100 backups confirmed present by the owner on 2 January
+- [x] Independent off-N100 backups confirmed present by the owner on 2nd January
       2027; further backup auditing, checksum verification and backup creation
       waived for Gate 2 (backup requirement satisfied). No deletion performed.
 - [ ] Staged migration dry-run/inventory and copy verification (SHA-256 content,
@@ -94,13 +94,13 @@ synthetic or read-only results do not satisfy live items.
 - [ ] OpenCode state relocation pilot (if performed) validated isolated with
       rollback copy; no split-brain database.
 - [x] Exact cleanup inventory reviewed and separately owner-approved; owner
-      executed the hardened cleanup and accepted Gate 2 PASS on 2 January 2027
+      executed the hardened cleanup and accepted Gate 2 PASS on 2nd January 2027
       (aggregate reclaim approximately 25.75 GiB on Ubuntu SSD; root-only
       receipts retained).
 - [ ] Migration/cleanup completion does not declare full project completion;
       research-first reconstruction and future capacity remain separate.
 
-## Sign-off
+## Sign-Off
 
 - Owner: __________________  Date/time (AEDT): __________________
 - Approved deployment scope: __________________________________________

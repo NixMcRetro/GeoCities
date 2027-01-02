@@ -1,4 +1,4 @@
-# GEO51 persistent OpenCode service proposal
+# 🛠️ GEO51 Persistent OpenCode Service Proposal
 
 1st January 2027. **Status: implementation proposal for independent review and
 owner approval before activation. No host unit was installed, no service was
@@ -7,7 +7,7 @@ remains HOLD and Mainframe is untouched. Do not publish private deployment
 identifiers, storage UUIDs, credentials, inventory contents or private host
 details in this or any public document.
 
-## 1. Research findings: installed OpenCode v2.7.0 native lifecycle
+## 1. Research Findings: Installed OpenCode v2.7.0 Native Lifecycle
 
 Bounded read-only diagnostics were run against the installed executable
 `/home/geocities/.opencode/bin/opencode` (reported version `v2.7.0`), the active
@@ -48,11 +48,11 @@ secret or database content was read.
   supervisor and must invoke `serve --service` directly; native service
   lifecycle commands must not be used for start/stop/restart after activation.
 
-## 2. Proposed minimal deployment
+## 2. Proposed Minimal Deployment
 
 ### 2.1 Files
 
-Proposed repository artifacts (review before activation):
+Proposed repository artefacts (review before activation):
 
 - `deploy/geo51/geocities-opencode.service`
 - `deploy/geo51/geo51_service_guard.py`
@@ -80,9 +80,9 @@ Optional root-only `/etc/geocities/opencode.env` (`0600 root:root`) is not
 created and is not required for current authentication. No credentials or
 private identifiers are stored in the unit file or public repository.
 
-### 2.2 Proposed unit
+### 2.2 Proposed Unit
 
-See `deploy/geo51/geocities-opencode.service` for the exact file. Key behavior:
+See `deploy/geo51/geocities-opencode.service` for the exact file. Key behaviour:
 
 - Runs exclusively as `User=geocities`, `Group=geocities`, in Samsung path
   `WorkingDirectory=/srv/geocities/work/GeoCities`, with `UMask=0077`.
@@ -127,7 +127,7 @@ See `deploy/geo51/geocities-opencode.service` for the exact file. Key behavior:
   mount active), the guard/preflight verify the actual Samsung mount before
   OpenCode runs. `BindsTo` stops the service if the mount later disappears.
 
-## 3. Validation and diagnostic commands
+## 3. Validation and Diagnostic Commands
 
 All owner blocks below are fail-closed: each is wrapped in
 `sudo bash -euo pipefail -s` (or `sudo -u geocities bash -euo pipefail -s` for
@@ -147,7 +147,7 @@ The reviewed staged-file SHA-256 pins are:
 0655e315ccdfcd6189cdce80284a925b4165eabe73cfec3b789f74893285dc87  geo49_mounts.py
 ```
 
-### Block 1 — non-disruptive root-only staging, hash and layout validation
+### Block 1: Non-Disruptive Root-Only Staging, Hash and Layout Validation
 
 This creates only `/root/geo51-staging` (root-owned `0700`), runs
 `systemd-analyze verify`, and uses a disposable synthetic temporary directory
@@ -244,7 +244,7 @@ echo "GEO51_STAGING_AND_VALIDATION_OK"
 GEO51_STAGE_AND_VALIDATE
 ```
 
-### Block 2 — install root-owned files and validate installed layout
+### Block 2: Install Root-Owned Files and Validate Installed Layout
 
 This writes root-owned modules/unit and the two private `/etc/geocities` admin
 copies, reloads systemd, and validates the installed `-I -P -B` layout. It does
@@ -344,7 +344,7 @@ echo "GEO51_INSTALL_AND_VALIDATION_OK"
 GEO51_INSTALL
 ```
 
-### Block 3 — stop the legacy manual server in an approved window
+### Block 3: Stop the Legacy Manual Server in an Approved Window
 
 This is disruptive and must be run only after checkpointing work from an
 independent console/SSH shell. It runs as root and uses `pgrep -u geocities`
@@ -381,11 +381,11 @@ echo "GEO51_LEGACY_STOPPED"
 GEO51_STOP_LEGACY
 ```
 
-### Block 4 — enable and start the systemd unit
+### Block 4: Enable and Start the Systemd Unit
 
 This is the activation block. It re-verifies root-owned installed files and
 the Samsung mount, enables the unit with `WantedBy=srv-geocities.mount`, starts
-it, and checks the process, cgroup, loopback listener and sanitized journal
+it, and checks the process, cgroup, loopback listener and sanitised journal
 markers before emitting its marker.
 
 ```sh
@@ -441,7 +441,7 @@ echo "GEO51_SERVICE_ACTIVATED"
 GEO51_ACTIVATE
 ```
 
-### Block 5 — post-activation read-only validation
+### Block 5: Post-Activation Read-Only Validation
 
 No service restart or signal is sent. Journal output is only searched for
 specific markers and never printed wholesale, so credentials cannot leak
@@ -470,7 +470,7 @@ echo "GEO51_POST_ACTIVATION_VALIDATION_OK"
 GEO51_POST_ACTIVATION_VALIDATE
 ```
 
-### Block 6 — controlled crash-recovery validation (only with explicit window approval)
+### Block 6: Controlled Crash-Recovery Validation (Only with Explicit Window Approval)
 
 This sends `SIGKILL` to the verified service MainPID and waits a bounded
 deadline derived from the unit settings: `RestartSec=5s` plus
@@ -516,7 +516,7 @@ echo "GEO51_CRASH_RECOVERY_OK new_pid=$new_pid"
 GEO51_CRASH_RECOVERY_TEST
 ```
 
-### Block 7 — delayed manual storage unlock recovery
+### Block 7: Delayed Manual Storage Unlock Recovery
 
 Run only after the owner has unlocked the encrypted storage using the existing
 owner procedure. This block does not alter encryption, fstab or crypttab; it
@@ -558,7 +558,7 @@ GEO51_DELAYED_UNLOCK_RECOVERY
 
 ## 4. Rollback
 
-### Block 8 — fail-closed rollback of the systemd installation
+### Block 8: Fail-Closed Rollback of the Systemd Installation
 
 This stops/disables only the new unit, removes unit/helper/preflight and the
 private config copies installed by Block 2, reloads systemd, and asserts no
@@ -597,7 +597,7 @@ echo "GEO51_ROLLBACK_OK"
 GEO51_ROLLBACK
 ```
 
-### Block 9 — restore legacy manual server after rollback (only if required)
+### Block 9: Restore Legacy Manual Server After Rollback (Only If Required)
 
 This restores the prior manual process only after confirming no unit listener
 or process remains. It redirects service output to the existing Samsung log and
@@ -638,7 +638,7 @@ echo "GEO51_MANUAL_RESTORED"
 GEO51_RESTORE_MANUAL
 ```
 
-## 5. Runtime-state metadata correction and minimal repair/activation block
+## 5. Runtime-State Metadata Correction and Minimal Repair/Activation Block
 
 The first Block 4 attempt failed because both the guard and the GEO49 preflight
 required `xdg-state/opencode/service.json` before startup. OpenCode v2.7.0
@@ -898,9 +898,9 @@ echo "GEO51_REPAIRED_AND_ACTIVATED"
 GEO51_REPAIR_ACTIVATE
 ```
 
-## 6. Review limitations and safety notes
+## 6. Review Limitations and Safety Notes
 
-- This is a proposed deployment; systemd activation, delayed-unlock behavior
+- This is a proposed deployment; systemd activation, delayed-unlock behaviour
   and controlled reboot have not been executed or claimed as verified.
 - `WantedBy=srv-geocities.mount` relies on systemd propagating wants when the
   generated mount unit activates; the owner validation checks the symlink and

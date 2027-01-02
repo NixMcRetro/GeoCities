@@ -1,11 +1,11 @@
-# GEO49.1 synthetic test results and qualification status
+# 🧪 GEO49.1 Synthetic Test Results and Qualification Status
 
 1st January 2027. This report separates **demonstrated local/synthetic results**
 from **assumptions, pending live validation and privileged gates**. The release
 package contains this report; CI run results for the release commit are recorded
 in the repository `docs/CURRENT-STATUS.md` and linked GitHub Actions run.
 
-## 1. Retained GEO49 tests (11)
+## 1. Retained GEO49 Tests (11)
 
 Existing tests were retained and continue to pass:
 
@@ -17,9 +17,9 @@ Existing tests were retained and continue to pass:
   symlink/inventory metadata, rsync dry-run/refusal/copy/SHA-256 verification/
   fake failure, backup independence/device precheck.
 
-## 2. New GEO49.1 hardening regression tests (14)
+## 2. New GEO49.1 Hardening Regression Tests (14)
 
-### Security/transactional (`tests/test_geo49_hardening_security.py`, 8 tests)
+### Security/Transactional (`tests/test_geo49_hardening_security.py`, 8 Tests)
 
 - Manual mount vs GEO49-owned mount separation: manual exact mount is skipped,
   owned state records only newly created mounts, stop unmounts owned only and
@@ -44,7 +44,7 @@ Existing tests were retained and continue to pass:
   imported by release entry even without `-I` (with `-I` also tested); rollback
   succeeds via installed root-owned script without repo checkout.
 
-### Migration safety (`tests/test_geo49_hardening_migration.py`, 4 tests)
+### Migration Safety (`tests/test_geo49_hardening_migration.py`, 4 Tests)
 
 - Synthetic fixture covers user xattr, POSIX ACL `system.posix_acl_access` xattr,
   hard-link pair, nanosecond timestamp, actual rsync 3.5.2 copy/verify with
@@ -57,7 +57,7 @@ Existing tests were retained and continue to pass:
 - Copy root check requires destination under a mounted required root; missing
   mount/outside-root refused; migration CLI default refuses non-`/srv` destination.
 
-### OpenCode interruption harness (`tests/test_geo49_hardening_continuation.py`, 2 tests)
+### OpenCode Interruption Harness (`tests/test_geo49_hardening_continuation.py`, 2 Tests)
 
 - Synthetic fake OpenCode server exercises the isolated qualification harness:
   fresh temp paths/env, synthetic password, empty session creation, graceful
@@ -66,7 +66,7 @@ Existing tests were retained and continue to pass:
 - Isolation guard rejects work roots under live paths and env variables escaping
   work root.
 
-## 3. Demonstrated commands/results (pre-commit local run)
+## 3. Demonstrated Commands/Results (Pre-Commit Local Run)
 
 ```text
 PYTHONPATH=tests python3 -m unittest \
@@ -93,7 +93,7 @@ Ran 25 tests in ~2.8 s — OK
   `debug paths` produced data/cache/config/state/tmp/bin/log/repos/db paths
   without starting a server.
 
-## 4. Pending / not demonstrated (do not report as PASS)
+## 4. Pending / Not Demonstrated (Do Not Report as PASS)
 
 - Privileged installation, unit activation/enablement/cutover and rollback against
   real systemd on the N100.
@@ -104,14 +104,14 @@ Ran 25 tests in ~2.8 s — OK
 - Password persistence on systemd-managed `serve --service` restart and
   authenticated private Tailscale Desktop validation.
 - Full 25 GiB migration, post-migration direct-source cutover/cleanup, and
-  migration throughput/ACL/xattr behavior on real historical trees.
+  migration throughput/ACL/xattr behaviour on real historical trees.
 - Independent off-N100 backup media custody/verification and LUKS recovery copy.
 - Mainframe dependency recovery; intentionally separate and not modified.
 
 The release commit's full Ubuntu 26.04 compatibility CI status (all shards) is
 recorded in `CURRENT-STATUS.md`; a failed/pending run is not acceptance.
 
-## GEO51 post-cutover preflight addendum (1 January 2027)
+## GEO51 Post-Cutover Preflight Addendum (1st January 2027)
 
 These are post-candidate local/synthetic and read-only results; privileged
 Block 6 verification remains owner-operated.
@@ -141,7 +141,7 @@ Block 6 verification remains owner-operated.
   after this post-candidate preflight fix; its PASS applies to candidate commit
   `abfa5f2`. Block 6 runs the corrected repository module directly.
 
-## GEO51 independent owner acceptance (1 January 2027)
+## GEO51 Independent Owner Acceptance (1st January 2027)
 
 **Independent owner terminal and OpenCode Desktop verification: PASS.** This is
 owner-operated acceptance evidence, distinct from hosted CI and agent local
@@ -149,7 +149,7 @@ checks, which cannot substitute for it.
 
 Owner-supplied final receipts:
 
-- `GEO49_GATE1_VERIFICATION_OK` — exit 0; `GEO51_OLD_STORAGE_ISOLATION_OK` —
+- `GEO49_GATE1_VERIFICATION_OK`: exit 0; `GEO51_OLD_STORAGE_ISOLATION_OK`:
   exit 0.
 - Active repository at acceptance:
   `ca8b845a3c952fb53e269c3f42ba31d74bf2b3de`.
@@ -182,7 +182,7 @@ independent off-N100 backups and separate owner approval; originals and rollback
 materials remain untouched.
 
 
-## GEO51 runtime-state metadata correction (1 January 2027)
+## GEO51 Runtime-State Metadata Correction (1st January 2027)
 
 OpenCode v2.7.0 creates `xdg-state/opencode/service.json` as runtime state while
 the server runs and removes it on clean shutdown; persistent

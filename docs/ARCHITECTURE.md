@@ -1,6 +1,12 @@
-# Reconstruction architecture and research
+# 🏛️ Reconstruction Architecture and Research
 
-## Controlling long-term objective and development test bed (1st January 2027)
+This document records the working architecture, preservation contract and
+research assumptions behind the reconstruction. It combines current design
+constraints with dated experiment notes; read the current objective and
+[Current Project Status](CURRENT-STATUS.md) first, and treat older sections as
+evidence rather than automatic instructions.
+
+## Controlling Long-Term Objective and Development Test Bed (1st January 2027)
 
 The ultimate objective is a **historically faithful, practically browsable private
 GeoCities reconstruction**, potentially incorporating the full Archive Team
@@ -52,7 +58,7 @@ Sole target: Ubuntu Server 26.04.1 LTS (x86-64), with Ubuntu 26.04 container CI.
 Deployment is private/local-only; Apache is preferred, not mandatory. The
 repository is software only, not a public archive mirror.
 
-## Preservation contract
+## 🛡️ Preservation Contract
 
 Keep original compressed collections immutable. Original captures, subject to
 fixity and provenance verification, are the production source of truth.
@@ -70,7 +76,7 @@ can share one derived object while retaining every source occurrence and path.
 Never delete an original or discard a different payload. Keep mappings and
 reconstruction rules versioned, reversible, and auditable.
 
-## URL resolution (hypotheses to test)
+## 🧩 URL Resolution (Hypotheses to Test)
 
 **Updated 1st January 2027:** the controlling requirements and empirical findings
 are in [Historical addressing, URL resolution and shared resources](HISTORICAL-ADDRESSING-AND-RESOLUTION.md).
@@ -99,7 +105,7 @@ versions. Preserve original references and any inference provenance/confidence/r
   shell commands. Content-addressed equality is not URL/site identity, and
   temporal mappings require dated evidence and confidence/reason records.
 
-## Candidate storage design
+## 💾 Candidate Storage Design
 
 Stream bounded archive batches into a resumable inventory and derived content
 store. Evaluate ext4 hash-addressed loose objects, SQLite BLOB shards, packed
@@ -115,7 +121,7 @@ ingest throughput, peak RSS and temporary space, random/sequential read latency,
 case-resolution performance, crash recovery and integrity verification. Record
 tool versions and fixture hashes. Select storage only after comparison.
 
-## Serving
+## 🌐 Serving
 
 Prototype Apache static serving with case-only mod_speling versus a small
 indexed resolver behind Apache (Unix socket or loopback). No open proxy,
@@ -125,7 +131,7 @@ from administration, offer a safe default mode, and prevent live-network
 requests using browser/network isolation rather than relying solely on CSP.
 Keep original payloads and optional rewritten presentation separate.
 
-## Research references and questions
+## 📚 Research References and Questions
 
 - [Archive Team GeoCities wiki](https://wiki.archiveteam.org/index.php/GeoCities):
   collection history, correction releases and source identification.
@@ -146,7 +152,7 @@ Keep original payloads and optional rewritten presentation separate.
 - [Apache mod_speling](https://httpd.apache.org/docs/2.4/mod/mod_speling.html):
   case correction baseline and directory scan costs.
 
-## Next gate
+## 🚧 Next Gate
 
 Complete the script-by-script audit of 2022-archived and WIP-Ubuntu-22.04;
 map every operation to a replacement or justified retirement. Build synthetic
@@ -156,7 +162,7 @@ backup capacity remain unverified. No machine changes or real-corpus trial
 without explicit approval. The November handover is historical; its hardware
 allocation snapshot must be rechecked, not assumed current.
 
-## Phase 5 streaming boundary - 13th December 2026
+## Phase 5 Streaming Boundary - 13th December 2026
 
 The first strict USTAR adapter inventories caller-supplied sequential bytes against a pinned expected single-file TAR claim, preserving raw headers and duplicate occurrences. It returns only after complete stream fixity and EOF validation. No payload publication or replay backend. See [Phase 5](PHASE-5.md) for strict format subset, byte/member limits and later compressed, multipart, nested and durable publication gates. No real data authorised.
 
@@ -172,17 +178,17 @@ Design requirements, not verified production implementation:
 
 Do not activate Phase 5F implementation until the relevant decoder identity, compatibility and containment gates have passed. No production snapshot or hardware work authorised here.
 
-## Phase 5E parent validation trial - 13th December 2026
+## Phase 5E Parent Validation Trial - 13th December 2026
 
 Verified implementation 21518f7f9856c80ea750045afbd56ae003a1d96c, [CI 49001849608](https://github.com/NixMcRetro/GeoCities/actions/runs/49001849608): actual Ubuntu 26.04 job log, 163 tests / 120.994 s, OK. Independent LZMA1 encoded header succeeded without EOS (226 B input, 131 B output, 768 B logical work, 12 operations); mixed directory/empty regular file plus three streams succeeded (286 B input, 131 B output, 774 B logical work, seven operations). Both 98,700 KiB worker peak RSS. Raw directory name does not include libarchive's converted trailing slash. Encrypted multi-coder header rejected before coder interpretation; single AES rejection regression passed. Unsupported member LZMA rejected. Tiny CI observations, not N100 performance.
 
 New synthetic-only parent validation requires normal exit, empty diagnostic, bounded UTF-8 JSON, no duplicate fields/nonfinite constants, exact result/occurrence schema, parent-known fixture sequence, identity pins, independent payload bytes/CRC/SHA-256 recalculation, size and cursor budgets, and explicit rejection-only schema for excluded codecs. Fixed external positive pins are from prior independently produced CI fixtures; changes in generator output must be reviewed, never automatically repinned. Parent reconstructs hand-authored inputs. Bytes are capped at 1 KiB, report at 64 KiB; no files published. Two new tests exercise failed exit, malformed/duplicate/oversized IPC, false identities, reordered records, altered bytes/digests and resource claims; 165 expected tests, CI pending. This validates synthetic protocol/data, not execution attestation: compromised worker could fabricate known fixture bytes or metrics; external fixture creation still occurs within trusted worker setup, and production descriptor binding, parent-side actual byte staging, aggregate cgroups/quota and exact non-EOS compressed consumption remain open. No production dependencies or backend selected; no originals, hardware or merge authorised.
 
-## Phase 5E trusted preparation separation - 13th December 2026
+## Phase 5E Trusted Preparation Separation - 13th December 2026
 
 Verified implementation 661ca871617186a21cfd12601a9e0bfdf8b88d06, [CI 49002543667](https://github.com/NixMcRetro/GeoCities/actions/runs/49002543667): actual Ubuntu 26.04 job log, 165 tests / 130.542 s, OK; both adversarial parent tests passed. New trial separates independently generated fixture/oracle preparation into its own resource-capped process and private scratch root, with a bounded binary volume packet returned to the parent. Parent derives actual input pins, compares fixed positive fixture pins, and binds rejection-only reports to actual generated input (including random encrypted fixture). Parent seals the bounded packet in a Linux memfd against writes, growth and shrinkage, and passes it as decoder stdin; decoder verifies seals and exact packet extents. No generator executable environment in decoder. Disk multipart case uses parent-created read-only inherited regular volume descriptors; parent rechecks bytes after worker exit, existing worker block verification and final snapshot check retained. Two tests cover sealed write/truncate denial, unsealed and malformed packet rejection; 167 expected tests, CI pending. Preparation and decoder each retain existing per-process resource bounds and separate wall supervision; this is not aggregate cgroup accounting, and trusted preparation still precedes decoder seccomp for input/descriptor validation and library preload. Memfd is bounded tiny synthetic transport only, not a scalable production snapshot or proof of worker honesty. No originals, hardware, production backend or merge authorised.
 
-## Phase 5E serial aggregate accounting trial - 13th December 2026
+## Phase 5E Serial Aggregate Accounting Trial - 13th December 2026
 
 Verified implementation 5e3ac9af4f21091ff83bf4bd9bb1eadc44d406ce, [CI 49003384006](https://github.com/NixMcRetro/GeoCities/actions/runs/49003384006): actual Ubuntu 26.04 job log, 167 tests / 56.309 s, OK; sealed mutation and malformed/unsealed rejection tests passed. New synthetic parent ledger shares 25 s job wall deadline between stages, retains per-stage timeouts, charges waited-child CPU deltas (6 s cumulative acceptance cap), cumulative IPC (192 KiB), named scratch logical observations (256 KiB), named scratch + IPC allocated observations (1 MiB), 128 named entries per observation and 64 KiB sealed packet. Reports per-stage and aggregate observations, requires both stages for external acceptance, latches budget rejection, and rejects symlink/nonregular/aliased scratch entries. Four new tests (171 expected): cumulative cap exhaustion, shared deadline/stage order, scratch inventory, actual worker IPC rejection and fresh recovery. CI pending. CPU is post-reap serial RUSAGE_CHILDREN accounting, not live process-tree enforcement; named scratch is post-stage, unlinked generator temporary files are not observed, and allocations may exceed limits transiently. No aggregate RSS inference or kernel cgroup/quota claim. Production requires delegated cgroup v2 memory/pids/CPU controls and dedicated scratch capacity enforcement plus independent wall supervision; no host changes or cgroup writes authorised. No original data, production backend or merge authorised.
 
@@ -214,7 +220,7 @@ New test-only publication trial: parent-owned fixed synthetic stage names, exact
 
 ## Geo8 Partial-Write Process Interruption - 13th December 2026 AEDT
 
-Extend test-only publication exit matrix with interruption during backend writing, not only after a complete stage: SQLite after first shard committed/closed, packed and WARC after second frame flushed/synced before index, generated files after second file. Fixed synthetic exit 71, no marker, partial stage cannot form a valid marker, fresh separate stage succeeds and partial one remains retained. Normalize expected missing shard/index/invalid storage errors to rejection in marker validation. Five process-exit boundaries per backend (20 cases), four competing publisher cases and marker corruption tests. No simulated power loss, no actual kernel quota or hostile filesystem assurance, no production stage implementation. Initial publication CI 49020068740 pending at authoring; new CI pending, 196 tests expected including fs-verity skip. Phase 5E active.
+Extend test-only publication exit matrix with interruption during backend writing, not only after a complete stage: SQLite after first shard committed/closed, packed and WARC after second frame flushed/synced before index, generated files after second file. Fixed synthetic exit 71, no marker, partial stage cannot form a valid marker, fresh separate stage succeeds and partial one remains retained. Normalise expected missing shard/index/invalid storage errors to rejection in marker validation. Five process-exit boundaries per backend (20 cases), four competing publisher cases and marker corruption tests. No simulated power loss, no actual kernel quota or hostile filesystem assurance, no production stage implementation. Initial publication CI 49020068740 pending at authoring; new CI pending, 196 tests expected including fs-verity skip. Phase 5E active.
 
 ## Geo8 Verified Publication and Size-Distribution/Retrieval Trial - 13th December 2026 AEDT
 
@@ -266,14 +272,14 @@ Next highest-priority synthetic gate: separate capture evidence types, timeline 
 
 Documentation activation fbf8fd03ff2cceaf7da529eaa2df7ae499ffbadd, actual Ubuntu 26.04 [CI 49022786459](https://github.com/NixMcRetro/GeoCities/actions/runs/49022786459), job 150788132195: 206 run / 91.613 s, 205 passed, one explicit fs-verity skip, zero failures.
 
-New test-only bounded in-memory temporal model: immutable occurrence records, literal URL/raw name/mtime/payload digest, independent evidence meaning/raw/source/locator/precision, canonical UTC-second instants and explicitly UTC year intervals, opaque dates, absent evidence, conservative disputed claims. Non-capture timestamps never establish chronology; distinct or opaque-plus-precise capture claims remain disputed even if intervals overlap. Exact normalized-host lookup only, no alias/HTTP/replay integration. Ordered instant groups retain all ordinals and flag differing payloads within a single instant; successive different payloads are not globally treated as contemporaneous conflict. As-of explicitly returns latest evidenced instant no later than request, all ties, plus all excluded interval/unknown/disputed observations; no future fallback or implicit default. Half-open range returns exact instants and separately overlapping intervals, with undated/disputed records visible. Five synthetic tests: shuffled ingestion, repeated bytes across dates, different late variants, distinct asset URL, independent mtime, missing/disputed/year-only dates, range boundaries, as-of ties/no-future, invalid input/fixity. 211 expected including possible explicit skip, CI pending at authoring. This is an in-memory model using synthetic evidence labels, not authentication of actual capture evidence, a persistent index, general timestamp parser or replay policy. Next persistent temporal index and date-aware asset/redirect selection tests; no real collection chronology established. Phase 5E active; no originals, hardware, privileges, production backend/decoder choice, merge or Phase 5F activation.
+New test-only bounded in-memory temporal model: immutable occurrence records, literal URL/raw name/mtime/payload digest, independent evidence meaning/raw/source/locator/precision, canonical UTC-second instants and explicitly UTC year intervals, opaque dates, absent evidence, conservative disputed claims. Non-capture timestamps never establish chronology; distinct or opaque-plus-precise capture claims remain disputed even if intervals overlap. Exact normalised-host lookup only, no alias/HTTP/replay integration. Ordered instant groups retain all ordinals and flag differing payloads within a single instant; successive different payloads are not globally treated as contemporaneous conflict. As-of explicitly returns latest evidenced instant no later than request, all ties, plus all excluded interval/unknown/disputed observations; no future fallback or implicit default. Half-open range returns exact instants and separately overlapping intervals, with undated/disputed records visible. Five synthetic tests: shuffled ingestion, repeated bytes across dates, different late variants, distinct asset URL, independent mtime, missing/disputed/year-only dates, range boundaries, as-of ties/no-future, invalid input/fixity. 211 expected including possible explicit skip, CI pending at authoring. This is an in-memory model using synthetic evidence labels, not authentication of actual capture evidence, a persistent index, general timestamp parser or replay policy. Next persistent temporal index and date-aware asset/redirect selection tests; no real collection chronology established. Phase 5E active; no originals, hardware, privileges, production backend/decoder choice, merge or Phase 5F activation.
 
 
 ## Geo9 Persistent Temporal Index Trial - 13th December 2026 AEDT
 
 Verified implementation 878d525b8b22413168b3857bbf058b59d904de82, actual Ubuntu 26.04 [CI 49023748955](https://github.com/NixMcRetro/GeoCities/actions/runs/49023748955), job 150791252608: 211 run / 113.017 s, 210 passed, one explicit fs-verity skip, zero failures. All five capture chronology tests passed.
 
-New synthetic-only SQLite metadata index, separate from payload storage, with original URL/name/mtime/evidence/digest metadata and derived normalized host, target, chronology state, fixed UTC bounds and ordinal. B-tree on host/target/state/start/ordinal supports explicit as-of and range lookups. Fresh stage only, DELETE journal and FULL sync, independent expected-record manifest and complete read-only reopen comparison, no overwrite. Query outputs checked against in-memory CaptureIndex; same-time ties and conflicts, overlapping intervals and unknown/disputed evidence retained. Three new tests: 28 fixed timeline/as-of/range requests including absent and hostname-case variants, query plan index use, 192 observations at 1/12/192 distinct URLs with bounded query samples, and altered metadata/manifest rejection with fresh stage and original retained. Report index allocation including manifest, write/setup verification and warm lookup time; no payload storage counted, no integrated backend selection. 214 expected including possible skip; CI pending. Trusted synthetic namespace and full expected records at reopen, not scalable authentication, hostile mutation protection, crash/power-loss or production replay. Next date-aware assets and redirects, temporal index scaling and manifest-bound publication. Phase 5E active; no originals, host, privileges, production backend/decoder choice, merge or Phase 5F activation.
+New synthetic-only SQLite metadata index, separate from payload storage, with original URL/name/mtime/evidence/digest metadata and derived normalised host, target, chronology state, fixed UTC bounds and ordinal. B-tree on host/target/state/start/ordinal supports explicit as-of and range lookups. Fresh stage only, DELETE journal and FULL sync, independent expected-record manifest and complete read-only reopen comparison, no overwrite. Query outputs checked against in-memory CaptureIndex; same-time ties and conflicts, overlapping intervals and unknown/disputed evidence retained. Three new tests: 28 fixed timeline/as-of/range requests including absent and hostname-case variants, query plan index use, 192 observations at 1/12/192 distinct URLs with bounded query samples, and altered metadata/manifest rejection with fresh stage and original retained. Report index allocation including manifest, write/setup verification and warm lookup time; no payload storage counted, no integrated backend selection. 214 expected including possible skip; CI pending. Trusted synthetic namespace and full expected records at reopen, not scalable authentication, hostile mutation protection, crash/power-loss or production replay. Next date-aware assets and redirects, temporal index scaling and manifest-bound publication. Phase 5E active; no originals, host, privileges, production backend/decoder choice, merge or Phase 5F activation.
 
 
 ## Geo9 Date-Aware Resource and Redirect Trial - 13th December 2026 AEDT
@@ -292,7 +298,7 @@ User identified successive captures of the same historical URL (e.g. 2001 vs 200
 Geo10 ordered priorities:
 1. Reconcile branch, draft PR, CI and documentation; verify actual logs, review unresolved comments and replies.
 2. Bind temporal evidence, response status/Location, occurrence provenance, cohort evidence and payload digest to an independently expected canonical manifest. Preserve raw evidence and unknown values; distinguish collection/source/archive/member IDs from crawl cohort IDs. Do not infer same cohort from timestamp, filename, year, or collection alone. Test same cohort, distinct cohort at same time, unknown/disputed cohort, repeated bytes, changed metadata, cross-occurrence swaps and missing records.
-3. Integrate synthetic persistent temporal/response index with parent-validated payload staging, manifest-bound durable publication, read-only reopen, rejection/quarantine, interrupted and competing publishers. Preserve rejected artifacts; no deletion or overwrite, no claim of actual power-loss or hostile concurrent mutation protection.
+3. Integrate synthetic persistent temporal/response index with parent-validated payload staging, manifest-bound durable publication, read-only reopen, rejection/quarantine, interrupted and competing publishers. Preserve rejected artefacts; no deletion or overwrite, no claim of actual power-loss or hostile concurrent mutation protection.
 4. Measure combined payload/index/provenance allocations and query costs across existing four backends, bounded differing URL/capture/cohort cardinalities. Include manifest and staging overhead, distinguish warm/cold and process interruption from power-loss; no production backend selection based solely on tiny hosted trials.
 5. Continue unresolved target Ubuntu scalar C ABI and decoder exact-consumption gate, live delegated cgroup CPU/memory/PID/whole-group termination, scratch byte/inode including unlinked allocation, scalable immutable snapshots and actual filesystem enforcement, physical durability. Do not weaken fail-closed gates to make tests pass. No Phase 5F activation without review of gates.
 
@@ -317,7 +323,7 @@ New combined scale trial: 192 synthetic occurrences per paired payload/URL/time/
 Implementation bab8ae7c063c5e0b0af78effa297b1229d4c4cc2, actual Ubuntu 26.04 [CI 49028238529](https://github.com/NixMcRetro/GeoCities/actions/runs/49028238529), job 150805786639: 228 tests / 110.966 s, 227 passed, one explicit fs-verity skip, zero failures. All twelve profile/backend combinations verified, 4,608 warm temporal as-of queries and 4,608 ordinal payload retrievals. Published unique-inode allocation including marker and stage:
 
 | Profile (URL/time/cohort cardinalities) | Original payload B | Packed B | SQLite B | WARC B | Files B | Manifest logical B | Temporal allocated B |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tiny (1/1/1) | 54176 | 585728 | 663552 | 647168 | 1204224 | 171959 | 131072 |
 | block-boundary (12/8/4) | 917472 | 1449984 | 1519616 | 1515520 | 1601536 | 172215 | 131072 |
 | mixed (192/16/32) | 1487592 | 2027520 | 2080768 | 2088960 | 2326528 | 172639 | 135168 |
@@ -338,7 +344,7 @@ Normalisation implementation 0b465216ce6772d8faeb3c4c89d31037775e78d2, actual Ub
 
 Persistent cohort index implementation 4bc237f64168de5f634730beb9b64f4792fafacb, actual [CI 49031290543](https://github.com/NixMcRetro/GeoCities/actions/runs/49031290543), job 150815650648: 235 run / 72.954 s, 233 passed, two explicit skips, zero failures. Both persistent query tests passed including response conflict, exclusions, wrong pin and semantic tamper. Integrated publication 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, CI 49031418003 pending at authoring. New matched published-layout trial compares full and normalised cohort format across same 12 profile/backend combinations, unique-inode total allocation including markers, compact index and manifest costs, 384 warm cohort and as-of comparisons and 384 compact ordinal retrievals per combination. No cold cache, physical durability or production throughput inference. CI pending. ResourceWarnings persist elsewhere; no production selection, real data, hardware, privilege, Phase 5F or merge. Next decoder-to-stage integration and retained quarantine after verified results.
 
-## Geo11 activation - Historical Coherence, Missing Asset Recovery and Decoder Integration - 13th December 2026 AEDT
+## Geo11 Activation - Historical Coherence, Missing Asset Recovery and Decoder Integration - 13th December 2026 AEDT
 
 Geo10 publication implementation 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, actual [CI 49031418003](https://github.com/NixMcRetro/GeoCities/actions/runs/49031418003), job 150816069452: 237 run / 156.063 s, 235 passed, two explicit skips, zero failures. All 24 process-exit cases and four backend publisher races, wrong format/pin and repinned corruption tests passed. Matched published layout implementation edf3148e165367c9d8f3ca37790227a45bfc6fd9, actual [CI 49031528886](https://github.com/NixMcRetro/GeoCities/actions/runs/49031528886), job 150816433836: 238 run / 131.383 s, 236 passed, two skips, zero failures. 12 combinations, 4608 cohort, 4608 as-of and 4608 ordinal comparisons. Total unique-inode published allocation (includes markers):
 

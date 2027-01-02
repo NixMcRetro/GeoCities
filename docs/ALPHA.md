@@ -1,4 +1,4 @@
-# Alpha Scope - 14th December 2026
+# 🚧 Alpha Scope - 14th December 2026
 
 **Current alpha position (15th December 2026 AEDT):** see [Current Project Status](CURRENT-STATUS.md). Bounded synthetic cross-archive integration and recovery have passed earlier cumulative CI; native-scale integration, fidelity and deployment remain unapproved. The current checkpoint requires no N100 access or terminal intervention. The operator procedures below are historical/conditional and do not confer new approval.
 
@@ -179,11 +179,11 @@ retained as historical research, not enabled by this release. No Stage D,
 Phase 5F, public deployment, system changes, or unrestricted extraction is
 authorised. Keep the historical branches intact.
 
-### Automated report acceptance
+### Automated Report Acceptance
 
 Run `python3 -m geocities_rebuild.international_pilot verify-browse /path/to/completed-workspace` to validate an existing manifest using a temporary loopback HTTP server with an operating-system-assigned port. The command does not replace any running preview, extract archives, or write to the reconstruction. It checks first, second, and last pages, reason filters, sampled archive/role/scope filters, individual IDs, invalid requests, response byte lengths, CSP, and cache policy. Output is aggregate JSON with manifest load/index times, per-request times and sizes, and Linux process peak RSS (includes validation overhead). The 8 MiB diagnostic response budget is not a production server limit. The regression suite uses a large fictional metadata fixture; real manifest results remain separate.
 
-### Original reference evidence
+### Original Reference Evidence
 
 The raw original payload always remains the authoritative byte evidence for every
 reference, including exact case, query, fragment, whitespace, percent encoding and
@@ -197,26 +197,26 @@ research topics with explicit provenance/confidence requirements; see
 The pilot does not automatically collapse hosts, paths, protocols, cases or
 versions.
 
-### Aggregate reference and identity census
+### Aggregate Reference and Identity Census
 
 Run `python3 -m geocities_rebuild.international_pilot reference-audit /path/to/completed-workspace` for a read-only aggregate census of reference syntax, base/CSS/script/frame/meta-refresh structure, missing-reference reasons/schemes/host categories, shared path prefixes, resolution leads, payload sharing across URLs/hosts/sites, page path shapes, conflict counts and meta-refresh evidence. It reads payloads within the pilot text limit and outputs only aggregate counts and no private URLs, hostnames or identities. Parser-dependent observations are not browser-equivalent parsing or historical identity proof. The retained Geo24-JCN workspace completed this census in 108.65 s at 926,508 KiB peak RSS; it counted 192 meta-refresh elements on 191 pages, of which 190 have extractable URL targets and 2 are delay-only/no-target.
 
-### Meta-refresh redirect evidence observation
+### Meta-Refresh Redirect Evidence Observation
 
 Run `python3 -m geocities_rebuild.international_pilot redirect-audit /path/to/completed-workspace` to observe authored HTML meta-refresh elements without following or applying them. It reports aggregate counts for pages, elements, delay-only/no-target elements, syntax (including explicitly preserved non-standard separators and leading-dot delays), target URL forms, resolution status (exact/directory-index/unique-case/conflicting/not-captured/unsupported/malformed/local-fragment), host relations, source/target path-shape transitions and identity-shape changes. Output is aggregate-only and contains no private URLs or hostnames. Add `--evidence /path/outside/workspace.jsonl` to write a bounded private JSONL observation file (exclusive creation, 0600, at most 100,000 records) outside the reconstruction workspace; it retains original content/targets, resolved targets, candidate/selected identities, archive mtime metadata (not capture time), `followed=false` and `decision-effect=observation-only`. HTTP status/Location headers are absent from raw TAR sources. The retained Geo24-JCN workspace completed this audit in 55.06 s at 926,008 KiB peak RSS: 192 elements, 190 targets, 37 resolving to captured resources, 153 not captured, 143 path-shape changes.
 
-### Aggregate missing-reference population audit
+### Aggregate Missing-Reference Population Audit
 
 Run `python3 -m geocities_rebuild.international_pilot missing-audit /path/to/completed-workspace` for a fast read-only manifest-only profile of unresolved references. It emits aggregate counts only (no URLs, hostnames, paths or identities): unique versus repeated exact-string targets, reference-count and distinct-source-site buckets, maximum source-site spread, uniqueness/repeat by reason and scheme, target host categories, shared path prefixes (`/pictures/`, `/clipart/`, `/images/`), target path shapes, and counts/references spanning multiple source archives, hosts or candidate source sites. Repeated targets and broad source-site spread are prioritised shared-resource/recovery research leads, not proof of resource identity, recoverability or authorial intent. The retained Geo24-JCN workspace completed this audit in 9.50 s at 1,104,764 KiB peak RSS: 264,729 unique target strings for 604,346 occurrences; 71,779 repeated targets account for 411,396 occurrences; 30,290 targets span multiple candidate source sites; 4,719 span multiple archives; 89 `/pictures/` targets account for 15,084 occurrences.
 
-### Workspace integrity verification
+### Workspace Integrity Verification
 
 Run `python3 -m geocities_rebuild.international_pilot verify-workspace /path/to/completed-workspace` before or after copying a completed current-layout reconstruction, or after a rebuild. This is a read-only check that does not extract archives, serve content, or write files. It verifies the manifest/summary aggregate relationship, archive identities and entry counts, unique source-member identities, each content-addressed payload object's size and SHA-256 digest, exact payload and presentation file membership (rejecting unexpected files and symlinks), and missing/source-affine reference identities. It reports aggregate counts plus manifest/summary digests, which can be recorded as transfer pins. It validates current `sha256-v1` workspaces only; historical single-archive manifests from early Geo22 experiments lack later fields and are not repaired or migrated. Integrity verification cannot establish historical authenticity, prove capture dates, or replace independent source-axis checks.
 
-### Case collisions and index evidence
+### Case Collisions and Index Evidence
 
 The private `/cases` report separates identical-digest case groups from conflicting payloads, with bounded group and occurrence pages. Exact path lookup and existing build resolution stay unchanged. Group IDs are local to the current manifest, not persistent capture IDs. All source occurrences retain individual replay links, full digests, and member-time evidence. The audit and automated verifier include aggregate index conflict tiers, generic index filename combinations, path-shape classification, and distinct source/target pairs. These counts are not proof of historical index preference, and no candidate is selected by date or filename precedence.
 
-### Historical date evidence and exact URL versions
+### Historical Date Evidence and Exact URL Versions
 
 `/dates` groups indexed occurrences by UTC TAR member modification year, including unknown values. `/versions/<occurrence-id>` lists all exact host/path/query variants in source/member order, not capture chronology. `/dates/<occurrence-id>` optionally inspects a read-only SHA-256 object up to 1 MiB when the manifest identity, canonical path, mode, size and digest verify. It recognises a narrow ISO-date subset of HTML meta claims and labelled text update claims; script/style/template content is excluded. These claims are not verified author dates, recorded HTTP headers, or capture dates. No dates select a replay version. The verifier reports aggregate post-2009 member-time inspection status and claim years for at most 32 indexed occurrences; original URLs and text snippets remain local. Missing or unsupported evidence is not proof of absence.

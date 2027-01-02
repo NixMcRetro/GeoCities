@@ -1,10 +1,10 @@
-# GeoCities Reconstruction - Current Project Status
+# 🗺️ GeoCities Reconstruction - Current Project Status
 
 _Last updated: 2nd January 2027 (AEDT unless otherwise noted)._
 
 A preservation-first, private/local reconstruction of GeoCities from the Archive Team collections. See the [README](../README.md) for the project overview and the [current handover](HANDOVER.md) for restart details.
 
-## Current Snapshot
+## 📊 Current Snapshot
 
 | Item | Current State |
 | --- | --- |
@@ -16,7 +16,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | Immediate decision needed | Owner/human confirmation of frozen truth labels and explicit Stage A approval. No further external retrieval is approved beyond GEO56.1; conflict targets and wider searches require separate scope approval |
 | Safety posture | Originals immutable; no archived-code execution; no live-web fallback; no automatic substitution; no public deployment; no bulk downloads without approval |
 
-## Active Work, Next Steps, and Blockers
+## 🚧 Active Work, Next Steps, and Blockers
 
 ### Active Work
 
@@ -43,7 +43,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | **Planned large drives** | Full large-collection expansion is infeasible on the development platform | 1 TB source + 2 TB working drives are not installed; no substantial download authorised |
 | **NAS access constraints** | NAS inventory is owner-reported and not mounted on N100; macOS flags Arquivo.pt with a malware warning | Manual USB transfer only with separate approval; persistent data stays on Samsung; never bypass macOS security |
 
-## Verified Project Baseline
+## ✅ Verified Project Baseline
 
 | Evidence Area | Verified Result | Scope and Caveats |
 | --- | --- | --- |
@@ -69,13 +69,14 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | **HISTORICAL** | Retained record from an earlier checkpoint; superseded by later entries and not a current task list |
 | **PARTIAL** | Only part of the described scope is verified; limitations are stated |
 
-## Documentation Map
+## 📚 Documentation Map
 
 | Document | Role |
 | --- | --- |
 | [README](../README.md), [agent instructions](../AGENTS.md) | Public overview, contributor and safety contract |
+| [Editorial style](EDITORIAL-STYLE.md) | Australian English, voice, typography, emoji and historical-accuracy standard for project prose |
 | [Current handover](HANDOVER.md), [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) | Restart, decisions, direction; earlier sections are historical |
-| [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artifact inventory, reproducibility evidence, source recovery, clean-install instructions, owner diagnostics and N100-erasure requirements |
+| [Preservation audit](PRESERVATION-AUDIT.md) | 1st January 2027 research chronology, artefact inventory, reproducibility evidence, source recovery, clean-install instructions, owner diagnostics and N100-erasure requirements |
 | [Scope assessment](SCOPE-ASSESSMENT.md) | Current functionality versus objective, main-collection necessity, necessary/deferred stages and upstream project review |
 | [Historical addressing and resolution](HISTORICAL-ADDRESSING-AND-RESOLUTION.md) | URL resolution, shared resources, redirects, username/neighbourhood identity evidence and research gaps |
 | [Research register](RESEARCH-REGISTER.md) | Durable register of questions, sources/upstreams, findings, experiments, decisions and next actions |
@@ -91,7 +92,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 | [Historical coherence](HISTORICAL-COHERENCE.md), [historical rules](HISTORICAL-RULES.md), [legacy audit](LEGACY-AUDIT.md) | Provenance and rules awaiting full adjudication; no automatic execution |
 | [23rd November handover](HANDOVER-2026-11-23.md) | Preserved dated snapshot; its old operational instructions are superseded |
 
-## Operational Position
+## 🛡️ Operational Position
 
 - Alpha, preservation-first, private/local reconstruction. A bounded, operator-approved real TAR.GZ pilot previously served HTML and assets; not unrestricted native ingestion, complete restoration, or production acceptance.
 - Active development branch: `main` under NixMcRetro; human author and committer Nix McRetro. Preserve historical/recovery branches. No force-pushes or changes to historical branches.
@@ -99,7 +100,7 @@ A preservation-first, private/local reconstruction of GeoCities from the Archive
 - Original compressed captures are authoritative subject to provenance and fixity; Rebuild v5 comparison only. Preserve raw names, case, distinct occurrences, payloads, metadata and evidence. No archived-code execution, live-web fallback, production backend/decoder selection, public deployment, Stage D, or Phase 5F activation. Specialist containment diagnostics are suspended, not waived.
 - Work on disposable synthetic inputs; independently verify reconstruction, reference resolution, inventory, catalogue, seals and recovery. Synthetic capacity profiles do not authorise native ingestion or establish hard quotas.
 
-## About This Log
+## 📝 About This Log
 
 This is the public, concise operational index. Earlier dated entries in other documents are retained as historical evidence; their branch names, pending results, approval statements and next actions are not necessarily current. The [technical catalogue log](SQLITE-CATALOGUE.md) and independently inspected CI logs govern detailed engineering claims. The permanent private handover remains the separate continuity and evidence record; do not publish private links, original archive material or inventories here.
 
@@ -107,11 +108,11 @@ The complete permanent handover text review is recorded through the 842-paragrap
 
 The 16th December 2026 checkpoint recorded GEO38 activation following GEO37 representative metadata studies and GEO36 synthetic capacity acceptance.
 
-Dates use ordinal day names (for example, 2nd January 2027), headings use title case, and milestone entries are grouped in reverse chronological order with natural GEO numbering within each date.
+Dates use ordinal day names (for example, 2nd January 2027), headings use Title Case, and milestone entries are grouped in reverse chronological order with natural GEO numbering within each date. New and revised public prose follows the repository [editorial style](EDITORIAL-STYLE.md).
 
 ---
 
-## Milestone History
+## 🏛️ Milestone History
 
 ### 2nd January 2027
 
@@ -125,7 +126,7 @@ Dates use ordinal day names (for example, 2nd January 2027), headings use title 
 
 ##### R10/R3 Phase 2 Target Truth - Prepared and Frozen; Stage A on Hold
 
-**Ordinary reconstruction work resumed:** R10/R3 missing-reference/shared-resource recovery, [study plan](R10-R3-RECOVERY-STUDY-PLAN.md). Hardened Phase 1 synthetic-only trial at `557db57cda26612fe2b548d8711e1c5ecb12a59a` reported 126 labelled cases, 21 scenario families, 102 negative controls and no false confirmations within that synthetic benchmark. **Phase 0 is complete and provisionally accepted; independent reproducibility verification PASS with zero discrepancies:** host capacity preflight PASS; `Geo24-JCN` `verify-workspace` PASS before and after; aggregate baseline refreshed; deterministic 200-target/eight-stratum sample independently reconstructed and matched exactly (6,127 occurrences; largest target 4,925) with frozen method/temporal fingerprints and private permissions/exclusion verified; aggregate report and limitations at [R10/R3 Phase 0 results](R10-R3-PHASE0-RESULTS.md) and [Phase 0 verification receipt](R10-R3-PHASE0-VERIFICATION.md). The first real Phase 2 execution proposal is in [R10/R3 Phase 2 proposal](R10-R3-PHASE2-PROPOSAL.md). The M0 target-level union rule, real-input adapter and staged A/B/C implementation are in test-only code with synthetic regression tests (`tests/recovery_study_phase2.py`, `tests/test_recovery_study_phase2.py`; 14 new tests pass, 26 combined with frozen Phase 1 tests) documented in [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md). Review corrections are implemented and tested: opaque shuffled blinded row IDs with scorer-private mapping; mandatory frozen sample/registration/baseline/config digest authentication with same-buffer hash/parse; negative controls from independently frozen target labels distinguishing confirmed absence of evidence from ambiguity; end-to-end guarded phases; and the staged A/B/C protocol with external digest pins, separate adjudication time and artifact-serialization-inclusive compute accounting. **Phase 2 target-truth preparation is complete:** frozen inputs authenticated (200 targets/8 strata/6,127 occurrences), 200 private evidence packets and 6,127 provenance records prepared, deterministic 100-record masked-holdout truth prepared, and target labels frozen privately after a separate isolated evidence-only review (automated review, not human adjudication; owner/independent confirmation remains a limitation). Aggregate label distribution: 0 exact/dated/payload, 4 contextual-only, 34 ambiguous/conflicting, 137 no-evidence, 25 unknown; 109 entries retain unresolved notes. Exact private Stage A watchdog instructions/config and a read-only no-method preflight are ready; Stage A remains **on hold** pending human/owner confirmation and explicit approval. **No M0 to M4 real-sample execution, candidate generation, scoring or substitution has occurred.** See [R10/R3 Phase 2 truth preparation](R10-R3-PHASE2-TRUTH-PREP.md). Do not infer population-wide recovery, auto-substitute assets, modify originals or execute Phase 2 before approval.
+**Ordinary reconstruction work resumed:** R10/R3 missing-reference/shared-resource recovery, [study plan](R10-R3-RECOVERY-STUDY-PLAN.md). Hardened Phase 1 synthetic-only trial at `557db57cda26612fe2b548d8711e1c5ecb12a59a` reported 126 labelled cases, 21 scenario families, 102 negative controls and no false confirmations within that synthetic benchmark. **Phase 0 is complete and provisionally accepted; independent reproducibility verification PASS with zero discrepancies:** host capacity preflight PASS; `Geo24-JCN` `verify-workspace` PASS before and after; aggregate baseline refreshed; deterministic 200-target/eight-stratum sample independently reconstructed and matched exactly (6,127 occurrences; largest target 4,925) with frozen method/temporal fingerprints and private permissions/exclusion verified; aggregate report and limitations at [R10/R3 Phase 0 results](R10-R3-PHASE0-RESULTS.md) and [Phase 0 verification receipt](R10-R3-PHASE0-VERIFICATION.md). The first real Phase 2 execution proposal is in [R10/R3 Phase 2 proposal](R10-R3-PHASE2-PROPOSAL.md). The M0 target-level union rule, real-input adapter and staged A/B/C implementation are in test-only code with synthetic regression tests (`tests/recovery_study_phase2.py`, `tests/test_recovery_study_phase2.py`; 14 new tests pass, 26 combined with frozen Phase 1 tests) documented in [R10/R3 Phase 2 implementation](R10-R3-PHASE2-IMPLEMENTATION.md). Review corrections are implemented and tested: opaque shuffled blinded row IDs with scorer-private mapping; mandatory frozen sample/registration/baseline/config digest authentication with same-buffer hash/parse; negative controls from independently frozen target labels distinguishing confirmed absence of evidence from ambiguity; end-to-end guarded phases; and the staged A/B/C protocol with external digest pins, separate adjudication time and artefact-serialisation-inclusive compute accounting. **Phase 2 target-truth preparation is complete:** frozen inputs authenticated (200 targets/8 strata/6,127 occurrences), 200 private evidence packets and 6,127 provenance records prepared, deterministic 100-record masked-holdout truth prepared, and target labels frozen privately after a separate isolated evidence-only review (automated review, not human adjudication; owner/independent confirmation remains a limitation). Aggregate label distribution: 0 exact/dated/payload, 4 contextual-only, 34 ambiguous/conflicting, 137 no-evidence, 25 unknown; 109 entries retain unresolved notes. Exact private Stage A watchdog instructions/config and a read-only no-method preflight are ready; Stage A remains **on hold** pending human/owner confirmation and explicit approval. **No M0 to M4 real-sample execution, candidate generation, scoring or substitution has occurred.** See [R10/R3 Phase 2 truth preparation](R10-R3-PHASE2-TRUTH-PREP.md). Do not infer population-wide recovery, auto-substitute assets, modify originals or execute Phase 2 before approval.
 
 ##### GEO51 Persistent Service - Owner-Activated
 
@@ -209,7 +210,7 @@ See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
 **Status:** COMPLETE - owner-approved 28-request retrieval completed with 28/28 records verified.
 
-Owner approval on 2nd January 2027 authorised disclosure of the 23 selected historical target URLs and capture timestamps to Arquivo.pt for the 28 specified original-payload HTTP GET requests. Requests were restricted to HTTPS and the approved `https://arquivo.pt/noFrame/replay/<timestamp>id_/<url>` endpoint, serialized with at least 1 second spacing, one attempt per record (retry limit 0), 30 second socket timeout, 60 second request deadline, 4 MiB raw and 16 MiB decoded limits, no redirect following, and no rendering, execution or embedded-resource loading.
+Owner approval on 2nd January 2027 authorised disclosure of the 23 selected historical target URLs and capture timestamps to Arquivo.pt for the 28 specified original-payload HTTP GET requests. Requests were restricted to HTTPS and the approved `https://arquivo.pt/noFrame/replay/<timestamp>id_/<url>` endpoint, serialised with at least 1 second spacing, one attempt per record (retry limit 0), 30 second socket timeout, 60 second request deadline, 4 MiB raw and 16 MiB decoded limits, no redirect following, and no rendering, execution or embedded-resource loading.
 
 Results: **28/28 records across 23/23 targets** verified as raw original payloads; all HTTP 200; expected Content-Type and payload magic matched for GIF, HTML, JPEG and MIDI; Content-Encoding was identity/absent; raw Base32 SHA-1 matched each CDXJ archive digest; independent SHA-256 was computed and rechecked; five two-record targets were byte-identical pairs; **464,688 actual response body bytes** received and stored read-only (272,280 unique target bytes; CDXJ compressed length reference 178,417 bytes); 0 redirects, HTTP errors or suspected archive-generated responses. Run wall time was 65 seconds (request elapsed sum 37.714 seconds). All raw bytes and provenance remain private in a separate external-recovery evidence layer; no frozen-study or Stage A change, substitution, bulk download or Mainframe change occurred. The 14 digest-conflict targets, variant-only targets and wider searches remain outside scope. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
 
@@ -338,7 +339,7 @@ access matrix and runtime metadata verified. Detailed evidence and disposition:
 [production acceptance checklist](GEO49-ACCEPTANCE-CHECKLIST.md).
 Ubuntu 26.04 full compatibility CI run `53095509784` completed **success** for
 all six jobs at `abfa5f2`. The private preservation package was refreshed with
-the new bundle and GEO49.1 private artifacts (26,064,184 bytes, 566 checksums
+the new bundle and GEO49.1 private artefacts (26,064,184 bytes, 566 checksums
 verified, SHA-256
 `5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`; not yet
 separately copied off-N100).
@@ -629,7 +630,7 @@ All 32 accessible read-only research mounts were inventoried (229,816 files,
 26.99 GB / 25.14 GiB), the public repository was verified from a fresh GitHub clone
 at `25da882e0a75fad683572cf0f2f8dfdd2c8de4b9` (42 targeted tests passed in
 28.327 s), and a private preservation package was checksum-verified. Full findings,
-chronology, artifact classification, missing material, clean-install instructions
+chronology, artefact classification, missing material, clean-install instructions
 and tested reproduction commands are in [Preservation audit](PRESERVATION-AUDIT.md).
 
 Experimental reproducibility verified byte-identical rebuilds of the Geo22-Pilot
@@ -653,7 +654,7 @@ Air as `GeoCities-preservation-2027-01-01.tar.xz` and verified SHA-256
 rerun this completed audit. The local N100 package was refreshed on 1st January 2027
 with recovery metadata, a Git bundle through commit `abfa5f2`, aggregate reference,
 redirect and missing-audit evidence, the private meta-refresh observation sidecar,
-GEO49 private recovery/migration artifacts and updated validation records
+GEO49 private recovery/migration artefacts and updated validation records
 (26,064,184 bytes, 566 checksums verified; SHA-256
 `5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`); this
 updated local package is not yet separately off-N100.

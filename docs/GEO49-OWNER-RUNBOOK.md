@@ -1,4 +1,4 @@
-# GEO49.1 owner-operated installation and recovery runbook
+# 🛠️ GEO49.1 Owner-Operated Installation and Recovery Runbook
 
 1st January 2027. **Production deployment is on HOLD pending explicit owner
 approval and the acceptance checklist.** All commands below are for the owner at
@@ -6,7 +6,7 @@ a root console/SSH shell after approval; the unprivileged GeoCities agent must n
 execute privileged commands. Never run Python from the agent-writable checkout as
 root. Keep secrets, private inventory contents and host identifiers out of Git.
 
-## 1. Versioned release candidate and root-controlled staging
+## 1. Versioned Release Candidate and Root-Controlled Staging
 
 Release package: `deploy/geo49/release/geo49-1.1.0/` with
 `MANIFEST.sha256` and pinned digest file
@@ -42,7 +42,7 @@ sudo install -o root -g root -m 0600 \
   /root/geo49-staging/research-mounts.tsv
 ```
 
-## 2. Preconditions and approved storage identity
+## 2. Preconditions and Approved Storage Identity
 
 - Owner approval recorded for this maintenance window; current checkpoint saved
   and no irreversible/externally billed operation in flight.
@@ -57,7 +57,7 @@ APPROVED_UUID="<owner-approved-filesystem-UUID>"
 MANIFEST_SHA="<digest verified in step 1>"
 ```
 
-## 3. Dry-run and transactional installation
+## 3. Dry-Run and Transactional Installation
 
 ```sh
 sudo /usr/bin/python3 -I -P -B \
@@ -100,7 +100,7 @@ sudo -u geocities /usr/bin/python3 -I -P -B \
   --inventory /etc/geocities/research-mounts.tsv
 ```
 
-## 4. Controlled OpenCode cutover and boot persistence
+## 4. Controlled OpenCode Cutover and Boot Persistence
 
 Only during an owner-approved window; save/checkpoint active work and queued
 operations first. Prefer upstream checkpoint/session recovery; never blindly
@@ -126,7 +126,7 @@ mount, `srv-geocities.mount`, mount unit state, preflight, port 49374, private
 Tailscale client, restored sessions/queued work and held Mainframe components
 remaining disabled.
 
-## 5. Cold-boot and failure handling
+## 5. Cold-Boot and Failure Handling
 
 ```sh
 findmnt -no TARGET,SOURCE,FSTYPE,UUID,OPTIONS /srv/geocities
@@ -155,7 +155,7 @@ journalctl -u geocities-opencode.service -b -n 100 --no-pager
 - Mount stop busy/unexpected: manager refuses force/lazy unmount; stop dependent
   processes gracefully and retry.
 
-## 6. Transactional rollback and independent recovery (no OpenCode required)
+## 6. Transactional Rollback and Independent Recovery (No OpenCode Required)
 
 Normal validated rollback from the root-owned installed utility or staged package
 (validates all rollback materials before touching services/files):
@@ -185,7 +185,7 @@ OpenCode:
    `.../.opencode/bin/opencode serve --service --hostname 127.0.0.1 --port 49374`;
    validate sessions/authentication before closing incident.
 
-## 7. Staged migration and independent backup (stage B; owner approval only)
+## 7. Staged Migration and Independent Backup (Stage B; Owner Approval Only)
 
 Use installed root-owned migration utility, never checkout code as root:
 
@@ -224,7 +224,7 @@ sudo /usr/bin/python3 -I -P -B /usr/local/libexec/geocities/geo49_install.py \
 sudo systemctl disable --now geocities-research-mounts.service
 ```
 
-## 8. Mainframe boundary
+## 8. Mainframe Boundary
 
 Do not modify Mainframe infrastructure, VM state, units or sessions. Coordinate
 host-level reboot/maintenance separately with owner consent and Mainframe guest

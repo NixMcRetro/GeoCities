@@ -1,4 +1,9 @@
-# Reconstruction roadmap
+# 🗺️ Reconstruction Roadmap
+
+This roadmap keeps current, owner-prioritised work separate from the longer
+trail of historical GEO milestones below. Proposals stay proposals until
+evidence and approval say otherwise, and dated entries are historical records
+rather than an automatic task list.
 
 **Current priorities (1st January 2027):** the 1st January 2027 owner checkpoint and
 directive in [Current Project Status](CURRENT-STATUS.md), the
@@ -10,13 +15,13 @@ development and validation test bed** for the ultimate objective: a historically
 faithful, practically browsable, private GeoCities reconstruction potentially
 incorporating the full Archive Team collection and complementary sources.
 
-**Storage migration status (2 Jan 2027):** Gate 1 is **owner-accepted PASS**
+**Storage migration status (2nd January 2027):** Gate 1 is **owner-accepted PASS**
 under the [GEO49.2 storage migration procedure](GEO49.2-STORAGE-MIGRATION.md)
 (existing sources, repository, OpenCode config/sessions/attachments and
 preservation materials are on `/srv/geocities`; owner terminal and Desktop
 receipts recorded in [Current Project Status](CURRENT-STATUS.md) and
 [GEO49 test results](GEO49-TEST-RESULTS.md)). The frozen `geo49-1.1.0` release
-package is unchanged. **GEO49 Gate 2 cleanup is COMPLETE and owner-accepted PASS (2 Jan 2027):**
+package is unchanged. **GEO49 Gate 2 cleanup is COMPLETE and owner-accepted PASS (2nd January 2027):**
 the backup requirement was owner-confirmed satisfied/waived, the two dry-run
 defects were corrected with regression tests, and owner execution reclaimed
 approximately 25.75 GiB on the Ubuntu SSD (usage 11% → 5%); tmpfs 6% → 1%;
@@ -26,12 +31,12 @@ backup audit, storage migration or infrastructure expansion is required. Automat
 recovery and interrupted-work orchestration are deferred. Mainframe untouched;
 privileged/destructive commands only with owner approval.
 
-**GEO55 pilot result (2 Jan 2027):** the offline Arquivo.pt Geocities CDXJ
+**GEO55 pilot result (2nd January 2027):** the offline Arquivo.pt Geocities CDXJ
 pilot is complete and documented in
 [GEO55 external evidence pilot](GEO55-EXTERNAL-EVIDENCE-PILOT.md). Of the frozen
 200-target sample, 39 have at least one index candidate (37 exact-URL, 17
 variant, 2 variant-only), 161 have no hit in this index, and 23 digest-conflict
-groups affect 14 targets; no payload was retrieved and frozen study artifacts
+groups affect 14 targets; no payload was retrieved and frozen study artefacts
 are unchanged. Owner-reported NAS holdings (~703.75 GiB; 1,553 numbered 7z
 sets / 7,751 volumes, no numbering gaps) were compared with public IA metadata
 without payload hashing; no large numbered archive volume is missing. Targeted
@@ -51,7 +56,7 @@ targets were byte-identical and all versions were preserved separately. Zero
 redirects, HTTP errors or suspected archive-generated responses occurred.
 Requests were restricted to HTTPS, at least 1 second spacing, retry limit 0 and
 bounded response sizes/timeouts, with no rendering, execution or resource
-loading. Frozen study artifacts and Stage A configuration were unchanged; no
+loading. Frozen study artefacts and Stage A configuration were unchanged; no
 substitution, bulk download or Mainframe change occurred. The 14 digest-conflict
 targets, variant-only targets and wider external searches remain outside
 approval. See [GEO56 payload recovery pilot](GEO56-PAYLOAD-RECOVERY-PILOT.md).
@@ -79,9 +84,9 @@ mapping, independent-truth negative controls and staged A/B/C execution with 14
 synthetic tests (26 combined with frozen Phase 1 tests). **Phase 2 target-truth
 preparation is complete** ([results](R10-R3-PHASE2-TRUTH-PREP.md)): inputs
 authenticated, 200 private evidence packets/6,127 provenance records and 100
-masked-holdout truth records prepared without M0–M4, and target labels frozen
+masked-holdout truth records prepared without M0 to M4, and target labels frozen
 privately after a separate isolated evidence-only review (automated, not human;
-owner/human confirmation remains required). **No M0–M4 execution against the real
+owner/human confirmation remains required). **No M0 to M4 execution against the real
 sample has started; Stage A remains on hold pending that confirmation and
 separate explicit approval.** It defines
 evidence tiers, synthetic/masked/adjudicated ground truth, resource and
@@ -112,7 +117,7 @@ and originals; the Samsung SSD is not an off-N100 backup.
    in the preservation audit). Do not rerun that audit; optionally copy the local
    N100 package refresh (26.1 MB, SHA-256 `55146753...`, carrying recovery
    metadata, Git bundle through `abfa5f2`, audit aggregates, private redirect
-   observations and GEO49 private recovery/migration artifacts). Remaining blockers: run the
+   observations and GEO49 private recovery/migration artefacts). Remaining blockers: run the
    targeted owner read-only diagnostics for unlisted `/home/n100` entries, external
    storage and the private handover; and establish durable off-N100 backup for the
    four supplement source archives (17.5 GB) and ideally all eight originals. The
@@ -142,7 +147,7 @@ and originals; the Samsung SSD is not an off-N100 backup.
    policies. Never blindly collapse hosts, paths, protocols, cases or versions;
    preserve original references and temporal context, and do not publish
    misleading cross-period combinations or auto-merge sites. Research upstream
-   archival methodologies (pywb/URL canonicalization, Memento, GeoCities history
+   archival methodologies (pywb/URL canonicalisation, Memento, GeoCities history
    and community research) and reuse proven approaches where appropriate.
 4. **Larger-collection and storage expansion (future):** the full main Archive Team
    collection is not required for the current test-bed milestone, but the planned
@@ -166,14 +171,14 @@ See the [scope, functionality and upstream assessment](SCOPE-ASSESSMENT.md) and
 owner diagnostic commands, the implemented `verify-workspace` check and
 current-versus-future storage feasibility.
 
-## Scope of this branch
+## Scope of This Branch
 
 This branch bootstraps an auditable modernisation of the historical
 `despens/Geocities` pipeline. It is not yet a replacement for the complete
 Archive Team restoration tools. The historical implementation stays on
 `2022-archived` and must not be modified.
 
-## Milestone 1: small-corpus foundation
+## Milestone 1: Small-Corpus Foundation
 
 - Read-only preflight that rejects missing or unsafe source roots.
 - A fixture with case collisions, unusual filenames and a symlink loop.
@@ -185,7 +190,7 @@ Archive Team restoration tools. The historical implementation stays on
 The inventory has a default 10,000-entry cap and holds its records in memory.
 It must not be used against the full collection.
 
-## Revised milestones (13th December 2026)
+## Revised Milestones (13th December 2026)
 
 See [architecture and research](ARCHITECTURE.md) for design hypotheses.
 The foundation is implemented but additional robustness tests are pending.
@@ -207,7 +212,7 @@ All subsequent milestones are open.
    validate throughput, recovery, fixity and historical URL behaviour.
 9. Package repeatable installation, documentation and release after review.
 
-## Data preservation contract
+## Data Preservation Contract
 
 - Treat originals as immutable.
 - Never execute scripts from archived GeoCities pages.
@@ -216,15 +221,15 @@ All subsequent milestones are open.
   a dry-run report and explicit approval before use.
 - Do not commit torrent contents, reconstructed sites, databases or secrets.
 
-## Phase 2 checkpoint – 13th December 2026
+## Phase 2 Checkpoint: 13th December 2026
 
 [Legacy script-level migration audit](LEGACY-AUDIT.md) and [benchmark plan](BENCHMARK-PLAN.md) recorded. Next: extract and adjudicate individual curated historical rules, implement deterministic synthetic benchmark corpus, and validate the first two storage candidates. No real archive data or machine changes. PR #1 diverged from main (README changed independently); reconcile on a review branch before any approved merge.
 
-### Historical rule registry checkpoint
+### Historical Rule Registry Checkpoint
 
 [Evidence registry](HISTORICAL-RULES.md) implemented and source readback verified: 1,993 physical lines from ten pinned scripts. All review-only. Next: typed non-destructive candidate policy with per-rule evidence and synthetic acceptance tests; implement deterministic corpus and benchmark loose objects vs SQLite BLOBs. Semantic adjudication remains open. No real-data or host access.
 
-## Phase 3 initial benchmark checkpoint - 13th December 2026
+## Phase 3 Initial Benchmark Checkpoint - 13th December 2026
 
 [Phase 3 implementation and measured results](PHASE-3.md): five review-only
 candidate policies, bounded deterministic corpus, shared manifest validation,
@@ -233,21 +238,21 @@ Both Ubuntu jobs passed on the first corrected benchmark commit. Historical
 rule adjudication, full URL mapping, alternate backends, native N100
 measurements, and all source/host access gates remain open.
 
-## Platform scope decision - 13th December 2026
+## Platform Scope Decision - 13th December 2026
 
 Ubuntu Server 26.04.1 LTS is the sole deployment target. Future CI uses an
 Ubuntu 26.04 container only; Ubuntu 24.04 support is no longer required.
 Preserve earlier benchmark results as historical observations. The hosted
 runner OS is infrastructure, not a compatibility target.
 
-### Expanded Phase 3 comparison
+### Expanded Phase 3 Comparison
 
 Four synthetic profiles and append-only packed-object comparison added;
 original member identity and original host spelling separate from replay keys.
 Full historical rule review, bounded SQLite shards, WARC, conventional ext4,
 true transient-space high-water and native N100 measurements remain open.
 
-## Phase 4 - original-source-first reconstruction
+## Phase 4 - Original-Source-First Reconstruction
 
 [Source discovery and verification pilot](PHASE-4.md). Original collections
 are authoritative subject to integrity and provenance verification. Rebuild v5
@@ -255,15 +260,15 @@ is historical comparison only. Complete expected-volume manifests, durable
 checkpoints and bounded format-specific ingestion before production storage
 selection or any approved real-data trial.
 
-## Phase 5A - synthetic streaming
+## Phase 5A - Synthetic Streaming
 
 [Phase 5](PHASE-5.md) begins with bounded sequential USTAR inventory bound to pinned manifest/volume SHA-256, retaining raw headers and occurrences. No extraction or backend commitment. Compressed TAR, ZIP, nesting, multipart/solid 7z, durable derived publication and storage comparisons remain next. Verify CI and preserve the original-data/hardware gate.
 
-## Phase 5E - identity and resource containment checkpoint
+## Phase 5E - Identity and Resource Containment Checkpoint
 
 [Decoder gate](7Z-DECODER-GATE.md) records actual identity/containment CI results and an independent 7zz generator trial. First independent trial exposed three failures; correction CI is pending at authoring. Keep encoded-header dialect support, empty entries, explicit rejection, aggregate resource containment and snapshot requirements open. [Architecture](ARCHITECTURE.md) records the proposed production boundary and Phase 5F atomic publication contract. Do not activate Phase 5F until relevant gates pass. No backend, real-data or hardware approval.
 
-## Geo7 closure / Geo8 activation - 13th December 2026 AEDT
+## Geo7 Closure / Geo8 Activation - 13th December 2026 AEDT
 
 Verified implementation `f2039a601ca60951a2bbdd3c2e67bb6e2248188e`, [CI 49008679800](https://github.com/NixMcRetro/GeoCities/actions/runs/49008679800), actual Ubuntu 26.04 job 150742295072: 171 tests in 104.983 s, OK. All four serial budget tests passed (cumulative caps, deadline/order, scratch inventory, actual worker rejection and recovery). Prior verified implementations: 21518f7 (163 tests), 661ca87 (165), 5e3ac9a (167). Serial job observations include a native four-volume independent fixture with 0.162492 s waited-child CPU, 0.229211 s wall, 2,309 B IPC, 337 B named logical scratch, 36,864 B observed allocated storage, 230 B sealed packet; tiny CI data, not production or peak memory. No live aggregate kernel quota claim.
 
@@ -294,7 +299,7 @@ User identified successive captures of the same historical URL (e.g. 2001 vs 200
 Geo10 ordered priorities:
 1. Reconcile branch, draft PR, CI and documentation; verify actual logs, review unresolved comments and replies.
 2. Bind temporal evidence, response status/Location, occurrence provenance, cohort evidence and payload digest to an independently expected canonical manifest. Preserve raw evidence and unknown values; distinguish collection/source/archive/member IDs from crawl cohort IDs. Do not infer same cohort from timestamp, filename, year, or collection alone. Test same cohort, distinct cohort at same time, unknown/disputed cohort, repeated bytes, changed metadata, cross-occurrence swaps and missing records.
-3. Integrate synthetic persistent temporal/response index with parent-validated payload staging, manifest-bound durable publication, read-only reopen, rejection/quarantine, interrupted and competing publishers. Preserve rejected artifacts; no deletion or overwrite, no claim of actual power-loss or hostile concurrent mutation protection.
+3. Integrate synthetic persistent temporal/response index with parent-validated payload staging, manifest-bound durable publication, read-only reopen, rejection/quarantine, interrupted and competing publishers. Preserve rejected artefacts; no deletion or overwrite, no claim of actual power-loss or hostile concurrent mutation protection.
 4. Measure combined payload/index/provenance allocations and query costs across existing four backends, bounded differing URL/capture/cohort cardinalities. Include manifest and staging overhead, distinguish warm/cold and process interruption from power-loss; no production backend selection based solely on tiny hosted trials.
 5. Continue unresolved target Ubuntu scalar C ABI and decoder exact-consumption gate, live delegated cgroup CPU/memory/PID/whole-group termination, scratch byte/inode including unlinked allocation, scalable immutable snapshots and actual filesystem enforcement, physical durability. Do not weaken fail-closed gates to make tests pass. No Phase 5F activation without review of gates.
 
@@ -313,7 +318,7 @@ New combined scale trial: 192 synthetic occurrences per paired payload/URL/time/
 Implementation bab8ae7c063c5e0b0af78effa297b1229d4c4cc2, actual Ubuntu 26.04 [CI 49028238529](https://github.com/NixMcRetro/GeoCities/actions/runs/49028238529), job 150805786639: 228 tests / 110.966 s, 227 passed, one explicit fs-verity skip, zero failures. All twelve profile/backend combinations verified, 4,608 warm temporal as-of queries and 4,608 ordinal payload retrievals. Published unique-inode allocation including marker and stage:
 
 | Profile (URL/time/cohort cardinalities) | Original payload B | Packed B | SQLite B | WARC B | Files B | Manifest logical B | Temporal allocated B |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tiny (1/1/1) | 54176 | 585728 | 663552 | 647168 | 1204224 | 171959 | 131072 |
 | block-boundary (12/8/4) | 917472 | 1449984 | 1519616 | 1515520 | 1601536 | 172215 | 131072 |
 | mixed (192/16/32) | 1487592 | 2027520 | 2080768 | 2088960 | 2326528 | 172639 | 135168 |
@@ -334,7 +339,7 @@ Normalisation implementation 0b465216ce6772d8faeb3c4c89d31037775e78d2, actual Ub
 
 Persistent cohort index implementation 4bc237f64168de5f634730beb9b64f4792fafacb, actual [CI 49031290543](https://github.com/NixMcRetro/GeoCities/actions/runs/49031290543), job 150815650648: 235 run / 72.954 s, 233 passed, two explicit skips, zero failures. Both persistent query tests passed including response conflict, exclusions, wrong pin and semantic tamper. Integrated publication 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, CI 49031418003 pending at authoring. New matched published-layout trial compares full and normalised cohort format across same 12 profile/backend combinations, unique-inode total allocation including markers, compact index and manifest costs, 384 warm cohort and as-of comparisons and 384 compact ordinal retrievals per combination. No cold cache, physical durability or production throughput inference. CI pending. ResourceWarnings persist elsewhere; no production selection, real data, hardware, privilege, Phase 5F or merge. Next decoder-to-stage integration and retained quarantine after verified results.
 
-## Geo11 activation - Historical Coherence, Missing Asset Recovery and Decoder Integration - 13th December 2026 AEDT
+## Geo11 Activation - Historical Coherence, Missing Asset Recovery and Decoder Integration - 13th December 2026 AEDT
 
 Geo10 publication implementation 1a5cc17b18ee168cdb1eda47fd20aecbf610ee77, actual [CI 49031418003](https://github.com/NixMcRetro/GeoCities/actions/runs/49031418003), job 150816069452: 237 run / 156.063 s, 235 passed, two explicit skips, zero failures. All 24 process-exit cases and four backend publisher races, wrong format/pin and repinned corruption tests passed. Matched published layout implementation edf3148e165367c9d8f3ca37790227a45bfc6fd9, actual [CI 49031528886](https://github.com/NixMcRetro/GeoCities/actions/runs/49031528886), job 150816433836: 238 run / 131.383 s, 236 passed, two skips, zero failures. 12 combinations, 4608 cohort, 4608 as-of and 4608 ordinal comparisons. Total unique-inode published allocation (includes markers):
 

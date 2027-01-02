@@ -1,8 +1,10 @@
-# GeoCities research register
+# 🗂️ GeoCities Research Register
 
-1st January 2027. Durable register of research questions, sources, verified
-findings, unverified claims, reusable functionality, candidate approaches,
-experiments, decisions, unresolved questions and prioritised next actions. It
+1st January 2027. This durable working register keeps track of research
+questions, sources, verified findings, unverified claims, reusable
+functionality, candidate approaches, experiments, decisions, unresolved
+questions and prioritised next actions so useful leads do not disappear into
+chat history. It
 complements [CURRENT-STATUS.md](CURRENT-STATUS.md), [ROADMAP.md](ROADMAP.md),
 [SCOPE-ASSESSMENT.md](SCOPE-ASSESSMENT.md),
 [HISTORICAL-ADDRESSING-AND-RESOLUTION.md](HISTORICAL-ADDRESSING-AND-RESOLUTION.md),
@@ -10,7 +12,7 @@ complements [CURRENT-STATUS.md](CURRENT-STATUS.md), [ROADMAP.md](ROADMAP.md),
 [PRESERVATION-AUDIT.md](PRESERVATION-AUDIT.md). It is not a competing source of
 truth for historical evidence; dated entries in the existing logs remain evidence.
 
-## Research-first operating rule
+## Research-First Operating Rule
 
 Before substantial new functionality, review official specifications, relevant
 upstream repositories/history/issues, academic web-archiving research, historical
@@ -22,13 +24,13 @@ Prefer adopting/adapting proven solutions over bespoke development, but do not a
 a tool merely because it is popular or retain a component merely because effort was
 already invested. Historical scripts are evidence, not executable instructions.
 
-## 1. Research questions and current status
+## 1. Research Questions and Current Status
 
 | ID | Research question | Current status / evidence needed |
 | --- | --- | --- |
 | R1 | How should original URL identity, standards-compliant resolution, demonstrated aliases/redirects, byte-identical content, contextual inference and unresolved ambiguity be kept distinct? | Requirements and six-layer model recorded in HISTORICAL-ADDRESSING-AND-RESOLUTION; baseline resolver + regression fixtures exist; read-only meta-refresh evidence observation added; complete per-edge decision ledger and applied-evidence policies remain open |
 | R2 | Which reference syntax and host/path variants actually occur, and which resolve/recover without false positives? | Aggregate test-bed census completed (HISTORICAL-ADDRESSING-AND-RESOLUTION); synthetic matrix added; real representative case inspection and false-positive measurements remain open |
-| R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete (126 synthetic cases/21 families, 12 tests pass; explicit temporal policy, isolation/fingerprint/baseline-adapter and resource-watchdog tests); Phase 0 completed and independently reproduced with zero discrepancies on Geo24-JCN (integrity PASS before/after, aggregate baseline refreshed, deterministic 200-target/eight-stratum sample matched exactly; `docs/R10-R3-PHASE0-RESULTS.md`, `docs/R10-R3-PHASE0-VERIFICATION.md`); concrete Phase 2 proposal prepared (`docs/R10-R3-PHASE2-PROPOSAL.md`) and test-only adapter/scorer/staged A/B/C implementation with 14 synthetic tests (`docs/R10-R3-PHASE2-IMPLEMENTATION.md`); Phase 2 target-truth preparation complete: frozen inputs authenticated, 200 evidence packets/6,127 provenance records and 100 masked-holdout truth records prepared without M0–M4, labels frozen privately after a separate isolated automated evidence-only review (human/owner confirmation remains required); aggregate labels 0 exact/dated/payload, 4 contextual-only, 34 ambiguous/conflicting, 137 no-evidence, 25 unknown (`docs/R10-R3-PHASE2-TRUTH-PREP.md`); Stage A on hold pending approval; real Phase 2 candidate generation/evaluation not executed; shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
+| R3 | When are shared platform/external resources genuinely recoverable via aliases, archives or content matching? | Content-addressed payload sharing and metadata census exist; plan amended after CONDITIONAL GO and Phase 1 synthetic hardening complete (126 synthetic cases/21 families, 12 tests pass; explicit temporal policy, isolation/fingerprint/baseline-adapter and resource-watchdog tests); Phase 0 completed and independently reproduced with zero discrepancies on Geo24-JCN (integrity PASS before/after, aggregate baseline refreshed, deterministic 200-target/eight-stratum sample matched exactly; `docs/R10-R3-PHASE0-RESULTS.md`, `docs/R10-R3-PHASE0-VERIFICATION.md`); concrete Phase 2 proposal prepared (`docs/R10-R3-PHASE2-PROPOSAL.md`) and test-only adapter/scorer/staged A/B/C implementation with 14 synthetic tests (`docs/R10-R3-PHASE2-IMPLEMENTATION.md`); Phase 2 target-truth preparation complete: frozen inputs authenticated, 200 evidence packets/6,127 provenance records and 100 masked-holdout truth records prepared without M0 to M4, labels frozen privately after a separate isolated automated evidence-only review (human/owner confirmation remains required); aggregate labels 0 exact/dated/payload, 4 contextual-only, 34 ambiguous/conflicting, 137 no-evidence, 25 unknown (`docs/R10-R3-PHASE2-TRUTH-PREP.md`); Stage A on hold pending approval; real Phase 2 candidate generation/evaluation not executed; shared-resource catalogue with temporal/evidence confidence and measured false positives not yet implemented |
 | R4 | How do neighbourhood, suburb, YAHOOID/vanity, username, regional host and multi-account identities relate over time? | Historical context and aggregate overlap candidates gathered; meta-refresh observations now classified read-only (192 elements/190 targets, 143 shape changes in Geo24) without time validity or automatic mapping; link/listing/profile/header evidence and time-validity model open |
 | R5 | How should temporal reconstruction select coherent pages/resources without flattening versions or creating impossible composites? | Existing synthetic temporal-coherence policies/tests in HISTORICAL-COHERENCE and `tests/storage_*`; real-data review and browsable policy/UX remain open; time is a core requirement |
 | R6 | Which timestamp evidence is reliable (capture, Last-Modified, TAR mtime, author/page claims, archive dates) and what systematic anomalies exist? | Local mtime/year audit exists; 1TB-reported ~50,000 shutdown-period timestamp anomalies not independently verified in the local subset; temporal evidence model open |
@@ -40,29 +42,29 @@ already invested. Historical scripts are evidence, not executable instructions.
 | R12 | What architecture scales to the full Archive Team collection and complementary sources on planned storage? | 1 TB source + 2 TB working accounting done; streaming/partitioned ingestion, compact indexes, selective/direct archive access, on-demand presentation, backup/recovery design and benchmarks open; drives not installed |
 | R13 | Which complementary archives are independent, useful and accessible for targeted recovery? | Archive Team items/flagship sources reviewed; Restorativland/OoCities/geocities.ws/Arquivo.pt/Internet Archive leads noted; independence, coverage, access/licence and privacy conditions require targeted verification without bulk scraping. GEO55: Arquivo.pt Geocities CDXJ offline pilot completed (39/200 any hit; likely Archive Team-derived, independence not established); owner-reported ~704 GiB NAS inventory cross-checked against public IA metadata without payload hashing; IA Closing Crawl identified as genuinely complementary crawl lineage but access-restricted/terms need approval; GEO56.1 subsequently verified 28/28 records across 23 exact non-conflict targets (464,688 response bytes, all raw archive digest matches); 14 digest-conflict targets, variant-only targets and wider searches remain unapproved |
 | R14 | Which upstream replay/indexing components are worth bounded comparative trials? | Metadata/licence review completed for pywb, ReplayWeb.page/wabac.js, warcio, OutbackCDX, oldweb-today, Internet Archive warc, ArchiveBox; no adoption decision; bounded synthetic comparison open if WARC/CDX archives are introduced |
-| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49.1 release candidate `geo49-1.1.0` frozen with root-staged manifest-verified package/imports, transactional unit-state rollback, owned-vs-manual mount separation, approved storage UUID/device identity fail-closed, recursive direct-source protection, ACL/xattr/hardlink/nanosecond manifests, isolated OpenCode v2.7.0 continuation research/harness. **Gate 1 owner acceptance: PASS** at `ca8b845` (owner terminal `GEO49_GATE1_VERIFICATION_OK` and `GEO51_OLD_STORAGE_ISOLATION_OK` exit 0; 32/32 research trees read-only, 31/31 populated sampled/hashed plus one legitimately empty, two historical dangling links preserved, Desktop conversations and new Samsung attachment verified, old-state isolation verified). Post-candidate preflight direct-source ACL/dangling-symlink policy: 26 local tests and reported CI `53130811746` success at `5d0145b`, distinct from owner acceptance. Gate 2 cleanup complete and owner-accepted PASS on 2 January 2027 (Ubuntu SSD 11% → 5%, roughly 25.75 GiB reclaimed; tmpfs 6% → 1%; Samsung healthy at 6%); GEO51 restart/crash/cold-boot validation remains deferred maintenance |
+| R15 | How should GeoCities research mounts, native OpenCode startup, non-destructive migration and independent backups persist safely across host reboots? | GEO49.1 release candidate `geo49-1.1.0` frozen with root-staged manifest-verified package/imports, transactional unit-state rollback, owned-vs-manual mount separation, approved storage UUID/device identity fail-closed, recursive direct-source protection, ACL/xattr/hardlink/nanosecond manifests, isolated OpenCode v2.7.0 continuation research/harness. **Gate 1 owner acceptance: PASS** at `ca8b845` (owner terminal `GEO49_GATE1_VERIFICATION_OK` and `GEO51_OLD_STORAGE_ISOLATION_OK` exit 0; 32/32 research trees read-only, 31/31 populated sampled/hashed plus one legitimately empty, two historical dangling links preserved, Desktop conversations and new Samsung attachment verified, old-state isolation verified). Post-candidate preflight direct-source ACL/dangling-symlink policy: 26 local tests and reported CI `53130811746` success at `5d0145b`, distinct from owner acceptance. Gate 2 cleanup complete and owner-accepted PASS on 2nd January 2027 (Ubuntu SSD 11% → 5%, roughly 25.75 GiB reclaimed; tmpfs 6% → 1%; Samsung healthy at 6%); GEO51 restart/crash/cold-boot validation remains deferred maintenance |
 
-## 2. Sources and bibliography reviewed or identified
+## 2. Sources and Bibliography Reviewed or Identified
 
-### Owner/project work
+### Owner/Project Work
 
 - Owner repository `NixMcRetro/GeoCities`, historical branches `2022-archived` and
   `WIP-Ubuntu-22.04`, and project documents (HISTORICAL-COHERENCE, HISTORICAL-RULES,
   LEGACY-AUDIT, SCOPE-ASSESSMENT, PRESERVATION-AUDIT, storage trials).
-- McRetro GeoCities Rebuild Worklog (available 1 Jan 2027): notes identical copies
+- McRetro GeoCities Rebuild Worklog (available 1st January 2027): notes identical copies
   can reference different image versions; preserving source occurrences matters;
   identifies shared image hosts/paths and YAHOOIDS/neighbourhood structure.
-- “Revisiting the GeoCities Archive” (mcretro.net, available 1 Jan 2027):
+- “Revisiting the GeoCities Archive” (mcretro.net, available 1st January 2027):
   confirms original-data-first design, SHA-256 content sharing with occurrence
   records, conflicts/versions/missing reports, no live-web fallback, TAR mtime not
   capture time.
 - `https://mcretro.net/rebuilding-geocities-on-mac-os-12/` returned HTTP 404 on
-  1 Jan 2027; older work remains represented in historical branches and docs.
+  1st January 2027; older work remains represented in historical branches and docs.
 
-### GeoCities preservation projects and historical infrastructure
+### GeoCities Preservation Projects and Historical Infrastructure
 
 - Archive Team GeoCities wiki/FAQ, patched torrent documentation and Academic
-  Torrents dataset metadata (`2DC18F47AFEE0307E138DAB3015EE7E5154766F6`) —
+  Torrents dataset metadata (`2DC18F47AFEE0307E138DAB3015EE7E5154766F6`):
   collection provenance, access restriction and torrent availability.
 - `despens/Geocities` (original reconstruction methodology; AGPL per repository;
   last public push 2019): Perl/Python/SQL/PostgreSQL normalisation, conflict work.
@@ -80,9 +82,9 @@ already invested. Historical scripts are evidence, not executable instructions.
   Internet Archive crawl. Access/licence/privacy and durability remain to verify.
 - tentcities methodology/findings: cross-mirror and nested-archive recovery claims
   are project-reported leads; direct access returned HTTP 403 from this host on
-  1 Jan 2027. Not independently reproduced; no automatic adoption/extraction.
+  1st January 2027. Not independently reproduced; no automatic adoption/extraction.
 
-### GEO49 infrastructure upstream references (reviewed 1 Jan 2027)
+### GEO49 Infrastructure Upstream References (Reviewed 1st January 2027)
 
 - systemd.unit(5), systemd.service(5), systemd.exec(5) latest manuals
   (freedesktop.org): `RequiresMountsFor=`, `Requires=`, `BindsTo=`, `After=`,
@@ -100,11 +102,11 @@ already invested. Historical scripts are evidence, not executable instructions.
 - Owner-observed reboot/access results and 32 live bindfs command lines; no live
   system changes or secret reads were performed for this research.
 
-### Web archiving and replay software (public metadata inspected)
+### Web Archiving and Replay Software (Public Metadata Inspected)
 
 | Component | Licence / maintenance observed | Relevance / provisional status |
 | --- | --- | --- |
-| webrecorder/pywb | GPL-3.0; active (2026-12-30) | Established WARC replay/rewriting and URL canonicalization/SURT; candidate reference or future replay component, not adopted for manifest/static pilot |
+| webrecorder/pywb | GPL-3.0; active (2026-12-30) | Established WARC replay/rewriting and URL canonicalisation/SURT; candidate reference or future replay component, not adopted for manifest/static pilot |
 | webrecorder/replayweb.page | AGPL-3.0; active (2027-01-01) | Serverless browser replay viewer; requires WARC/WACZ ecosystem; higher active-content surface; not adopted |
 | webrecorder/wabac.js | AGPL-3.0; active (2026-12-30) | Browser archive replay client; same scope; not adopted |
 | webrecorder/warcio | Apache-2.0; active (2026-12-09) | Streaming WARC/ARC library; useful only if WARC support is selected; not adopted |
@@ -114,7 +116,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 | ArchiveBox | MIT; active (2027-01-01) | Captures live URLs; not reconstruction of raw archived GeoCities collections; not adopted |
 | ArchiveTeam/wpull, grab-site | Crawlers | Capture new sites; not replay/reconstruction; not adopted |
 
-### Academic and standards references identified
+### Academic and Standards References Identified
 
 - Ainsworth & Nelson, temporal coherence / composite Memento evaluation
   (arXiv:1402.0928) and sticky versus sliding target policies: temporal coherence is
@@ -134,13 +136,13 @@ already invested. Historical scripts are evidence, not executable instructions.
   Archive-It patch crawls, SolrWayback navigation tracking, tentcities) remain part
   of the evidence base; cited claims are not all independently re-verified.
 
-## 3. Verified findings and evidence
+## 3. Verified Findings and Evidence
 
-- **GEO55 external archival evidence pilot (2 Jan 2027):** public Arquivo.pt `Geocities.cdxj` acquired and independently SHA-256 verified (6,261,558,739 bytes; source index retained privately read-only on Samsung). Offline lookup of the frozen 200-target sample: 37/200 exact-URL targets (60 records) and 17/200 variant targets (50 records; 2 variant-only), union 39/200 any index candidate, 161/200 no hit in this index; 110 evidence rows, 98 unique source records, 69 matched URLs, 60 archive digests, 43 WARC filenames; 23 digest-conflict groups affecting 14 targets and 19 URLs (max 4 digests); 36 `warc/revisit` rows; CDXJ timestamps 2009–2010 with folder-derived conversion caveat. Frozen labels/sample/Stage A unchanged; no payload fetched. Owner-reported NAS inventory (~703.75 GiB; 7,909 files; 1,553 numbered 7z sets / 7,751 volumes, no gaps) cross-checked against public IA metadata without payload hashing: 29 small auxiliary IA entries absent, 11 meta.xml size differences (+56 B), 99 extra owner files including unverified 46.03 GiB plain `geocities-H-e`; no large numbered archive volume missing. Aggregate report: `docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md`; detailed evidence private.
+- **GEO55 external archival evidence pilot (2nd January 2027):** public Arquivo.pt `Geocities.cdxj` acquired and independently SHA-256 verified (6,261,558,739 bytes; source index retained privately read-only on Samsung). Offline lookup of the frozen 200-target sample: 37/200 exact-URL targets (60 records) and 17/200 variant targets (50 records; 2 variant-only), union 39/200 any index candidate, 161/200 no hit in this index; 110 evidence rows, 98 unique source records, 69 matched URLs, 60 archive digests, 43 WARC filenames; 23 digest-conflict groups affecting 14 targets and 19 URLs (max 4 digests); 36 `warc/revisit` rows; CDXJ timestamps 2009 to 2010 with folder-derived conversion caveat. Frozen labels/sample/Stage A unchanged; no payload fetched. Owner-reported NAS inventory (~703.75 GiB; 7,909 files; 1,553 numbered 7z sets / 7,751 volumes, no gaps) cross-checked against public IA metadata without payload hashing: 29 small auxiliary IA entries absent, 11 meta.xml size differences (+56 B), 99 extra owner files including unverified 46.03 GiB plain `geocities-H-e`; no large numbered archive volume missing. Aggregate report: `docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md`; detailed evidence private.
 
 - **GEO56.1 bounded historical payload retrieval (2nd January 2027):** owner-approved 28 sequential HTTPS GET requests to the official Arquivo.pt original-payload endpoint for the 23 exact non-conflict targets / 28 records. All 28/28 records across 23/23 targets verified as raw original payloads: HTTP 200, expected Content-Type and payload magic, identity content encoding, raw Base32 SHA-1 matched each CDXJ archive digest, and independent SHA-256 was recorded and rechecked. 464,688 response body bytes were received and stored read-only (272,280 unique target bytes); five two-record targets were byte-identical and all versions were preserved separately; zero redirects, HTTP errors or suspected archive-generated responses occurred. Request controls: one attempt per record, at least 1 second spacing, 30 second socket timeout, 60 second request deadline, 4 MiB raw and 16 MiB decoded limits, no rendering, execution or embedded-resource loading. Frozen Phase 0/1 inputs, sample, truth labels and Stage A configuration were unchanged; no substitution or bulk download occurred. The 14 digest-conflict targets, variant-only targets and wider external searches remain outside approval. Aggregate report: `docs/GEO56-PAYLOAD-RECOVERY-PILOT.md`; detailed evidence private.
 
-- **Test-bed aggregate counts verified (1 Jan 2027, Geo24-JCN):** 82,071 entries,
+- **Test-bed aggregate counts verified (1st January 2027, Geo24-JCN):** 82,071 entries,
   77,521 regular files, 70,310 distinct payloads, 30,959 HTML pages plus 60 CSS
   (31,019 text sources), 604,346 missing references, 9,362 source-affine
   references, 978 conflicting URL keys, 27 hosts across all records (26 hosts in
@@ -153,7 +155,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   tagged GREEN. The local N100 package was later refreshed with recovery metadata,
   a Git bundle through `abfa5f2`, aggregate reference/redirect/missing-audit
   evidence, private meta-refresh observation records, GEO49 private
-  inventory/migration/backup artifacts and updated validation records
+  inventory/migration/backup artefacts and updated validation records
   (26,064,184 bytes, 566 checksums verified, SHA-256
   `5514675305000a9c88406491f651725aeb8b3001ffd0f99863936448c924b2c9`); the
   off-N100 copy establishes preservation of the core audit package, not backup of
@@ -167,7 +169,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   tests and CI recorded in CURRENT-STATUS/PRESERVATION-AUDIT.
 - **URL/identity evidence:** census and temporal/shared-resource/identity findings
   in HISTORICAL-ADDRESSING-AND-RESOLUTION; new fixture tests pass.
-- **Missing-target population (1 Jan 2027):** manifest-only `missing-audit` on
+- **Missing-target population (1st January 2027):** manifest-only `missing-audit` on
   Geo24-JCN (9.50 s, 1,104,764 KiB peak RSS) found 604,346 missing occurrences
   against 264,729 unique target strings; 71,779 repeated targets cover 411,396
   occurrences (192,950 referenced once; 21 >=500 occurrences; max 29,638). 30,290
@@ -182,7 +184,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   malformed-url 14 (483/53,090/16 occurrences respectively for the first three).
   These are candidate sharing/recovery leads and do not prove identity or
   recoverability.
-- **GEO49.1 deployment hardening (1 Jan 2027):** release candidate
+- **GEO49.1 deployment hardening (1st January 2027):** release candidate
   `geo49-1.1.0` built with MANIFEST + pinned digest; root-controlled staged
   execution and isolated imports (`-I -P -B`), transactional unit state
   capture/restore and rollback prevalidation, manual-vs-owned research mounts,
@@ -195,7 +197,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   OpenCode version v2.7.0; upstream durable session/inbox/claim recovery is
   at-least-once and not exactly-once. Privileged deployment/live qualification
   pending owner approval.
-- **GEO49 persistent recovery/migration package (1 Jan 2027):** private 32-entry
+- **GEO49 persistent recovery/migration package (1st January 2027):** private 32-entry
   research-mount inventory validated against live `/proc/self/mountinfo` (0
   failures; exact observed bindfs args); root-owned mount manager and unprivileged
   fail-closed preflight implemented with synthetic lifecycle/rollback tests;
@@ -207,7 +209,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   passed; private canonical migration/cleanup plan recorded. No privileged install,
   activation, live mount operation, migration, deletion or reboot validation was
   performed.
-- **GEO51 Gate 1 owner acceptance (1 Jan 2027): PASS.** Independent owner
+- **GEO51 Gate 1 owner acceptance (1st January 2027): PASS.** Independent owner
   terminal markers `GEO49_GATE1_VERIFICATION_OK` and
   `GEO51_OLD_STORAGE_ISOLATION_OK` exited 0 at repository `ca8b845`; 32/32
   research trees readable/traversable/read-only, 31/31 populated trees sampled
@@ -220,7 +222,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   `geo49-1.1.0` package unchanged; hosted CI `53130811746` success at `5d0145b`
   is reported automated validation distinct from owner acceptance. Gate 2 remains
   HOLD pending independent off-N100 backups and separate approval.
-- **Meta-refresh evidence (1 Jan 2027):** read-only `redirect-audit` on Geo24-JCN
+- **Meta-refresh evidence (1st January 2027):** read-only `redirect-audit` on Geo24-JCN
   (55.06 s, 926,008 KiB peak RSS) scanned 30,959 pages and found 192 meta-refresh
   elements on 191 pages: 190 extractable targets and 2 delay-only/no-target; 4
   non-standard syntax forms (missing separator, colon, comma, leading-dot delay)
@@ -233,7 +235,7 @@ already invested. Historical scripts are evidence, not executable instructions.
   no target followed or applied. `reference-audit` v2 verified 192 elements/190
   targets at 108.65 s, 926,508 KiB peak RSS.
 
-## 4. Unverified claims and limitations
+## 4. Unverified Claims and Limitations
 
 - Archive.org GeoCities items are currently access-restricted; checksum metadata
   matches local files but public direct download is not verified.
@@ -262,7 +264,7 @@ already invested. Historical scripts are evidence, not executable instructions.
 - No private historical identities/URLs are reproduced in public research records;
   detailed evidence stays private and sanitised aggregates/methodology are public.
 
-## 5. Reusable existing functionality
+## 5. Reusable Existing Functionality
 
 Content-addressed SHA-256 payload objects; stable source-member identity
 (archive SHA-256 + member ordinal); occurrence/raw-name/manifest preservation;
@@ -275,7 +277,7 @@ legacy audit/rules evidence for case, host, merge and conflict warnings; GEO49
 systemd unit templates, explicit owner-private mount inventory and private
 inventory/migration-plan maps.
 
-## 6. Candidate approaches (not premature commitments)
+## 6. Candidate Approaches (Not Premature Commitments)
 
 - Evidence-tier reference resolver: exact temporally appropriate match > demonstrated
   dated alias/redirect > source-affine duplicate > shared-resource catalogue with
@@ -297,7 +299,7 @@ inventory/migration-plan maps.
   uncertainty, random/Jump exploration, search, retro-browser presentation modes
   with security preserved and archived scripts disabled by default.
 
-## 7. Experiment and result log (1 January 2027 checkpoint)
+## 7. Experiment and Result Log (1st January 2027 Checkpoint)
 
 | Experiment | Result |
 | --- | --- |
@@ -310,9 +312,9 @@ inventory/migration-plan maps.
 | Meta-refresh evidence extraction/classification | `redirect-audit` fixture covers quoted/unquoted/non-standard syntax, base resolution, ambiguous/unique-case/exact/unresolved targets, private evidence sidecar and no-follow guarantees; Geo24 run 55.06 s, 926,008 KiB peak RSS, 192 records; 19 pilot tests pass in ~26.7 s |
 | Missing-reference population profile | `missing-audit` manifest-only fixture covers repeated targets, cross-site/archive spread, platform categories/prefixes and aggregate-only output; Geo24 run 9.50 s, 1,104,764 KiB peak RSS, 264,729 unique targets; 20 pilot tests pass in 26.555 s |
 | Raw reference preservation + URL/identity/temporal fixtures | 17 pilot tests pass in ~26.5 s; 36/37 catalogue query tests pass locally (one pre-existing root-permission test); fast CI passed at `4afde63` |
-| GEO49 recovery/migration synthetic tests | 11 tests pass (mounts/preflight incl. direct-source mode/installer staging+rollback; migration manifests/rsync copy/backup precheck); 32-entry private inventory verified against live mountinfo; live read-only preflight PASS; rendered units pass systemd-analyze verify; read-only inventory recorded; no live changes |
+| GEO49 recovery/migration synthetic tests | 11 tests pass (mounts/preflight incl. direct-source mode/installer staging+rollback; migration manifests/rsync copy/backup precheck); 32-entry private inventory verified against live mountinfo; live read-only preflight PASS; rendered units pass systemd-analyse verify; read-only inventory recorded; no live changes |
 
-## 8. Decisions and rationale
+## 8. Decisions and Rationale
 
 1. Test-bed vs completion: current collection/pilot is a development/validation
    test bed; final success requires historically faithful, scalable reconstruction
@@ -338,10 +340,10 @@ inventory/migration-plan maps.
    the same host is not an independent backup; no live service/VM interruption or
    secret access by the agent.
 
-## 9. Prioritised next actions
+## 9. Prioritised Next Actions
 
 1. **Preservation and Gate 2 cleanup complete:** Gate 1 migration is
-   owner-accepted (1 January 2027). On 2 January 2027 the owner confirmed
+   owner-accepted (1st January 2027). On 2nd January 2027 the owner confirmed
    independent off-device backups exist and waived further backup
    auditing/checksum verification/creation; the backup gate is satisfied. The
    hardened, root-staged cleanup and post-check were executed by the owner and
@@ -351,7 +353,7 @@ inventory/migration-plan maps.
    `docs/GEO49-GATE2-CLEANUP-PROPOSAL.md`. Reboot persistence and GEO51
    crash-recovery tests remain deferred maintenance, not blockers. Mainframe
    remains independent and untouched.
-2. **Next substantive reconstruction task — missing-reference and shared-resource
+2. **Next substantive reconstruction task: missing-reference and shared-resource
    recovery study:** the aggregate unique/repeat/source-site/platform census is
    reproducible via `missing-audit`; the bounded research/experimental plan
    [R10-R3-RECOVERY-STUDY-PLAN.md](R10-R3-RECOVERY-STUDY-PLAN.md) was amended

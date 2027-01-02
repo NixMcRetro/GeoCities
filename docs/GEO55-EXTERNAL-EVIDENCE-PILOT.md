@@ -1,12 +1,12 @@
-# GEO55 — Offline external archival evidence pilot (aggregate report)
+# 🔍 GEO55: Offline External Archival Evidence Pilot (Aggregate Report)
 
-2 January 2027. This is a privacy-safe aggregate record. Raw index files,
+2nd January 2027. This is a privacy-safe aggregate record. Raw index files,
 target identifiers, detailed evidence rows, conflict lists and owner-generated
 NAS inventory JSON remain private outside Git.
 
-## Scope and invariants
+## Scope and Invariants
 
-- No real M0–M4, Stage A, Stage A2, holdout evaluation or scoring was executed.
+- No real M0 to M4, Stage A, Stage A2, holdout evaluation or scoring was executed.
 - Frozen Phase 0 inputs, the 200-target sample, truth labels and Stage A
   configuration were not modified.
 - No private target strings were sent to external services; lookup was offline.
@@ -15,10 +15,10 @@ NAS inventory JSON remain private outside Git.
   Mainframe change was performed. External archival content is treated as
   untrusted data.
 
-## 1. Arquivo.pt Geocities CDXJ source
+## 1. Arquivo.pt GeoCities CDXJ Source
 
 - Official source: <https://arquivo.pt/datasets/cdxj/Geocities.cdxj>
-- Retrieved 2 January 2027 through the N100 research environment after metadata,
+- Retrieved 2nd January 2027 through the N100 research environment after metadata,
   terms, storage and resource preflight.
 - Published directory metadata: 2022-12-04, approximately 5.8 GiB; HTTP
   `Content-Length` **6,261,558,739** bytes, supports byte ranges.
@@ -42,7 +42,7 @@ NAS inventory JSON remain private outside Git.
   and package installation was excluded; the bounded pilot used existing GNU
   grep and Python standard library only.
 
-## 2. Offline lookup of the frozen 200-target sample
+## 2. Offline Lookup of the Frozen 200-Target Sample
 
 Exact raw URLs were searched first; historically motivated variants and
 case-insensitive lookup were separate stages. All matches are candidate indices
@@ -56,7 +56,7 @@ with payload unverified and no identity confirmation.
 | Variant hit | 17 / 200 | 50 records |
 | Variant-only hit | 2 / 200 | included above |
 | Any hit | **39 / 200** | **110 rows** |
-| No hit in this index | **161 / 200** | — |
+| No hit in this index | **161 / 200** | None |
 
 - **98 unique source records**, **69 unique matched URLs**, **60 unique archive
   digests**, **43 unique WARC filenames**, **98 unique capture locators**.
@@ -65,7 +65,7 @@ with payload unverified and no identity confirmation.
   MIME counts: 51 `text/html`, 36 `warc/revisit`, 17 `image/gif`, 4
   `image/jpeg`, 2 `audio/midi`.
 
-### Separately recorded variant rules
+### Separately Recorded Variant Rules
 
 | Rule | Targets defined | Targets hit | Rows |
 | --- | ---: | ---: | ---: |
@@ -82,7 +82,7 @@ These are lookup candidates, not automatic equivalence. No `www`/bare match was
 found; hits concentrate on main `www.geocities.com` targets and directory-index
 or case variants.
 
-### Temporal coverage and conflict preservation
+### Temporal Coverage and Conflict Preservation
 
 - CDXJ record timestamps observed: `20090427104949` to `20101020060452`; 100
   evidence rows in 2009 and 10 in 2010; 4 targets span multiple years.
@@ -95,7 +95,7 @@ or case variants.
 - Every matching record and conflict group is preserved in a separate private
   evidence dataset; no baseline truth label was changed.
 
-### Host-family and frozen-label comparison (read-only)
+### Host-Family and Frozen-Label Comparison (Read-Only)
 
 | Target host family | Targets | Any hit | Exact hit | Variant hit | No hit |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -114,7 +114,7 @@ or case variants.
 No hit in this index is proof of global historical absence; `no-evidence` and
 `unknown` remain unchanged in the frozen baseline.
 
-## 3. Runtime, memory, storage and scaling
+## 3. Runtime, Memory, Storage and Scaling
 
 | Measurement | Result |
 | --- | --- |
@@ -128,11 +128,11 @@ No hit in this index is proof of global historical absence; `no-evidence` and
 
 Synthetic scale check: 264,729 synthetic patterns over a 161 MB source-index
 slice took 1.91 s and 495,600 KiB max RSS. A full-index exact lookup extrapolates
-to roughly 70–80 s and ~0.5 GiB for pattern memory; larger variant pattern sets
+to roughly 70 to 80 s and ~0.5 GiB for pattern memory; larger variant pattern sets
 may require chunking or approved `cdxj-search`. No 264k real-target
 investigation was executed.
 
-## 4. Owner-reported NAS inventory and storage constraints
+## 4. Owner-Reported NAS Inventory and Storage Constraints
 
 The owner supplied an authoritative filesystem-metadata JSON inventory from the
 Mac-visible NAS; detailed inventory and comparison remain private. It is
@@ -181,7 +181,7 @@ owner-reported possession, not verified archive completeness or content fixity.
   derive from IA closing crawl/Archive Team and are not independent captures.
   Do not duplicate existing Archive Team/Latecomer/Santiago/JCN payloads.
 
-## 5. Recommended next recovery step (GEO55 checkpoint)
+## 5. Recommended Next Recovery Step (GEO55 Checkpoint)
 
 1. **Targeted payload verification for hit candidates** (separate approval; not
    executed here): begin with the **23 exact targets without digest conflict**

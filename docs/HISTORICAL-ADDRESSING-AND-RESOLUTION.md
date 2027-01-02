@@ -1,4 +1,4 @@
-# Historical addressing, URL resolution and shared resources
+# 🔍 Historical Addressing, URL Resolution and Shared Resources
 
 1st January 2027. This is a controlling research and requirements document for
 historical GeoCities resource identity, URL resolution, shared assets, redirects,
@@ -9,7 +9,7 @@ username/neighbourhood identity and temporal mapping. It supplements
 does not authorise downloading the large collection, executing archived content,
 live network fallback or automatic merging.
 
-## 1. Required separation of evidence and decisions
+## 1. Required Separation of Evidence and Decisions
 
 For every reference and reconstructed resource, keep these layers distinct and
 auditable; never silently collapse one into another:
@@ -40,7 +40,7 @@ historical versions. Any inferred substitution must retain its original referenc
 reason/confidence and provenance in an auditable decision record and remain
 reversible. Prefer exact, temporally appropriate matches.
 
-## 2. Historical GeoCities addressing and redirect context
+## 2. Historical GeoCities Addressing and Redirect Context
 
 Public historical summaries and community research establish that:
 
@@ -66,12 +66,12 @@ Archive Team GeoCities wiki/FAQ and torrent documentation; McRetro GeoCities
 rebuild worklog (shared image hosts and neighbourhood/YahooID structure);
 OoCities/One Terabyte of Kilobyte Age research on neighbourhoods, `/pictures/`,
 `/clipart/` and shared graphics; GeoCities history summaries (Yahoo! neighbourhood
-to vanity URL transition, `.geo` suffix); pywb rewrite/canonicalization and replay
+to vanity URL transition, `.geo` suffix); pywb rewrite/canonicalisation and replay
 documentation; Memento RFC 7089 temporal negotiation; and the existing project
 research in HISTORICAL-COHERENCE/ARCHITECTURE. These are leads and methodology
 references, not authority over any individual site identity.
 
-## 3. Empirically observed test-bed evidence (Geo24-JCN)
+## 3. Empirically Observed Test-Bed Evidence (Geo24-JCN)
 
 Read-only aggregate census via
 `python3 -m geocities_rebuild.international_pilot reference-audit <workspace>` on
@@ -92,7 +92,7 @@ the retained three-archive `Geo24-JCN` reconstruction (v2 re-verification: 108.6
   claims. The reproducible `reference-audit` count was re-verified after
   distinguishing meta-refresh elements from extractable targets (108.65 s, 926,508
   KiB peak RSS).
-- **Missing reference reasons**: 604,346 total — 550,757 not-captured, 53,090
+- **Missing reference reasons**: 604,346 total: 550,757 not-captured, 53,090
   unsupported URL schemes (including mailto, ftp, javascript and other schemes),
   483 conflicting candidates and 16 malformed. HTTP is the dominant scheme (about
   551,400); HTTPS accounts for 526.
@@ -182,7 +182,7 @@ the retained three-archive `Geo24-JCN` reconstruction (v2 re-verification: 108.6
   and `followed=false`/`decision-effect=observation-only`; that file is private and
   not committed.
 
-## 4. Current implementation status and gaps
+## 4. Current Implementation Status and Gaps
 
 Implemented and verified:
 
@@ -215,7 +215,7 @@ Outstanding gaps to address through bounded experimentation:
    source occurrence, original reference, resolved target, method/reason,
    confidence tier and temporal context for all edges, without exceeding catalogue
    import/value budgets.
-2. **Standards/canonicalization edge cases**: Python `urljoin`/`urlsplit` differs
+2. **Standards/canonicalisation edge cases**: Python `urljoin`/`urlsplit` differs
    from browser WHATWG rules for backslashes, spaces, uppercase schemes and encoded
    separators; the current resolver unquotes percent-encoded path bytes including
    potential `%2F`/`%5C`. These must be classified and tested rather than blindly
@@ -238,7 +238,7 @@ Outstanding gaps to address through bounded experimentation:
    streaming/sharded metadata and on-demand presentation as described in
    SCOPE-ASSESSMENT.
 
-## 5. Research and implementation priorities
+## 5. Research and Implementation Priorities
 
 1. Extend the existing regression matrix with observed quirks from the test bed
    (protocol-relative, HTTPS, base elements with other-host bases, CSS imports and
@@ -264,7 +264,7 @@ Outstanding gaps to address through bounded experimentation:
    directory listings, account/YAHOOIDS metadata, hyperlinks and overlapping
    captures; enforce time windows and reject merges based only on same username,
    same content or proximity.
-6. Reuse upstream URL canonicalization/replay lessons (pywb, Wayback/Memento,
+6. Reuse upstream URL canonicalisation/replay lessons (pywb, Wayback/Memento,
    Restorativland/GifCities/OoCities research) and existing project trials
    (`HISTORICAL-COHERENCE`, `tests/storage_*`) rather than inventing new policies
    without evidence.

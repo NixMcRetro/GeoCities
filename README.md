@@ -3,7 +3,7 @@
 > Rebuilding a little corner of the old web, one preserved file at a time.
 
 [![Status: Alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/CURRENT-STATUS.md)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](agpl3.txt)
+[![Licence: AGPL-3.0-or-later](https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue.svg)](agpl3.txt)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-yellow.svg)](https://www.python.org/)
 [![Target: Ubuntu 26.04](https://img.shields.io/badge/target-Ubuntu%2026.04-E95420.svg)](docs/ALPHA.md)
 [![Ubuntu 26.04 compatibility](https://github.com/NixMcRetro/GeoCities/actions/workflows/compatibility.yml/badge.svg)](https://github.com/NixMcRetro/GeoCities/actions/workflows/compatibility.yml)
@@ -225,6 +225,7 @@ preview publicly.
 | [Historical Addressing](docs/HISTORICAL-ADDRESSING-AND-RESOLUTION.md) | URL resolution, shared resources and identity research requirements |
 | [Alpha Guide](docs/ALPHA.md) | Bounded pilot scope and how to run it |
 | [Agent Instructions](AGENTS.md) | Contributor and safety contract for humans and coding agents |
+| [Editorial Style](docs/EDITORIAL-STYLE.md) | Australian English, voice, typography, emoji and historical-accuracy standard for project prose |
 | [GEO55 External Evidence Pilot](docs/GEO55-EXTERNAL-EVIDENCE-PILOT.md) | Privacy-safe aggregate results of the offline Arquivo.pt index lookup |
 | [GEO56 Payload Recovery Pilot](docs/GEO56-PAYLOAD-RECOVERY-PILOT.md) | Approved bounded historical payload recovery and verified aggregate results |
 | [Historical 2022 Implementation](https://github.com/NixMcRetro/GeoCities/tree/2022-archived) | Preserved original pipeline and history; do not execute unreviewed scripts |
@@ -255,7 +256,7 @@ multiple Archive Team collections. Historical scripts and their history remain
 in the [2022-archived branch](https://github.com/NixMcRetro/GeoCities/tree/2022-archived).
 Do not execute unreviewed legacy scripts against originals.
 
-## 📜 License
+## 📜 Licence
 
 The reconstruction software is licensed under
 [AGPL-3.0-or-later](agpl3.txt). Preserve the [original copyright notice](LICENSE)

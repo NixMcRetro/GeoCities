@@ -1,13 +1,13 @@
-# GEO49 Gate 2 cleanup — completion record
+# 🧹 GEO49 Gate 2 Cleanup: Completion Record
 
-2nd January 2027. **Status: COMPLETE — owner execution accepted as PASS.**
+2nd January 2027. **Status: COMPLETE; owner execution accepted as PASS.**
 Gate 2 cleanup was executed by the owner from root-owned staged scripts after
 explicit approval of the root-measured inventory. The root-only dry-run, apply
 and post-check receipts remain retained privately outside Git; this document
 publishes only privacy-safe aggregate results. No further backup audit, storage
 migration or infrastructure expansion is required.
 
-## 0. Owner execution acceptance (2 January 2027)
+## 0. Owner Execution Acceptance (2nd January 2027)
 
 Owner terminal receipts reported:
 
@@ -34,7 +34,7 @@ auditing, checksum verification and creation waived. The two dry-run validation
 defects encountered before execution were corrected and regression-tested as
 recorded in section 2; no mutation occurred during either failed dry-run.
 
-## 1. Current Samsung-backed runtime and redundancy verification
+## 1. Current Samsung-Backed Runtime and Redundancy Verification
 
 Read-only preflight on the N100 confirmed:
 
@@ -68,7 +68,7 @@ Read-only preflight on the N100 confirmed:
   `mainframe-opencode-lab` active; `mainframe-opencode-d2-recovery` inactive.
   Mainframe was not modified or inspected beyond unit-state isolation checks.
 
-## 2. Exact proposed deletion inventory (aggregate)
+## 2. Exact Proposed Deletion Inventory (Aggregate)
 
 The exact owner-review inventory with all 32 source paths, per-path sizes and
 mount records is retained locally outside Git in a mode-`0600` private JSON file
@@ -101,7 +101,7 @@ passed; no deletion or unmount occurred.
 | 32 legacy `/home/n100` source trees | 32 dirs | 27,986,767,872 (26.07 GiB) | Ubuntu SSD |
 | Legacy repository rollback `/home/geocities/GeoCities.geo49-rollback` (agent-accessible portion) | 584 files; 775 entries | 12,623,872 (12.04 MiB) | Ubuntu SSD |
 | Old OpenCode home state/cache dirs (`.local/share`, `.local/state`, `.config`, `.cache`) | 4 dirs | 31,952,896 (30.47 MiB) | Ubuntu SSD |
-| Residual Gate 1 shell rollback files (`.bashrc.geo49-rollback`, `.profile.geo49-rollback`) | 2 files | 8,192 (8 KiB) | Ubuntu SSD — obsolete/unreferenced; owner confirmed inclusion |
+| Residual Gate 1 shell rollback files (`.bashrc.geo49-rollback`, `.profile.geo49-rollback`) | 2 files | 8,192 (8 KiB) | Ubuntu SSD: obsolete/unreferenced; owner confirmed inclusion |
 | Legacy `/tmp/opencode.geo49-rollback` | 605 files; 815 entries | 447,725,568 (427.0 MiB) | tmpfs memory, **not** SSD |
 | Legacy manual bindfs mounts and mount root `/run/geocities-research` | 32 mounts + empty dir | 0 bytes | mount/namespace cleanup |
 
@@ -117,7 +117,7 @@ size before approval. Expected SSD reclaim is therefore about **28.06 GB
 **Tmpfs reclaim:** 447,725,568 bytes (427.0 MiB) from `/tmp/opencode.geo49-rollback`,
 separate from SSD storage.
 
-### Paths explicitly retained
+### Paths Explicitly Retained
 
 - `/srv/geocities/sources/research` (32 migrated research trees), `/srv/geocities/work/GeoCities`, `/srv/geocities/work/opencode`, `/srv/geocities/work/tmp`;
 - `/srv/geocities/preservation` including the preserved private package/directive, migration manifest and essential recovery/provenance records;
@@ -125,7 +125,7 @@ separate from SSD storage.
 - `/home/geocities/GeoCities` symlink, `/tmp/opencode` symlink, `/home/geocities/.opencode` runtime, `.ssh` credentials, shell account tooling and `opencode-install.sh`;
 - `/home/n100` parent directory and all unlisted entries; `/etc/geocities` and `/usr/local/libexec/geocities` helpers.
 
-## 3. Narrow cleanup and post-cleanup commands for owner approval
+## 3. Narrow Cleanup and Post-Cleanup Commands for Owner Approval
 
 The private root scripts are mode `0600` and must be staged into a root-owned,
 mode-`0700` directory with hash verification before use; they refuse to execute
@@ -177,7 +177,7 @@ the separate `GEO49_GATE2_OWNER_ONLY_SUBTREE` measurement for
 `.geocities-private`, and totals; this is the root-measured exact inventory for
 approval.
 
-### Post-cleanup verification
+### Post-Cleanup Verification
 
 Run the staged root-owned post-check script (read-only; workspace/preflight
 commands execute as unprivileged `geocities`, never repository code as root):
@@ -195,7 +195,7 @@ Samsung DB fd and no old-copy fds; Mainframe expected unit states unchanged and
 root cleanup already asserted exact pre/post PID/state equality; and prints
 post-cleanup `df` for `/`, `/tmp` and `/srv/geocities`.
 
-## 4. Genuine discrepancies / items requiring owner confirmation
+## 4. Genuine Discrepancies / Items Requiring Owner Confirmation
 
 1. **Execution completed.** The owner accepted Gate 2 PASS after staged
    dry-run, apply and post-check; receipts remain root-only.
